@@ -1,0 +1,195 @@
+<div align="center">
+  <img src="icons/icon-128.png" alt="Venice AI Logo" width="128" height="128" />
+  <h1>Venice AI Assistant (Firefox Edition)</h1>
+  <p><em>Your intelligent, privacy-first, context-aware companion for Mozilla Firefox.</em></p>
+
+  <!-- Badges -->
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Firefox-WebExtension%20(MV3)-orange.svg" alt="Firefox WebExtension MV3"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Version-4.3.0-informational.svg" alt="Version 4.3.0"></a>
+  <a href="https://venice.ai"><img src="https://img.shields.io/badge/Powered_by-Venice_AI-purple.svg" alt="Venice AI"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Architecture-Modular_ESM-brightgreen.svg" alt="Modular ESM"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Privacy-100%25_Local_Storage-success.svg" alt="Privacy First"></a>
+</div>
+
+---
+
+## 🚀 Elevate Your Browsing Experience in Firefox
+
+The **Venice AI Assistant (Firefox Edition)** is an open-source, privacy-first Firefox WebExtension (Manifest V3) built with pure ECMAScript Modules (ESM). It integrates the power of Venice AI's uncensored, state-of-the-art models directly into Firefox's native Sidebar via `sidebar_action`.
+
+Whether you are conducting research across multiple open tabs, capturing screenshots for multimodal vision analysis, executing multi-step reasoning workflows, extracting transcripts from 2-hour YouTube videos, querying local PDF/DOCX documents, generating artwork, or dictating prompts via voice, Venice AI Assistant delivers an uncompromising AI experience right alongside your browsing.
+
+---
+
+## 🦊 Firefox Features & Optimizations
+
+- 🦊 **Native Firefox Sidebar (`sidebar_action`):** Fits cleanly into Firefox's native sidebar panel, accessible with `Ctrl+Shift+Y` (Win/Linux) or `Cmd+Shift+Y` (Mac).
+- 🔄 **Cross-Browser Service Worker / Background Script:** Fully compatible with Firefox Manifest V3 event page architecture.
+- ⚡ **YouTube Transcript Engine:** Enhanced with Firefox `window.wrappedJSObject` access and resilient fallbacks for instant transcript extraction.
+- 🎨 **Firefox-Native Scrollbars:** Styled with modern CSS `scrollbar-width` and `scrollbar-color` properties.
+
+---
+
+## 📋 16 Curated Quick Prompts Suite
+
+Venice AI Assistant comes pre-loaded with **16 production-grade, highly practical prompts** accessible as 1-click buttons directly above the chat input:
+
+| Button Label | Category | Purpose |
+| :--- | :--- | :--- |
+| **`Summarize`** | General | High-level summary followed by 3-5 bulleted key takeaways. |
+| **`Key Points`** | Analysis | Extracts essential findings and arguments with bold section headers. |
+| **`Brief`** | Executive | Executive summary, metrics, risks/opportunities, and recommended next steps. |
+| **`Mindmap`** | Structure | Hierarchical text-based mindmap breaking down central and sub-themes. |
+| **`ELI5`** | Explanatory | Explains complex topics in plain, accessible language using analogies. |
+| **`Deep Dive`** | Analysis | Rigorous analytical breakdown evaluating underlying assumptions and evidence. |
+| **`Action Items`** | Productivity | Extracts all to-dos, decisions, and tasks organized by priority. |
+| **`Q&A`** | Learning | Top 10 most insightful questions answered directly from the source text. |
+| **`Critique`** | Fact-Check | Assesses logical validity, potential bias, and unverified claims. |
+| **`Tutorial`** | How-To | Step-by-step instructional guide with clear numbered actions. |
+| **`Compress`** | Distillation | Condenses text into ultra-dense information density for knowledge bases. |
+| **`Code Review`** | Engineering | Identifies bugs, security vulnerabilities, and style optimizations with diffs. |
+| **`Interview Notes`** | Research | Structures interviews by key topics, notable speaker quotes, and conclusions. |
+| **`Counterpoint`** | Debate | Formulates strong, well-reasoned counterarguments and opposing perspectives. |
+| **`Social Post`** | Content | Crafts engaging Twitter/X threads or LinkedIn posts with key takeaways. |
+| **`Polish`** | Writing | Proofreads and elevates tone, vocabulary, and flow while preserving voice. |
+
+*(All prompts can be customized, edited, duplicated, or reset via the **Prompt Manager**).*
+
+---
+
+## ⌨️ Keyboard Shortcuts & Quick Actions
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Ctrl+Shift+Y` (Win/Linux) / `Cmd+Shift+Y` (Mac) | Toggle Venice AI Assistant Sidebar |
+| `Enter` | Send message |
+| `Shift + Enter` | Insert newline in chat input |
+| `Cmd/Ctrl + N` | Start a fresh new chat session |
+| `Cmd/Ctrl + M` | Open Model Selector & Favorites |
+| `Cmd/Ctrl + Shift + S` | Capture Tab Screenshot for multimodal vision |
+| `Cmd/Ctrl + Shift + C` | Copy last assistant response to clipboard |
+| `Esc` | Close any active modal or popover menu |
+| Click Quick Prompt Pill | Send prompt template with active context immediately |
+
+---
+
+## ⚡ Quick Start Guide for Firefox
+
+### Installation in Firefox
+
+1. **Open Firefox Debugging:**
+   In Firefox address bar, navigate to:
+   ```
+   about:debugging#/runtime/this-firefox
+   ```
+2. **Load Temporary Add-on:**
+   Click the **"Load Temporary Add-on..."** button.
+3. **Select `manifest.json`:**
+   Browse to this project folder and choose the `manifest.json` file:
+   `/Users/akakisanadze/Desktop/Firefox - Venice AI Assistant Project/manifest.json`
+4. **Open the Sidebar:**
+   - Press `Cmd+Shift+Y` (Mac) or `Ctrl+Shift+Y` (Windows/Linux), OR
+   - Click the Venice AI Assistant icon in the Firefox toolbar.
+
+### Configuration
+
+1. Open the Sidebar.
+2. Click the **Settings** gear icon (⚙️).
+3. Paste your **Venice AI API Key** ([get your key from Venice.ai](https://venice.ai/settings/api)).
+4. Choose your preferred Default Model, Voice, Theme, and AI Persona.
+
+---
+
+## 🏗️ Technical Architecture
+
+```
+├── app.js                   # Main application bootstrap & modal orchestrator
+├── manifest.json            # Chrome Manifest V3 configuration & permissions
+├── sidebar.html             # Clean, semantic Side Panel layout
+├── styles.css               # Modern, accessible styling with full theming
+├── background.js            # Service worker (SidePanel, InnerTube & Context Menus)
+├── content-script.js        # DOM extraction heuristics & YouTube transcript engine
+├── libs/                    # Local parsers (PDF.js worker, Mammoth.js)
+├── icons/                   # Extension icons (16px, 48px, 128px)
+└── src/
+    ├── api/
+    │   └── venice.js        # Venice API client (SSE streaming, multimodal vision, models, TTS)
+    ├── context/
+    │   ├── page-reader.js   # Active tab & multi-tab context coordinator
+    │   └── document-reader.js# Local PDF & DOCX file reader
+    ├── models/
+    │   └── registry.js      # Model catalog, capabilities, categories, context limits
+    ├── storage/
+    │   ├── db.js            # Indexed conversation threads & message metrics
+    │   ├── prompts.js       # 16 Curated default prompts & prompt storage CRUD
+    │   └── settings.js      # User preferences, AI personas, & encrypted API key persistence
+    ├── ui/
+    │   ├── chat.js          # Primary chat controller & streaming coordinator
+    │   ├── history-modal.js # Searchable chat history & session manager
+    │   ├── icons.js         # Lightweight SVG icon factory
+    │   ├── image-modal.js   # Image Studio modal controller
+    │   ├── markdown.js      # Streaming markdown renderer with tables, math, & <think>
+    │   ├── model-modal.js   # Model selector & favorite manager
+    │   ├── prompt-modal.js  # Prompt management modal (CRUD & JSON import/export)
+    │   ├── settings-modal.js# Settings modal with AI Personas selector
+    │   └── workflow-modal.js# AI Reasoning Chains & Workflows configuration modal
+    ├── utils/
+    │   └── tokens.js        # Token estimation & context window monitor
+    └── workflows/
+        └── chain-runner.js  # Multi-pass sequential AI reasoning pipeline executor
+```
+
+### Data Flow Diagram
+
+```mermaid
+graph TD
+    User([User in Browser]) -->|Opens Side Panel| App[app.js]
+    App --> Chat[src/ui/chat.js]
+    App --> Modals[Modals: Models, Prompts, Images, Settings]
+    
+    Chat -->|Request Page / Video Context| PR[src/context/page-reader.js]
+    PR -->|Query Tab DOM| CS[content-script.js]
+    CS -->|Bypass CORS via Worker| BG[background.js]
+    BG -->|InnerTube API| YT[YouTube Service]
+    
+    Chat -->|Stream Request| API[src/api/venice.js]
+    API -->|SSE Stream| Venice[Venice AI Servers]
+    Venice -->|Response Chunks| API
+    API -->|Render Markdown & Think Blocks| MD[src/ui/markdown.js]
+    MD --> Chat
+    
+    Chat -->|Persist History| DB[src/storage/db.js]
+    DB --> Local[(chrome.storage.local)]
+```
+
+---
+
+## 🔒 Security & Privacy
+
+- **No Third-Party Telemetry:** We collect zero tracking data, analytics, or behavioral telemetry.
+- **Direct API Connection:** All requests are sent directly from your browser to `api.venice.ai`.
+- **Local Sandbox Storage:** Your API key, custom prompts, and conversation history are stored exclusively in Chrome's sandboxed `chrome.storage.local`.
+- **Protected Environment:** `.gitignore` rules strictly prevent accidental commits of local backup files, environment files, or personal chat exports.
+
+---
+
+## 🤝 Contributing
+
+Contributions, feedback, and feature requests are welcome!
+
+1. Fork the Project
+2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
+3. Commit your Changes (`git commit -m 'feat: Add AmazingFeature'`)
+4. Push to the Branch (`git push origin feature/AmazingFeature`)
+5. Open a Pull Request
+
+---
+
+## 📄 License
+
+Distributed under the [MIT License](LICENSE).
+
+<div align="center">
+  <p>Built with ❤️ for the Venice AI & open-source AI community.</p>
+</div>

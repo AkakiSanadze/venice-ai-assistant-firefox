@@ -1,0 +1,320 @@
+/**
+ * src/ui/model-modal.js
+ * State-of-the-Art Model Switcher & Command Palette.
+ * Provides instant filtering, categories, favorites, context badges, and keyboard navigation.
+ */
+
+import { modelRegistry, MODEL_CATEGORIES } from '../models/registry.js';
+import { Settings } from '../storage/settings.js';
+import { createIcon } from './icons.js';
+
+export class ModelModal {
+    constructor({ onModelSelect, onFavoritesChange }) {
+        this.onModelSelect = onModelSelect;
+        this.onFavoritesChange = onFavoritesChange;
+        this.currentCategory = 'all';
+        this.searchQuery = '';
+        this.selectedIndex = 0;
+        this.activeModelId = 'deepseek-v4-flash';
+        this.favorites = [];
+        this.filteredModels = [];
+        this.modalEl = null;
+
+        this.initDOM();
+    }
+
+    initDOM() {
+        // Modal overlay
+        this.modalEl = document.createElement('div');
+        this.modalEl.id = 'model-modal-overlay';
+        this.modalEl.className = 'modal-overlay hidden';
+        this.modalEl.setAttribute('role', 'dialog');
+        this.modalEl.setAttribute('aria-modal', 'true');
+
+        this.modalEl.innerHTML = `
+            <div class="model-modal-content">
+                <div class="model-modal-header">
+                    <div class="model-search-bar">
+                        <span class="search-icon">${createIcon('search', 16)}</span>
+                        <input type="text" id="model-search-input" placeholder="Search 30+ Venice models (e.g. reasoning, coder, opus)..." autocomplete="off" spellcheck="false">
+                        <kbd class="kbd-hint">ESC</kbd>
+                    </div>
+                    <div class="model-category-pills" id="model-category-pills">
+                        <!-- Category pills rendered dynamically -->
+                    </div>
+                </div>
+                <div class="model-list-container" id="model-list-container" role="listbox">
+                    <!-- Models rendered dynamically -->
+                </div>
+                <div class="model-modal-footer">
+                    <div class="modal-footer-tip">
+                        <span>Tip: Press <strong>Cmd+M</strong> / <strong>Ctrl+M</strong> anytime to switch</span>
+                    </div>
+                    <div class="modal-footer-stats" id="model-footer-stats">
+                        0 models available
+                    </div>
+                </div>
+            </div>
+        `;
+
+        document.body.appendChild(this.modalEl);
+
+        // Bind events
+        this.searchInput = this.modalEl.querySelector('#model-search-input');
+        this.pillsContainer = this.modalEl.querySelector('#model-category-pills');
+        this.listContainer = this.modalEl.querySelector('#model-list-container');
+        this.footerStats = this.modalEl.querySelector('#model-footer-stats');
+
+        this.modalEl.addEventListener('click', (e) => {
+            if (e.target === this.modalEl) this.close();
+        });
+
+        this.searchInput.addEventListener('input', (e) => {
+            this.searchQuery = e.target.value;
+            this.selectedIndex = 0;
+            this.renderList();
+        });
+
+        this.searchInput.addEventListener('keydown', (e) => {
+            this.handleKeyDown(e);
+        });
+
+        // Global shortcut Cmd+M / Ctrl+M
+        window.addEventListener('keydown', (e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'm') {
+                e.preventDefault();
+                this.toggle();
+            } else if (e.key === 'Escape' && this.isOpen()) {
+                this.close();
+            }
+        });
+    }
+
+    async open(currentModelId, initialCategory = null) {
+        if (currentModelId) {
+            this.activeModelId = currentModelId;
+        }
+        if (initialCategory) {
+            this.currentCategory = initialCategory;
+        }
+        this.favorites = await Settings.get('favoriteModels', []);
+        this.modalEl.classList.remove('hidden');
+        this.searchQuery = '';
+        this.searchInput.value = '';
+        this.selectedIndex = 0;
+
+        this.renderCategories();
+        this.renderList();
+
+        setTimeout(() => {
+            this.searchInput.focus();
+        }, 50);
+    }
+
+    close() {
+        this.modalEl.classList.add('hidden');
+    }
+
+    toggle(currentModelId) {
+        if (this.isOpen()) {
+            this.close();
+        } else {
+            this.open(currentModelId);
+        }
+    }
+
+    isOpen() {
+        return !this.modalEl.classList.contains('hidden');
+    }
+
+    renderCategories() {
+        this.pillsContainer.innerHTML = MODEL_CATEGORIES.map(cat => {
+            const isActive = this.currentCategory === cat.id;
+            return `
+                <button class="category-pill ${isActive ? 'active' : ''}" data-cat="${cat.id}">
+                    <span class="cat-icon">${cat.icon}</span>
+                    <span class="cat-name">${cat.name}</span>
+                </button>
+            `;
+        }).join('');
+
+        this.pillsContainer.querySelectorAll('.category-pill').forEach(btn => {
+            btn.onclick = () => {
+                this.currentCategory = btn.dataset.cat;
+                this.selectedIndex = 0;
+                this.renderCategories();
+                this.renderList();
+            };
+        });
+    }
+
+    renderList() {
+        this.filteredModels = modelRegistry.filterModels({
+            category: this.currentCategory,
+            query: this.searchQuery,
+            favorites: this.favorites
+        });
+
+        this.footerStats.textContent = `${this.filteredModels.length} models found`;
+
+        if (this.filteredModels.length === 0) {
+            const emptyMsg = this.currentCategory === 'favorites'
+                ? `⭐ No starred models yet. Click the star icon on any model in the list to pin it to your Quick Favorites bar.`
+                : `No models match your search "${this.searchQuery}"`;
+            this.listContainer.innerHTML = `
+                <div class="model-empty-state">
+                    <span>${emptyMsg}</span>
+                </div>
+            `;
+            return;
+        }
+
+        let headerBanner = '';
+        if (this.currentCategory === 'favorites') {
+            headerBanner = `
+                <div class="model-favorites-banner">
+                    <span>⭐ <strong>Quick Favorites:</strong> Click the yellow star icon on any card to remove it, or star new models to pin them.</span>
+                </div>
+            `;
+        } else if (this.currentCategory === 'new') {
+            headerBanner = `
+                <div class="model-favorites-banner">
+                    <span>✨ <strong>New & Latest Releases:</strong> The newest models added to Venice AI Assistant with cutting-edge capabilities.</span>
+                </div>
+            `;
+        }
+
+        this.listContainer.innerHTML = headerBanner + this.filteredModels.map((model, idx) => {
+            const isSelected = idx === this.selectedIndex;
+            const isActive = model.id === this.activeModelId;
+            const isStarred = this.favorites.includes(model.id);
+
+            let badges = '';
+            if (model.isNew) {
+                badges += `<span class="model-badge new">✨ NEW</span>`;
+            }
+            if (model.isImageModel || model.category === 'image') {
+                if (model.priceFormatted) {
+                    badges += `<span class="model-badge price">${model.priceFormatted}</span>`;
+                }
+                if (model.aspectRatios) {
+                    badges += `<span class="model-badge ctx">${model.aspectRatios.length} Ratios</span>`;
+                } else {
+                    badges += `<span class="model-badge ctx">Pixel Sized</span>`;
+                }
+                if (model.uncensored) {
+                    badges += `<span class="model-badge uncensored">🔓 Uncensored</span>`;
+                }
+                if (model.traits && model.traits.includes('fastest')) {
+                    badges += `<span class="model-badge reason">⚡ Fastest</span>`;
+                }
+            } else {
+                if (model.contextFormatted) {
+                    badges += `<span class="model-badge ctx">${model.contextFormatted} ctx</span>`;
+                }
+                if (model.priceFormatted) {
+                    badges += `<span class="model-badge price">${model.priceFormatted}</span>`;
+                }
+                if (model.isReasoning) {
+                    badges += `<span class="model-badge reason">🧠 Think</span>`;
+                }
+                if (model.supportsVision) {
+                    badges += `<span class="model-badge vision">👁️ Vision</span>`;
+                }
+                if (model.isUncensored) {
+                    badges += `<span class="model-badge uncensored">🔓 Uncensored</span>`;
+                }
+            }
+
+            return `
+                <div class="model-card ${isSelected ? 'selected' : ''} ${isActive ? 'active-model' : ''}" data-index="${idx}" data-id="${model.id}">
+                    <div class="model-card-main">
+                        <div class="model-card-title-row">
+                            <span class="model-name">${model.name}</span>
+                            ${model.isNew ? '<span class="model-new-tag">NEW</span>' : ''}
+                            <span class="model-provider">${model.provider}</span>
+                            ${isActive ? '<span class="active-indicator">Current</span>' : ''}
+                        </div>
+                        <p class="model-desc">${model.description || ''}</p>
+                        <div class="model-badges-row">
+                            ${badges}
+                        </div>
+                    </div>
+                    <div class="model-card-actions">
+                        <button class="star-btn ${isStarred ? 'starred' : ''}" title="${isStarred ? 'Remove from Quick Favorites (⭐)' : 'Add to Quick Favorites (⭐)'}" data-star-id="${model.id}">
+                            ${createIcon('star', 16)}
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        // Bind clicks on cards
+        this.listContainer.querySelectorAll('.model-card').forEach(card => {
+            card.onclick = (e) => {
+                if (e.target.closest('.star-btn')) {
+                    const modelId = e.target.closest('.star-btn').dataset.starId;
+                    this.toggleStar(modelId);
+                    return;
+                }
+                const modelId = card.dataset.id;
+                this.selectModel(modelId);
+            };
+        });
+    }
+
+    async toggleStar(modelId) {
+        this.favorites = await Settings.toggleFavoriteModel(modelId);
+        this.renderList();
+        if (this.onFavoritesChange) {
+            this.onFavoritesChange(this.favorites);
+        }
+    }
+
+    selectModel(modelId) {
+        const model = modelRegistry.getModel(modelId) || modelRegistry.getImageModel(modelId);
+        if (model) {
+            if (model.isImageModel || model.category === 'image') {
+                Settings.update({ defaultImageModel: model.id });
+            } else {
+                this.activeModelId = model.id;
+                Settings.addRecentModel(model.id);
+                Settings.update({ defaultModel: model.id });
+            }
+            if (this.onModelSelect) {
+                this.onModelSelect(model);
+            }
+            this.close();
+        }
+    }
+
+    handleKeyDown(e) {
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (this.filteredModels.length > 0) {
+                this.selectedIndex = (this.selectedIndex + 1) % this.filteredModels.length;
+                this.renderList();
+                this.scrollToSelected();
+            }
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (this.filteredModels.length > 0) {
+                this.selectedIndex = (this.selectedIndex - 1 + this.filteredModels.length) % this.filteredModels.length;
+                this.renderList();
+                this.scrollToSelected();
+            }
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            if (this.filteredModels[this.selectedIndex]) {
+                this.selectModel(this.filteredModels[this.selectedIndex].id);
+            }
+        }
+    }
+
+    scrollToSelected() {
+        const selectedEl = this.listContainer.querySelector('.model-card.selected');
+        if (selectedEl) {
+            selectedEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+    }
+}

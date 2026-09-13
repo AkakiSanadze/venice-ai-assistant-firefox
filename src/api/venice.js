@@ -1,0 +1,452 @@
+/**
+ * src/api/venice.js
+ * Clean, modern Venice AI API Client with streaming, reasoning detection, image generation, and TTS.
+ */
+
+import { modelRegistry } from '../models/registry.js';
+import { Settings } from '../storage/settings.js';
+
+export class VeniceAPI {
+    constructor() {
+        this.baseUrl = 'https://api.venice.ai/api/v1';
+        this.currentController = null;
+    }
+
+    async getApiKey() {
+        return Settings.getApiKey();
+    }
+
+    /**
+     * Fetch active models from Venice API
+     */
+    async fetchModels(forceRefresh = false) {
+        const apiKey = await this.getApiKey();
+        if (!apiKey) {
+            const discoveredMap = await Settings.getDiscoveredModels().catch(() => ({}));
+            return modelRegistry.processModels([], [], discoveredMap);
+        }
+
+        const headers = {
+            'Authorization': `Bearer ${apiKey}`,
+            'Accept': 'application/json'
+        };
+
+        try {
+            const [textResp, imageResp] = await Promise.all([
+                fetch(`${this.baseUrl}/models`, { headers }),
+                fetch(`${this.baseUrl}/models?type=image`, { headers }).catch(() => ({ ok: false }))
+            ]);
+
+            if (!textResp.ok) {
+                console.warn('[API] /models returned error status:', textResp.status);
+                const discoveredMap = await Settings.getDiscoveredModels().catch(() => ({}));
+                return modelRegistry.processModels([], [], discoveredMap);
+            }
+
+            const textJson = await textResp.json();
+            const textData = textJson.data || [];
+
+            let imageData = [];
+            if (imageResp.ok) {
+                const imgJson = await imageResp.json();
+                imageData = imgJson.data || [];
+            }
+
+            const allFetchedIds = [
+                ...textData.map(m => m.id),
+                ...imageData.map(m => m.id)
+            ].filter(Boolean);
+
+            const discoveredMap = await Settings.recordDiscoveredModels(allFetchedIds);
+
+            return modelRegistry.processModels(textData, imageData, discoveredMap);
+        } catch (err) {
+            console.warn('[API] fetchModels failed, using registry defaults:', err.message);
+            const discoveredMap = await Settings.getDiscoveredModels().catch(() => ({}));
+            return modelRegistry.processModels([], [], discoveredMap);
+        }
+    }
+
+    /**
+     * Stop active stream
+     */
+    stopStream() {
+        if (this.currentController) {
+            this.currentController.abort();
+            this.currentController = null;
+        }
+    }
+
+    /**
+     * Stream chat completion with live reasoning (<think>) parsing
+     */
+    async streamChat({
+        model = 'deepseek-v4-flash',
+        messages = [],
+        systemPrompt = '',
+        webSearch = false,
+        onChunk = () => {},
+        onThinking = () => {},
+        onDone = () => {},
+        onError = () => {}
+    }) {
+        this.stopStream();
+        this.currentController = new AbortController();
+
+        const apiKey = await this.getApiKey();
+        if (!apiKey) {
+            onError(new Error('Venice API Key is required. Please add it in Settings.'));
+            return;
+        }
+
+        const formattedMessages = [];
+        if (systemPrompt && systemPrompt.trim()) {
+            formattedMessages.push({ role: 'system', content: systemPrompt.trim() });
+        }
+        for (const msg of messages) {
+            let messageContent = msg.content;
+
+            // Multimodal Vision Support (OpenAI / Venice AI format)
+            if (msg.role === 'user' && msg.images && Array.isArray(msg.images) && msg.images.length > 0) {
+                messageContent = [
+                    { type: 'text', text: typeof msg.content === 'string' ? msg.content : '' },
+                    ...msg.images.map(img => ({
+                        type: 'image_url',
+                        image_url: {
+                            url: typeof img === 'string' ? img : (img.dataUrl || img.url)
+                        }
+                    }))
+                ];
+            }
+
+            formattedMessages.push({
+                role: msg.role === 'user' ? 'user' : 'assistant',
+                content: messageContent
+            });
+        }
+
+        const payload = {
+            model,
+            messages: formattedMessages,
+            stream: true,
+            stream_options: {
+                include_usage: true
+            },
+            venice_parameters: {
+                enable_web_search: webSearch ? 'on' : 'off',
+                include_venice_system_prompt: true,
+                strip_thinking_response: false
+            }
+        };
+
+        const startTime = performance.now();
+        let firstTokenTime = null;
+        let apiUsage = null;
+        let apiCost = null;
+
+        try {
+            const response = await fetch(`${this.baseUrl}/chat/completions`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${apiKey}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(payload),
+                signal: this.currentController.signal
+            });
+
+            if (!response.ok) {
+                let errorDetails = `Status ${response.status}`;
+                try {
+                    const errorJson = await response.json();
+                    errorDetails = errorJson.error?.message || errorJson.message || errorDetails;
+                } catch (e) {
+                    const text = await response.text();
+                    if (text) errorDetails = text.substring(0, 100);
+                }
+                throw new Error(errorDetails);
+            }
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            let buffer = '';
+            let fullContent = '';
+            let thinkingContent = '';
+            let isInsideThinkTag = false;
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop(); // Keep last partial line
+
+                for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (!trimmed || trimmed.startsWith(':')) continue;
+                    if (trimmed === 'data: [DONE]') continue;
+                    if (!trimmed.startsWith('data: ')) continue;
+
+                    try {
+                        const json = JSON.parse(trimmed.slice(6));
+
+                        // Capture usage and cost if provided by Venice
+                        if (json.usage) {
+                            apiUsage = json.usage;
+                        }
+                        if (json.cost) {
+                            apiCost = json.cost;
+                        }
+
+                        const delta = json.choices?.[0]?.delta || {};
+
+                        // Handle reasoning_content from DeepSeek/GLM API
+                        if (delta.reasoning_content) {
+                            if (!firstTokenTime) firstTokenTime = performance.now();
+                            thinkingContent += delta.reasoning_content;
+                            onThinking(thinkingContent);
+                        }
+
+                        if (delta.content) {
+                            if (!firstTokenTime) firstTokenTime = performance.now();
+                            let text = delta.content;
+
+                            // Handle inline <think> tags
+                            if (text.includes('<think>')) {
+                                isInsideThinkTag = true;
+                                text = text.replace('<think>', '');
+                            }
+
+                            if (isInsideThinkTag) {
+                                if (text.includes('</think>')) {
+                                    const parts = text.split('</think>');
+                                    thinkingContent += parts[0];
+                                    onThinking(thinkingContent);
+                                    isInsideThinkTag = false;
+                                    text = parts[1] || '';
+                                } else {
+                                    thinkingContent += text;
+                                    onThinking(thinkingContent);
+                                    text = '';
+                                }
+                            }
+
+                            if (text) {
+                                fullContent += text;
+                                const elapsed = Math.max(1, performance.now() - (firstTokenTime || startTime));
+                                onChunk(text, fullContent, { elapsedMs: elapsed });
+                            }
+                        }
+                    } catch (parseErr) {
+                        // ignore malformed SSE line
+                    }
+                }
+            }
+
+            const endTime = performance.now();
+            const durationMs = Math.max(1, Math.round(endTime - (firstTokenTime || startTime)));
+            const totalDurationMs = Math.max(1, Math.round(endTime - startTime));
+
+            this.currentController = null;
+            onDone({
+                fullContent,
+                thinkingContent,
+                usage: apiUsage,
+                cost: apiCost,
+                durationMs,
+                totalDurationMs,
+                startTime,
+                endTime
+            });
+        } catch (err) {
+            if (err.name === 'AbortError') {
+                console.log('[API] Stream cancelled by user');
+                onDone({ fullContent: '', cancelled: true });
+            } else {
+                console.error('[API] Stream error:', err);
+                onError(err);
+            }
+        }
+    }
+
+    /**
+     * Generate an image using Venice AI
+     * Supports both aspect_ratio models, resolution tiers (1K/2K), and dimension-based models
+     */
+    async generateImage({
+        prompt,
+        model = 'flux-2-pro',
+        aspectRatio = '1:1',
+        resolution = '1K',
+        style = 'photographic',
+        negativePrompt = '',
+        safeMode = false,
+        width,
+        height
+    }) {
+        const apiKey = await this.getApiKey();
+        if (!apiKey) {
+            throw new Error('Venice API Key is required for image generation.');
+        }
+
+        const effectiveModel = model && model !== 'flux-dev' ? model : 'flux-2-pro';
+        const modelMeta = modelRegistry.getImageModel(effectiveModel);
+
+        const payload = {
+            model: effectiveModel,
+            prompt: prompt.trim(),
+            return_binary: false
+        };
+
+        // Negative prompt
+        if (negativePrompt && negativePrompt.trim()) {
+            payload.negative_prompt = negativePrompt.trim();
+        }
+
+        // Style preset (only include if valid and not none/raw)
+        if (style && style !== 'none' && style !== 'raw') {
+            payload.style_preset = style;
+        }
+
+        // Safe mode (Venice safe_mode: true blurs adult content, false disables safe mode)
+        if (typeof safeMode === 'boolean') {
+            payload.safe_mode = safeMode;
+        }
+
+        // Sizing logic:
+        const supportsAspect = modelMeta?.supportsAspect || (modelMeta?.aspectRatios && modelMeta.aspectRatios.length > 0);
+        const supportsResolutions = modelMeta?.resolutions && modelMeta.resolutions.length > 0;
+
+        if (supportsAspect) {
+            // Aspect-ratio models: MUST NOT pass width or height (e.g. Qwen, Flux 2, Grok)
+            payload.aspect_ratio = aspectRatio || modelMeta.defaultAspectRatio || '1:1';
+
+            // Resolution tiers (1K, 2K, 4K) if supported
+            if (supportsResolutions && resolution) {
+                payload.resolution = resolution;
+            }
+        } else {
+            // Pixel-based models (e.g. venice-sd35, z-image-turbo, chroma, Civitai checkpoints)
+            let targetW = width;
+            let targetH = height;
+
+            if (!targetW || !targetH) {
+                const DIMENSION_MAP = {
+                    '1:1': [1024, 1024],
+                    '16:9': [1280, 720],
+                    '9:16': [720, 1280],
+                    '3:2': [1152, 768],
+                    '2:3': [768, 1152],
+                    '4:3': [1024, 768],
+                    '3:4': [768, 1024],
+                    '4:5': [896, 1152],
+                    '21:9': [1344, 576]
+                };
+                const dims = DIMENSION_MAP[aspectRatio] || [1024, 1024];
+                targetW = dims[0];
+                targetH = dims[1];
+            }
+
+            payload.width = targetW;
+            payload.height = targetH;
+            payload.steps = 25;
+        }
+
+        const response = await fetch(`${this.baseUrl}/image/generate`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${apiKey}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            let errMsg = response.statusText;
+            try {
+                const errJson = await response.json();
+                errMsg = errJson.error?.message || errJson.error || JSON.stringify(errJson);
+            } catch {
+                const text = await response.text();
+                errMsg = text.substring(0, 150);
+            }
+            throw new Error(`Image generation failed: ${errMsg}`);
+        }
+
+        const data = await response.json();
+        // Venice returns images array with base64 strings or URLs
+        const image = data.images?.[0];
+        if (!image) {
+            throw new Error('No image returned by Venice AI.');
+        }
+
+        if (image.startsWith('http') || image.startsWith('data:image')) {
+            return image;
+        }
+        return `data:image/png;base64,${image}`;
+    }
+
+    /**
+     * Fetch or retrieve list of supported image style presets
+     */
+    async fetchImageStyles() {
+        const apiKey = await this.getApiKey();
+        if (apiKey) {
+            try {
+                const resp = await fetch(`${this.baseUrl}/image/styles`, {
+                    headers: { 'Authorization': `Bearer ${apiKey}` }
+                });
+                if (resp.ok) {
+                    const json = await resp.json();
+                    if (json.data && Array.isArray(json.data)) {
+                        return json.data;
+                    }
+                }
+            } catch (e) {
+                // fallback to static list
+            }
+        }
+        return [
+            'Photographic', 'Cinematic', 'Anime', 'Digital Art', '3D Model',
+            'Comic Book', 'Fantasy Art', 'Neon Punk', 'Origami', 'Pixel Art',
+            'Hyperrealism', 'Line Art', 'Lowpoly', 'Pop Art', 'Retro Game',
+            'Space', 'Steampunk', 'Surrealist', 'Watercolor', 'Minimalist',
+            'Architectural', 'Food Photography', 'Film Noir', 'HDR'
+        ];
+    }
+
+    /**
+     * Generate speech from text (TTS)
+     */
+    async generateSpeech({ text, voice = 'af_sky', model = 'tts-kokoro' }) {
+        const apiKey = await this.getApiKey();
+        if (!apiKey) {
+            throw new Error('Venice API Key is required for TTS.');
+        }
+
+        const cleanText = text.replace(/<[^>]*>/g, '').trim().slice(0, 4000); // 4000 char safety margin
+
+        const response = await fetch(`${this.baseUrl}/audio/speech`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${apiKey}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                model: model || 'tts-kokoro',
+                voice: voice || 'af_sky',
+                input: cleanText
+            })
+        });
+
+        if (!response.ok) {
+            throw new Error(`TTS generation failed (status ${response.status})`);
+        }
+
+        const audioBlob = await response.blob();
+        return URL.createObjectURL(audioBlob);
+    }
+}
+
+export const veniceAPI = new VeniceAPI();

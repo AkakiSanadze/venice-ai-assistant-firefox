@@ -1,0 +1,379 @@
+/**
+ * src/ui/prompt-modal.js
+ * Prompt Manager Modal for Venice AI Assistant.
+ * Provides complete management of 1-click prompts: Add, Edit, Duplicate, Delete, Reorder, Import/Export, and Reset.
+ */
+
+import { PromptStorage } from '../storage/prompts.js';
+import { createIcon } from './icons.js';
+
+export class PromptModal {
+    constructor({ onPromptsChange }) {
+        this.onPromptsChange = onPromptsChange;
+        this.modalEl = null;
+        this.editingPromptId = null;
+        this.searchQuery = '';
+        this.prompts = [];
+
+        this.initDOM();
+        this.bindEvents();
+    }
+
+    initDOM() {
+        this.modalEl = document.createElement('div');
+        this.modalEl.id = 'prompt-modal-overlay';
+        this.modalEl.className = 'modal-overlay hidden';
+        this.modalEl.setAttribute('role', 'dialog');
+        this.modalEl.setAttribute('aria-modal', 'true');
+
+        this.modalEl.innerHTML = `
+            <div class="prompt-dialog">
+                <div class="prompt-dialog-header">
+                    <div class="prompt-header-title">
+                        <span class="prompt-header-icon">${createIcon('fileText', 18)}</span>
+                        <h2>Prompt Manager</h2>
+                        <span id="prompt-count-badge" class="prompt-count-badge">0</span>
+                    </div>
+                    <button class="icon-btn" id="close-prompt-modal-btn" title="Close">
+                        ${createIcon('x', 18)}
+                    </button>
+                </div>
+
+                <div class="prompt-modal-toolbar">
+                    <div class="prompt-search-box">
+                        <span class="search-icon">${createIcon('search', 14)}</span>
+                        <input type="text" id="prompt-search-input" placeholder="Search prompts by name or content...">
+                    </div>
+                    <button id="btn-show-add-prompt" class="btn btn-primary btn-sm">
+                        ${createIcon('plus', 14)}
+                        <span>New Prompt</span>
+                    </button>
+                </div>
+
+                <!-- Add / Edit Form (Hidden by default) -->
+                <div id="prompt-form-container" class="prompt-form-container hidden">
+                    <div class="prompt-form-header">
+                        <span id="prompt-form-title" class="prompt-form-title">Create New Prompt</span>
+                        <button id="btn-cancel-prompt-form" class="icon-btn-subtle" title="Cancel">
+                            ${createIcon('x', 14)}
+                        </button>
+                    </div>
+                    <form id="prompt-edit-form" class="prompt-edit-form">
+                        <input type="hidden" id="prompt-form-id">
+                        <div class="form-row">
+                            <label for="prompt-form-name">Button Label / Short Name</label>
+                            <input type="text" id="prompt-form-name" placeholder="e.g. 1, ესსე, Summary, Code..." required maxlength="25">
+                            <span class="form-hint">Displayed on the 1-click button in the chat interface.</span>
+                        </div>
+                        <div class="form-row">
+                            <label for="prompt-form-text">Prompt Instructions</label>
+                            <textarea id="prompt-form-text" rows="4" placeholder="Enter instructions. When on YouTube, transcript will be attached automatically..." required></textarea>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" id="btn-form-cancel" class="btn btn-secondary btn-sm">Cancel</button>
+                            <button type="submit" id="btn-form-save" class="btn btn-primary btn-sm">Save Prompt</button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Prompts List -->
+                <div class="prompt-list-scrollable" id="prompt-items-list">
+                    <!-- Rendered dynamically -->
+                </div>
+
+                <!-- Footer Actions -->
+                <div class="prompt-dialog-footer">
+                    <div class="footer-left-actions">
+                        <button id="btn-export-prompts" class="btn btn-secondary btn-xs" title="Export all prompts to JSON file">
+                            ${createIcon('download', 12)}
+                            <span>Export JSON</span>
+                        </button>
+                        <button id="btn-import-prompts" class="btn btn-secondary btn-xs" title="Import prompts from JSON file">
+                            ${createIcon('paperclip', 12)}
+                            <span>Import JSON</span>
+                        </button>
+                        <input type="file" id="prompt-import-file" accept=".json" hidden>
+                    </div>
+                    <div class="footer-right-actions">
+                        <button id="btn-reset-prompts" class="btn btn-ghost btn-xs text-danger" title="Restore the 18 default analysis prompts">
+                            ${createIcon('refresh', 12)}
+                            <span>Reset Defaults</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        document.body.appendChild(this.modalEl);
+    }
+
+    bindEvents() {
+        // Close modal
+        this.modalEl.querySelector('#close-prompt-modal-btn').onclick = () => this.close();
+        this.modalEl.addEventListener('click', (e) => {
+            if (e.target === this.modalEl) this.close();
+        });
+
+        // ESC key
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !this.modalEl.classList.contains('hidden')) {
+                this.close();
+            }
+        });
+
+        // Search input
+        const searchInput = this.modalEl.querySelector('#prompt-search-input');
+        searchInput.addEventListener('input', (e) => {
+            this.searchQuery = e.target.value.toLowerCase().trim();
+            this.renderList();
+        });
+
+        // Show Add Prompt form
+        const showAddBtn = this.modalEl.querySelector('#btn-show-add-prompt');
+        showAddBtn.onclick = () => this.openForm();
+
+        // Cancel form buttons
+        this.modalEl.querySelector('#btn-cancel-prompt-form').onclick = () => this.closeForm();
+        this.modalEl.querySelector('#btn-form-cancel').onclick = () => this.closeForm();
+
+        // Form Submit
+        const form = this.modalEl.querySelector('#prompt-edit-form');
+        form.onsubmit = async (e) => {
+            e.preventDefault();
+            await this.handleSavePrompt();
+        };
+
+        // Export JSON
+        this.modalEl.querySelector('#btn-export-prompts').onclick = async () => {
+            await this.handleExport();
+        };
+
+        // Import JSON
+        const importBtn = this.modalEl.querySelector('#btn-import-prompts');
+        const importInput = this.modalEl.querySelector('#prompt-import-file');
+        importBtn.onclick = () => importInput.click();
+        importInput.onchange = async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            await this.handleImport(file);
+            importInput.value = '';
+        };
+
+        // Reset to Defaults
+        this.modalEl.querySelector('#btn-reset-prompts').onclick = async () => {
+            if (confirm('Are you sure you want to restore the 18 default analysis prompts? This will overwrite current custom changes.')) {
+                await PromptStorage.resetDefaults();
+                await this.refresh();
+            }
+        };
+    }
+
+    async open() {
+        this.modalEl.classList.remove('hidden');
+        this.closeForm();
+        const searchInput = this.modalEl.querySelector('#prompt-search-input');
+        if (searchInput) {
+            searchInput.value = '';
+            this.searchQuery = '';
+        }
+        await this.refresh();
+    }
+
+    close() {
+        this.modalEl.classList.add('hidden');
+        this.closeForm();
+    }
+
+    async refresh() {
+        this.prompts = await PromptStorage.getAll();
+        this.renderList();
+        if (this.onPromptsChange) {
+            this.onPromptsChange(this.prompts);
+        }
+    }
+
+    renderList() {
+        const listEl = this.modalEl.querySelector('#prompt-items-list');
+        const countBadge = this.modalEl.querySelector('#prompt-count-badge');
+        listEl.innerHTML = '';
+
+        const filtered = this.prompts.filter(p => {
+            if (!this.searchQuery) return true;
+            return p.name.toLowerCase().includes(this.searchQuery) ||
+                   p.text.toLowerCase().includes(this.searchQuery);
+        });
+
+        countBadge.textContent = this.prompts.length;
+
+        if (filtered.length === 0) {
+            listEl.innerHTML = `
+                <div class="prompt-empty-state">
+                    <p>${this.searchQuery ? 'No prompts matching your search.' : 'No prompts saved yet.'}</p>
+                </div>
+            `;
+            return;
+        }
+
+        filtered.forEach((prompt, index) => {
+            const itemEl = document.createElement('div');
+            itemEl.className = 'prompt-list-item';
+            itemEl.dataset.id = prompt.id;
+
+            const isFirst = index === 0;
+            const isLast = index === filtered.length - 1;
+
+            itemEl.innerHTML = `
+                <div class="prompt-item-reorder">
+                    <button class="icon-btn-subtle btn-move-up" title="Move Up" ${isFirst ? 'disabled' : ''}>
+                        ${createIcon('arrowUp', 12)}
+                    </button>
+                    <button class="icon-btn-subtle btn-move-down" title="Move Down" ${isLast ? 'disabled' : ''}>
+                        ${createIcon('arrowDown', 12)}
+                    </button>
+                </div>
+
+                <div class="prompt-item-main">
+                    <div class="prompt-item-top">
+                        <span class="prompt-pill-badge">${this.escapeHTML(prompt.name)}</span>
+                        <span class="prompt-len-hint">${prompt.text.length} chars</span>
+                    </div>
+                    <div class="prompt-item-snippet" title="${this.escapeHTML(prompt.text)}">
+                        ${this.escapeHTML(prompt.text)}
+                    </div>
+                </div>
+
+                <div class="prompt-item-actions">
+                    <button class="icon-btn-subtle btn-edit" title="Edit Prompt">
+                        ${createIcon('edit', 14)}
+                    </button>
+                    <button class="icon-btn-subtle btn-copy" title="Duplicate Prompt">
+                        ${createIcon('copy', 14)}
+                    </button>
+                    <button class="icon-btn-subtle btn-delete text-danger" title="Delete Prompt">
+                        ${createIcon('trash', 14)}
+                    </button>
+                </div>
+            `;
+
+            // Bind item events
+            itemEl.querySelector('.btn-move-up').onclick = async () => {
+                await PromptStorage.move(prompt.id, 'up');
+                await this.refresh();
+            };
+
+            itemEl.querySelector('.btn-move-down').onclick = async () => {
+                await PromptStorage.move(prompt.id, 'down');
+                await this.refresh();
+            };
+
+            itemEl.querySelector('.btn-edit').onclick = () => {
+                this.openForm(prompt);
+            };
+
+            itemEl.querySelector('.btn-copy').onclick = async () => {
+                await PromptStorage.duplicate(prompt.id);
+                await this.refresh();
+            };
+
+            itemEl.querySelector('.btn-delete').onclick = async () => {
+                if (confirm(`Are you sure you want to delete prompt "${prompt.name}"?`)) {
+                    await PromptStorage.delete(prompt.id);
+                    await this.refresh();
+                }
+            };
+
+            listEl.appendChild(itemEl);
+        });
+    }
+
+    openForm(prompt = null) {
+        const container = this.modalEl.querySelector('#prompt-form-container');
+        const titleEl = this.modalEl.querySelector('#prompt-form-title');
+        const idInput = this.modalEl.querySelector('#prompt-form-id');
+        const nameInput = this.modalEl.querySelector('#prompt-form-name');
+        const textInput = this.modalEl.querySelector('#prompt-form-text');
+
+        if (prompt) {
+            this.editingPromptId = prompt.id;
+            titleEl.textContent = 'Edit Prompt';
+            idInput.value = prompt.id;
+            nameInput.value = prompt.name;
+            textInput.value = prompt.text;
+        } else {
+            this.editingPromptId = null;
+            titleEl.textContent = 'Create New Prompt';
+            idInput.value = '';
+            nameInput.value = '';
+            textInput.value = '';
+        }
+
+        container.classList.remove('hidden');
+        nameInput.focus();
+        container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    closeForm() {
+        const container = this.modalEl.querySelector('#prompt-form-container');
+        container.classList.add('hidden');
+        this.editingPromptId = null;
+    }
+
+    async handleSavePrompt() {
+        const nameInput = this.modalEl.querySelector('#prompt-form-name');
+        const textInput = this.modalEl.querySelector('#prompt-form-text');
+        const name = nameInput.value.trim();
+        const text = textInput.value.trim();
+
+        if (!name || !text) {
+            alert('Prompt button label and text cannot be empty.');
+            return;
+        }
+
+        if (this.editingPromptId) {
+            await PromptStorage.update(this.editingPromptId, { name, text });
+        } else {
+            await PromptStorage.add({ name, text });
+        }
+
+        this.closeForm();
+        await this.refresh();
+    }
+
+    async handleExport() {
+        try {
+            const jsonStr = await PromptStorage.exportJSON();
+            const blob = new Blob([jsonStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `venice_prompts_${Date.now()}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        } catch (e) {
+            alert('Export failed: ' + e.message);
+        }
+    }
+
+    async handleImport(file) {
+        try {
+            const text = await file.text();
+            const count = await PromptStorage.importJSON(text, false);
+            await this.refresh();
+            alert(`Successfully imported ${count.length} prompts!`);
+        } catch (e) {
+            alert('Import failed: ' + e.message);
+        }
+    }
+
+    escapeHTML(str) {
+        if (!str) return '';
+        return str
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+}
