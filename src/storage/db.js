@@ -228,19 +228,27 @@ class Database {
      * Import conversations from array
      */
     async importAll(conversations) {
-        if (!Array.isArray(conversations)) return false;
+        if (!Array.isArray(conversations)) return 0;
         const db = await this.init();
         return new Promise((resolve, reject) => {
             const transaction = db.transaction([CONVERSATIONS_STORE], 'readwrite');
             const store = transaction.objectStore(CONVERSATIONS_STORE);
+            let count = 0;
 
             for (const conv of conversations) {
-                if (conv && conv.id) {
-                    store.put(conv);
+                if (conv && (conv.id || (Array.isArray(conv.messages) && conv.messages.length > 0))) {
+                    const record = {
+                        ...conv,
+                        id: conv.id || `conv_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+                        updatedAt: conv.updatedAt || Date.now(),
+                        createdAt: conv.createdAt || conv.updatedAt || Date.now()
+                    };
+                    store.put(record);
+                    count++;
                 }
             }
 
-            transaction.oncomplete = () => resolve(true);
+            transaction.oncomplete = () => resolve(count);
             transaction.onerror = () => reject(transaction.error);
         });
     }

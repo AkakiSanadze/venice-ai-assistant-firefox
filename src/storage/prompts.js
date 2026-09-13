@@ -285,7 +285,10 @@ export const PromptStorage = {
             const existing = await this.getAll();
             const combined = [...existing];
             for (const p of validPrompts) {
-                if (!combined.some(e => e.id === p.id)) {
+                const alreadyExists = combined.some(e => 
+                    e.id === p.id || e.name.toLowerCase() === p.name.toLowerCase()
+                );
+                if (!alreadyExists) {
                     combined.push(p);
                 }
             }

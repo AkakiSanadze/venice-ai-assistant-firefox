@@ -82,6 +82,14 @@ class VeniceAssistantApp {
             },
             onManagePrompts: () => {
                 this.promptModal.open();
+            },
+            onDataImported: async () => {
+                if (this.promptModal) {
+                    await this.promptModal.refresh();
+                }
+                if (this.chat) {
+                    await this.chat.renderPromptButtons();
+                }
             }
         });
 

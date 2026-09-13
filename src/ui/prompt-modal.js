@@ -359,9 +359,44 @@ export class PromptModal {
     async handleImport(file) {
         try {
             const text = await file.text();
-            const count = await PromptStorage.importJSON(text, false);
+            let parsed = JSON.parse(text);
+            let promptsArray = parsed;
+
+            // Support full backup JSON with .prompts property
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Array.isArray(parsed.prompts)) {
+                promptsArray = parsed.prompts;
+            }
+
+            if (!Array.isArray(promptsArray)) {
+                throw new Error('Invalid format: File must contain a list of prompts.');
+            }
+
+            const currentPrompts = await PromptStorage.getAll();
+            let shouldMerge = true;
+
+            if (currentPrompts.length > 0) {
+                const choice = confirm(
+                    `Import Prompts (${promptsArray.length} found):\n\n` +
+                    '• Click "OK" to MERGE with your existing prompts (keeps existing and adds new ones)\n' +
+                    '• Click "Cancel" if you want to REPLACE all current prompts'
+                );
+
+                if (choice) {
+                    shouldMerge = true;
+                } else {
+                    const confirmReplace = confirm(
+                        '⚠️ WARNING: Are you sure you want to REPLACE and DELETE all your existing prompts with the imported list?'
+                    );
+                    if (!confirmReplace) {
+                        return; // User aborted
+                    }
+                    shouldMerge = false;
+                }
+            }
+
+            const updated = await PromptStorage.importJSON(JSON.stringify(promptsArray), shouldMerge);
             await this.refresh();
-            alert(`Successfully imported ${count.length} prompts!`);
+            alert(`Successfully imported prompts! Total active prompts: ${updated.length}`);
         } catch (e) {
             alert('Import failed: ' + e.message);
         }

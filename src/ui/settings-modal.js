@@ -5,13 +5,15 @@
 
 import { Settings } from '../storage/settings.js';
 import { db } from '../storage/db.js';
+import { PromptStorage } from '../storage/prompts.js';
 import { modelRegistry } from '../models/registry.js';
 import { createIcon } from './icons.js';
 
 export class SettingsModal {
-    constructor({ onSettingsChange, onManagePrompts }) {
+    constructor({ onSettingsChange, onManagePrompts, onDataImported }) {
         this.onSettingsChange = onSettingsChange;
         this.onManagePrompts = onManagePrompts;
+        this.onDataImported = onDataImported;
         this.modalEl = null;
 
         this.initDOM();
@@ -318,22 +320,29 @@ export class SettingsModal {
 
         // Export data
         this.modalEl.querySelector('#export-backup-btn').onclick = async () => {
-            const conversations = await db.exportAll();
-            const settings = await Settings.getAll();
-            const payload = {
-                version: 3,
-                exportedAt: new Date().toISOString(),
-                settings,
-                conversations
-            };
+            try {
+                const conversations = await db.exportAll();
+                const settings = await Settings.getAll();
+                const prompts = await PromptStorage.getAll();
+                const payload = {
+                    version: 4,
+                    exportedAt: new Date().toISOString(),
+                    settings,
+                    conversations,
+                    prompts
+                };
 
-            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `venice-assistant-backup-${new Date().toISOString().slice(0, 10)}.json`;
-            a.click();
-            URL.revokeObjectURL(url);
+                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `venice-assistant-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                this.showToast('Backup exported successfully!');
+            } catch (err) {
+                alert('Export failed: ' + err.message);
+            }
         };
 
         // Import data
@@ -348,18 +357,57 @@ export class SettingsModal {
             try {
                 const text = await file.text();
                 const json = JSON.parse(text);
-                if (json.conversations && Array.isArray(json.conversations)) {
-                    await db.importAll(json.conversations);
+                const importedSummary = [];
+
+                // 1. Conversations:
+                // Case A: Standard backup format with json.conversations array
+                if (json.conversations && Array.isArray(json.conversations) && json.conversations.length > 0) {
+                    const count = await db.importAll(json.conversations);
+                    if (count > 0) importedSummary.push(`${count} conversation(s)`);
                 }
-                if (json.settings) {
+                // Case B: Single chat export file (e.g. download-json from chat header)
+                else if (json.id && Array.isArray(json.messages)) {
+                    await db.saveConversation(json);
+                    importedSummary.push(`1 conversation ("${json.title || 'Chat'}")`);
+                }
+                // Case C: Array of conversations
+                else if (Array.isArray(json) && json.length > 0 && json[0] && Array.isArray(json[0].messages)) {
+                    const count = await db.importAll(json);
+                    if (count > 0) importedSummary.push(`${count} conversation(s)`);
+                }
+
+                // 2. Settings:
+                if (json.settings && typeof json.settings === 'object' && Object.keys(json.settings).length > 0) {
                     await Settings.update(json.settings);
+                    importedSummary.push('settings');
                 }
-                this.showToast('Data imported successfully!');
-                if (this.onSettingsChange) this.onSettingsChange();
+
+                // 3. Prompts:
+                // Case A: Backup format with json.prompts array
+                if (json.prompts && Array.isArray(json.prompts) && json.prompts.length > 0) {
+                    await PromptStorage.saveAll(json.prompts);
+                    importedSummary.push(`${json.prompts.length} prompt(s)`);
+                }
+                // Case B: Dedicated prompt export file (array of { name, text })
+                else if (Array.isArray(json) && json.length > 0 && json[0] && json[0].name && json[0].text) {
+                    const imported = await PromptStorage.importJSON(text, true);
+                    importedSummary.push(`${imported.length} prompt(s)`);
+                }
+
+                if (importedSummary.length === 0) {
+                    alert('Invalid or unrecognized file format. No conversations, settings, or prompts could be imported.');
+                    return;
+                }
+
+                this.showToast(`Imported: ${importedSummary.join(', ')}`);
+                if (this.onSettingsChange) await this.onSettingsChange();
+                if (this.onDataImported) await this.onDataImported(json);
+                await this.open(); // re-populate settings fields with newly imported settings
             } catch (err) {
                 alert('Failed to import backup: ' + err.message);
+            } finally {
+                this.importInput.value = '';
             }
-            this.importInput.value = '';
         };
     }
 
