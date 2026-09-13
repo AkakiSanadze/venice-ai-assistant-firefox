@@ -51,6 +51,32 @@ export function calculateCost(modelId, promptTokens = 0, completionTokens = 0, e
 }
 
 /**
+ * Pricing for Venice Text-to-Speech (TTS) models (USD per 1,000 characters)
+ */
+export const TTS_MODEL_PRICING = {
+    'tts-kokoro': { per1kChars: 0.005, name: 'Kokoro' }, // $0.005 per 1,000 characters ($5.00 / 1M)
+    'tts-chatterbox-hd': { per1kChars: 0.015, name: 'Chatterbox HD' },
+    'default': { per1kChars: 0.005, name: 'TTS' }
+};
+
+/**
+ * Calculate cost for TTS synthesis based on character count and model.
+ * @param {string|number} textOrLength Clean text string or number of characters
+ * @param {string} modelId TTS model identifier
+ * @returns {number} Cost in USD
+ */
+export function calculateTTSCost(textOrLength, modelId = 'tts-kokoro') {
+    const chars = typeof textOrLength === 'number' ? textOrLength : (textOrLength || '').length;
+    if (chars <= 0) return 0;
+
+    const lowerId = (modelId || '').toLowerCase();
+    const modelKey = Object.keys(TTS_MODEL_PRICING).find(k => lowerId.includes(k)) || 'default';
+    const rate = TTS_MODEL_PRICING[modelKey].per1kChars;
+
+    return (chars / 1000) * rate;
+}
+
+/**
  * Format token count into a readable string (e.g. 750 -> "750", 1240 -> "1.2k", 160000 -> "160k")
  */
 export function formatTokens(count = 0) {

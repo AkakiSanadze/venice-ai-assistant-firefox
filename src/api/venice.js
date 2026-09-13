@@ -419,13 +419,16 @@ export class VeniceAPI {
     /**
      * Generate speech from text (TTS)
      */
-    async generateSpeech({ text, voice = 'af_sky', model = 'tts-kokoro' }) {
+    async generateSpeech({ text, voice = 'af_sky', model = 'tts-kokoro', signal = null, speed = 1 }) {
         const apiKey = await this.getApiKey();
         if (!apiKey) {
             throw new Error('Venice API Key is required for TTS.');
         }
 
         const cleanText = text.replace(/<[^>]*>/g, '').trim().slice(0, 4000); // 4000 char safety margin
+        if (!cleanText) {
+            throw new Error('No text provided for speech synthesis.');
+        }
 
         const response = await fetch(`${this.baseUrl}/audio/speech`, {
             method: 'POST',
@@ -436,16 +439,32 @@ export class VeniceAPI {
             body: JSON.stringify({
                 model: model || 'tts-kokoro',
                 voice: voice || 'af_sky',
-                input: cleanText
-            })
+                input: cleanText,
+                speed: speed || 1
+            }),
+            signal
         });
 
         if (!response.ok) {
-            throw new Error(`TTS generation failed (status ${response.status})`);
+            let errorDetail = '';
+            try {
+                const errJson = await response.json();
+                errorDetail = errJson.error?.message || errJson.message || JSON.stringify(errJson);
+            } catch {
+                errorDetail = await response.text().catch(() => response.statusText);
+            }
+            throw new Error(`TTS generation failed (${response.status}): ${errorDetail || 'Unknown error'}`);
         }
 
         const audioBlob = await response.blob();
-        return URL.createObjectURL(audioBlob);
+        const url = URL.createObjectURL(audioBlob);
+
+        return {
+            blob: audioBlob,
+            url,
+            toString() { return url; },
+            valueOf() { return url; }
+        };
     }
 }
 

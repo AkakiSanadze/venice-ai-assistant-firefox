@@ -15,6 +15,7 @@ import { createIcon } from './icons.js';
 import { estimateTokens, calculateCost, formatTokens, formatCost, formatSpeed, formatDuration } from '../utils/tokens.js';
 import { PromptStorage } from '../storage/prompts.js';
 import { ChainRunner } from '../workflows/chain-runner.js';
+import { ttsPlayer } from './tts-player.js';
 
 export const SUPPORTED_VOICE_LANGUAGES = [
     { code: 'ka-GE', label: 'KA', name: 'ქართული', flag: '🇬🇪', placeholder: 'გისმენთ... ისაუბრეთ ქართულად' },
@@ -46,7 +47,6 @@ export class ChatController {
         this.pageContext = null;
         this.pageContextExplicitlyRemoved = false;
         this.attachedFiles = [];
-        this.currentAudio = null;
         this.contextDebounceTimer = null;
         this._lastSaveTime = 0;
         this.recognition = null;
@@ -110,6 +110,12 @@ export class ChatController {
         this.bdInputTokens = document.getElementById('bd-input-tokens');
         this.bdTotalTokens = document.getElementById('bd-total-tokens');
         this.bdRemainingTokens = document.getElementById('bd-remaining-tokens');
+
+        // TTS Player DOM Element
+        this.ttsPlayerBar = document.getElementById('tts-audio-player');
+        if (this.ttsPlayerBar) {
+            ttsPlayer.init(this.ttsPlayerBar);
+        }
     }
 
     bindEvents() {
@@ -854,10 +860,7 @@ export class ChatController {
 
     async startNewChat(setSetting = true) {
         if (this.isGenerating) this.stopGeneration();
-        if (this.currentAudio) {
-            this.currentAudio.pause();
-            this.currentAudio = null;
-        }
+        ttsPlayer.stopAndClose();
 
         this.pageContextExplicitlyRemoved = false;
         this.refreshPageContext();
@@ -892,6 +895,7 @@ export class ChatController {
     async loadConversation(conversation) {
         if (!conversation) return;
         if (this.isGenerating) this.stopGeneration();
+        ttsPlayer.stopAndClose();
 
         this.currentConversation = conversation;
         if (conversation.modelUsed) {
@@ -1011,6 +1015,13 @@ export class ChatController {
             const speedStr = formatSpeed(m.speed);
             const costStr = formatCost(m.cost);
             const durationStr = formatDuration(m.durationMs);
+            const ttsCostHtml = (m.ttsCost && m.ttsCost > 0) ? `
+                    <span class="metric-separator">•</span>
+                    <span class="metric-item metric-tts-cost" title="TTS Voice Generation Cost: $${Number(m.ttsCost).toFixed(5)} USD">
+                        ${createIcon('volume', 12)}
+                        <span>${formatCost(m.ttsCost)}</span>
+                    </span>
+            ` : '';
 
             metricsHtml = `
                 <div class="message-metrics" title="Tokens: ${promptTokStr} in · ${compTokStr} out (Total: ${tokenStr}) | Time: ${durationStr}">
@@ -1028,6 +1039,7 @@ export class ChatController {
                         ${createIcon('coins', 12)}
                         <span>${costStr}</span>
                     </span>
+                    ${ttsCostHtml}
                 </div>
             `;
         } else if (isGeneratingMsg) {
@@ -1100,7 +1112,7 @@ export class ChatController {
                 const idx = Number(btn.dataset.ttsIdx);
                 const msg = this.currentConversation.messages[idx];
                 if (msg) {
-                    await this.playTTS(msg.content, btn);
+                    await this.playTTS(msg.content, idx, btn);
                 }
             };
         });
@@ -1158,39 +1170,73 @@ export class ChatController {
         });
     }
 
-    async playTTS(text, btn) {
-        if (this.currentAudio) {
-            this.currentAudio.pause();
-            this.currentAudio = null;
-            btn.innerHTML = createIcon('volume', 14);
-            return;
-        }
+    async playTTS(text, index, btn) {
+        const messageEl = this.chatContainer.querySelector(`.assistant-message[data-idx="${index}"]`);
 
-        btn.innerHTML = createIcon('refresh', 14); // spinning/loading
-        try {
-            const settings = await Settings.getAll();
-            const voice = settings.defaultTTSVoice || 'af_sky';
-            const audioUrl = await veniceAPI.generateSpeech({ text, voice });
+        await ttsPlayer.playMessage({
+            text,
+            messageIndex: index,
+            messageElement: messageEl,
+            onStateChange: (msgIdx, state, data) => {
+                const targetBtn = this.chatContainer.querySelector(`.tts-msg-btn[data-tts-idx="${msgIdx}"]`);
+                const targetMsgEl = this.chatContainer.querySelector(`.assistant-message[data-idx="${msgIdx}"]`);
 
-            this.currentAudio = new Audio(audioUrl);
-            btn.innerHTML = createIcon('volumeX', 14);
+                // Persist TTS cost to conversation metrics when available
+                if (data?.cost && this.currentConversation?.messages?.[msgIdx]) {
+                    const targetMsg = this.currentConversation.messages[msgIdx];
+                    if (!targetMsg.metrics) targetMsg.metrics = {};
+                    if (targetMsg.metrics.ttsCost !== data.cost) {
+                        targetMsg.metrics.ttsCost = data.cost;
+                        db.saveConversation(this.currentConversation).catch(() => {});
 
-            this.currentAudio.onended = () => {
-                btn.innerHTML = createIcon('volume', 14);
-                this.currentAudio = null;
-                URL.revokeObjectURL(audioUrl);
-            };
+                        // Dynamically inject/update TTS metric badge in message footer if not already present
+                        const metricsContainer = targetMsgEl?.querySelector('.message-metrics');
+                        if (metricsContainer && !metricsContainer.querySelector('.metric-tts-cost')) {
+                            const sep = document.createElement('span');
+                            sep.className = 'metric-separator';
+                            sep.textContent = '•';
+                            const ttsBadge = document.createElement('span');
+                            ttsBadge.className = 'metric-item metric-tts-cost';
+                            ttsBadge.title = `TTS Voice Generation Cost: $${Number(data.cost).toFixed(5)} USD`;
+                            ttsBadge.innerHTML = `${createIcon('volume', 12)}<span>${formatCost(data.cost)}</span>`;
+                            metricsContainer.appendChild(sep);
+                            metricsContainer.appendChild(ttsBadge);
+                        }
+                    }
+                }
 
-            this.currentAudio.onerror = () => {
-                btn.innerHTML = createIcon('volume', 14);
-                this.currentAudio = null;
-            };
-
-            this.currentAudio.play();
-        } catch (err) {
-            alert('TTS playback failed: ' + err.message);
-            btn.innerHTML = createIcon('volume', 14);
-        }
+                if (state === 'loading') {
+                    if (targetBtn) {
+                        targetBtn.innerHTML = createIcon('loader', 14, 'spin-infinite');
+                        targetBtn.classList.add('is-active');
+                        targetBtn.title = 'Synthesizing speech... (Click to cancel)';
+                    }
+                    if (targetMsgEl) targetMsgEl.classList.add('is-speaking');
+                } else if (state === 'playing') {
+                    if (targetBtn) {
+                        targetBtn.innerHTML = createIcon('pause', 14);
+                        targetBtn.classList.add('is-active');
+                        targetBtn.title = 'Pause playback';
+                    }
+                    if (targetMsgEl) targetMsgEl.classList.add('is-speaking');
+                } else if (state === 'paused') {
+                    if (targetBtn) {
+                        targetBtn.innerHTML = createIcon('play', 14);
+                        targetBtn.classList.add('is-active');
+                        targetBtn.title = 'Resume playback';
+                    }
+                    if (targetMsgEl) targetMsgEl.classList.add('is-speaking');
+                } else {
+                    // 'ended' or 'closed'
+                    if (targetBtn) {
+                        targetBtn.innerHTML = createIcon('volume', 14);
+                        targetBtn.classList.remove('is-active');
+                        targetBtn.title = 'Listen aloud (TTS)';
+                    }
+                    if (targetMsgEl) targetMsgEl.classList.remove('is-speaking');
+                }
+            }
+        });
     }
 
     async handleSend() {
