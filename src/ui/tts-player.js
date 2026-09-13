@@ -94,6 +94,54 @@ function audioBufferToWavBlob(buffer) {
 }
 
 /**
+ * Escape regex special characters
+ */
+function escapeRegex(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Build a regular expression that matches a sentence segment across HTML formatting tags
+ * (e.g. <strong>, <em>, <a>, <code>) and trailing punctuation.
+ */
+function buildSegmentRegex(seg) {
+    const words = seg.trim().split(/\s+/);
+    const parts = words.map(word => {
+        const m = word.match(/^(.*?)([.,!?;:։]+)$/);
+        if (m) {
+            const base = escapeRegex(m[1]);
+            const punct = escapeRegex(m[2]);
+            return base + '(?:<[^>]+>)*' + punct;
+        }
+        return escapeRegex(word);
+    });
+    return parts.join('(?:\\s|<[^>]+>)+');
+}
+
+/**
+ * Estimate phonetic duration weight for a sentence in Kokoro TTS.
+ * Accounts for words, character count, punctuation silence pauses (. ! ? : ; ։),
+ * commas/dashes, and paragraph/block end boundaries.
+ */
+function estimateSentenceWeight(text, isBlockEnd = false) {
+    if (!text) return 1;
+    const clean = text.trim();
+    const words = clean.split(/\s+/).filter(Boolean).length;
+    const chars = clean.length;
+
+    // Strong sentence pauses (. ! ? : ; ։) -> Kokoro adds ~450-600ms silence
+    const strongPunct = (clean.match(/[.!?։;:]+/g) || []).length;
+    // Weak pauses (, — – …) -> Kokoro adds ~200-300ms pause
+    const weakPunct = (clean.match(/[,،—–…]+/g) || []).length;
+
+    let weight = (words * 5) + (chars * 1.0) + (strongPunct * 8) + (weakPunct * 4);
+    if (isBlockEnd) {
+        weight += 6; // Paragraph / block boundary transition pause
+    }
+    return Math.max(1, weight);
+}
+
+/**
  * Decode and merge multiple audio blobs into a single gapless AudioBuffer and WAV Blob.
  * Guarantees sample-accurate duration and zero Xing/ID3 header issues for perfect highlighting sync.
  */
@@ -119,6 +167,7 @@ async function mergeAudioBlobs(blobs) {
                 return {
                     wavBlob: audioBufferToWavBlob(single),
                     duration: single.duration,
+                    chunkDurations: [single.duration],
                     mp3Blob: blobs[0]
                 };
             }
@@ -141,6 +190,7 @@ async function mergeAudioBlobs(blobs) {
             return {
                 wavBlob: audioBufferToWavBlob(merged),
                 duration: merged.duration,
+                chunkDurations: decodedBuffers.map(b => b.duration),
                 mp3Blob: combinedMp3
             };
         }
@@ -151,6 +201,7 @@ async function mergeAudioBlobs(blobs) {
     return {
         wavBlob: combinedMp3,
         duration: 0,
+        chunkDurations: [],
         mp3Blob: combinedMp3
     };
 }
@@ -177,8 +228,10 @@ export class TTSPlayerController {
         this.activeMessageEl = null;
         this.originalBodyHtml = null;
         this.highlightItems = [];
+        this.highlightChunks = [];
         this.currentHighlightIdx = -1;
-        this.totalHighlightChars = 0;
+        this.lastChunkDurations = null;
+        this.lastTotalDuration = 0;
 
         this.speeds = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
     }
@@ -476,6 +529,40 @@ export class TTSPlayerController {
     }
 
     /**
+     * Group sentence items into chunk objects whose cumulative text length does not exceed maxChunkLength
+     */
+    groupItemsIntoChunks(items, maxChunkLength = 600) {
+        if (!items || items.length === 0) return [];
+        const chunks = [];
+        let currentItems = [];
+        let currentLen = 0;
+
+        for (const item of items) {
+            const text = item.spokenText || item.text || '';
+            const len = text.length;
+            if (currentLen + len > maxChunkLength && currentItems.length > 0) {
+                chunks.push({
+                    items: currentItems,
+                    text: currentItems.map(it => it.spokenText || it.text).join(' ')
+                });
+                currentItems = [];
+                currentLen = 0;
+            }
+            currentItems.push(item);
+            currentLen += len + 1;
+        }
+
+        if (currentItems.length > 0) {
+            chunks.push({
+                items: currentItems,
+                text: currentItems.map(it => it.spokenText || it.text).join(' ')
+            });
+        }
+
+        return chunks;
+    }
+
+    /**
      * Prepare ElevenReader-style Sentence Highlighting inside the message body DOM
      */
     prepareHighlighting(messageElement) {
@@ -489,12 +576,12 @@ export class TTSPlayerController {
         this.originalBodyHtml = messageBody.innerHTML;
 
         // Select only leaf blocks to prevent double-counting of nested elements (e.g. li > p or blockquote > p)
-        const allBlocks = messageBody.querySelectorAll('p, li, blockquote, h1, h2, h3, h4, h5, h6');
+        const allBlocks = messageBody.querySelectorAll('p, li, blockquote, h1, h2, h3, h4, h5, h6, th, td');
         const leafBlocks = Array.from(allBlocks).filter(b => {
             if (b.tagName === 'PRE' || b.closest('pre') || b.closest('.code-block') || b.closest('.math-block')) {
                 return false;
             }
-            return !b.querySelector('p, li, blockquote, h1, h2, h3, h4, h5, h6');
+            return !b.querySelector('p, li, blockquote, h1, h2, h3, h4, h5, h6, th, td');
         });
 
         const segmenter = (typeof Intl !== 'undefined' && Intl.Segmenter)
@@ -503,7 +590,7 @@ export class TTSPlayerController {
 
         const items = [];
 
-        leafBlocks.forEach(block => {
+        leafBlocks.forEach((block, blockIndex) => {
             const rawHtml = block.innerHTML;
             const plainText = block.textContent.replace(/\s+/g, ' ').trim();
             if (!plainText) return;
@@ -523,71 +610,70 @@ export class TTSPlayerController {
                     .filter(s => s.length > 1);
             }
 
-                if (segments.length > 1) {
-                    let updatedHtml = rawHtml;
-                    let replacedCount = 0;
+            if (segments.length > 0) {
+                let updatedHtml = rawHtml;
+                let replacedCount = 0;
 
-                    for (const seg of segments) {
-                        // Allow optional HTML tags and whitespace between words in the sentence
-                        const escaped = seg
-                            .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-                            .replace(/\s+/g, '(?:\\s|<[^>]+>)+');
-                        const re = new RegExp(`(?<!<[^>]*)(${escaped})(?![^<]*>)`, 'i');
+                for (const seg of segments) {
+                    const pattern = buildSegmentRegex(seg);
+                    const re = new RegExp(`(?<!<[^>]*)(${pattern})(?![^<]*>)`, 'i');
 
-                        if (re.test(updatedHtml)) {
-                            updatedHtml = updatedHtml.replace(re, `<span class="tts-sentence" data-sentence-idx="${items.length + replacedCount}">$1</span>`);
-                            replacedCount++;
-                        }
-                    }
-
-                    if (replacedCount > 1) {
-                        block.innerHTML = updatedHtml;
-                        const spans = block.querySelectorAll('.tts-sentence');
-                        spans.forEach(span => {
-                            const txt = span.textContent.trim();
-                            if (txt) {
-                                items.push({
-                                    el: span,
-                                    text: txt,
-                                    length: Math.max(1, txt.length)
-                                });
-                            }
-                        });
-                        return;
+                    if (re.test(updatedHtml)) {
+                        updatedHtml = updatedHtml.replace(re, `<span class="tts-sentence" data-sentence-idx="${items.length + replacedCount}">$1</span>`);
+                        replacedCount++;
                     }
                 }
 
-            // If 1 sentence or fallback, mark block as the speaking unit
+                if (replacedCount > 0) {
+                    block.innerHTML = updatedHtml;
+                    const spans = block.querySelectorAll('.tts-sentence');
+                    spans.forEach(span => {
+                        const txt = span.textContent.trim();
+                        if (txt) {
+                            let spoken = txt;
+                            if (!/[.!?։;:—–]$/.test(spoken)) spoken += '.';
+                            items.push({
+                                el: span,
+                                text: txt,
+                                spokenText: spoken,
+                                blockIdx: blockIndex,
+                                startTime: 0,
+                                endTime: 0
+                            });
+                        }
+                    });
+                    return;
+                }
+            }
+
+            // Fallback: mark whole block as the speaking unit
             block.classList.add('tts-sentence');
+            let spoken = plainText;
+            if (!/[.!?։;:—–]$/.test(spoken)) spoken += '.';
             items.push({
                 el: block,
                 text: plainText,
-                length: Math.max(1, plainText.length)
+                spokenText: spoken,
+                blockIdx: blockIndex,
+                startTime: 0,
+                endTime: 0
             });
         });
 
-        // Compute cumulative character ranges
-        let totalChars = 0;
-        items.forEach(item => {
-            item.start = totalChars;
-            totalChars += item.length;
-            item.end = totalChars;
-        });
-
-        this.totalHighlightChars = totalChars;
         this.highlightItems = items;
         this.currentHighlightIdx = -1;
 
-        // Click-to-seek binding: clicking any sentence jumps speech to it!
+        // Click-to-seek binding: clicking any sentence jumps speech directly to it!
         items.forEach(item => {
             item.el.title = 'Click to listen from here';
             item.el.onclick = (e) => {
                 e.stopPropagation();
-                if (this.currentAudio && this.currentAudio.duration && this.totalHighlightChars > 0) {
-                    const targetTime = (item.start / this.totalHighlightChars) * this.currentAudio.duration;
-                    this.currentAudio.currentTime = Math.max(0, Math.min(this.currentAudio.duration, targetTime));
+                if (this.currentAudio && typeof item.startTime === 'number') {
+                    this.currentAudio.currentTime = Math.max(0, Math.min(this.currentAudio.duration || 0, item.startTime));
                     if (!this.isPlaying) {
                         this.resume();
+                    } else {
+                        this.handleTimeUpdate();
                     }
                 }
             };
@@ -595,9 +681,80 @@ export class TTSPlayerController {
     }
 
     /**
+     * Apply sample-accurate start and end timestamps to each sentence item.
+     * Uses decoded AudioBuffer chunk durations as rigid sync anchors, and weights
+     * sentences within chunks phonetically (words, characters, punctuation pauses).
+     */
+    applyHighlightTimings(chunkDurations = [], totalDuration = 0) {
+        if (!this.highlightItems || this.highlightItems.length === 0) return;
+
+        this.lastChunkDurations = chunkDurations;
+        this.lastTotalDuration = totalDuration;
+
+        if (this.highlightChunks && this.highlightChunks.length > 0 && chunkDurations && chunkDurations.length === this.highlightChunks.length) {
+            let timeOffset = 0;
+            for (let c = 0; c < this.highlightChunks.length; c++) {
+                const chunk = this.highlightChunks[c];
+                const chunkDur = chunkDurations[c] || 0;
+                const chunkItems = chunk.items;
+
+                if (chunkItems && chunkItems.length > 0) {
+                    const weights = chunkItems.map((item, idx) => {
+                        const isBlockEnd = (idx === chunkItems.length - 1) || (item.blockIdx !== chunkItems[idx + 1]?.blockIdx);
+                        return estimateSentenceWeight(item.spokenText || item.text, isBlockEnd);
+                    });
+                    const totalWeight = weights.reduce((sum, w) => sum + w, 0) || 1;
+
+                    let itemStart = timeOffset;
+                    for (let i = 0; i < chunkItems.length; i++) {
+                        const item = chunkItems[i];
+                        const itemDuration = (weights[i] / totalWeight) * chunkDur;
+                        item.startTime = itemStart;
+                        item.endTime = (i === chunkItems.length - 1)
+                            ? (timeOffset + chunkDur)
+                            : (itemStart + itemDuration);
+                        itemStart = item.endTime;
+                    }
+                }
+
+                timeOffset += chunkDur;
+            }
+        } else if (totalDuration > 0) {
+            // Fallback for single track or unmatched chunks: weight all items across total duration
+            const weights = this.highlightItems.map((item, idx) => {
+                const isBlockEnd = (idx === this.highlightItems.length - 1) || (item.blockIdx !== this.highlightItems[idx + 1]?.blockIdx);
+                return estimateSentenceWeight(item.spokenText || item.text, isBlockEnd);
+            });
+            const totalWeight = weights.reduce((sum, w) => sum + w, 0) || 1;
+
+            let itemStart = 0;
+            for (let i = 0; i < this.highlightItems.length; i++) {
+                const item = this.highlightItems[i];
+                const itemDuration = (weights[i] / totalWeight) * totalDuration;
+                item.startTime = itemStart;
+                item.endTime = (i === this.highlightItems.length - 1)
+                    ? totalDuration
+                    : (itemStart + itemDuration);
+                itemStart = item.endTime;
+            }
+        }
+    }
+
+    /**
+     * Remove active highlight CSS class without destroying sentence DOM elements or timestamps
+     */
+    removeActiveHighlight() {
+        if (this.currentHighlightIdx >= 0 && this.highlightItems[this.currentHighlightIdx]?.el) {
+            this.highlightItems[this.currentHighlightIdx].el.classList.remove('tts-active-reading');
+        }
+        this.currentHighlightIdx = -1;
+    }
+
+    /**
      * Clear all highlighting and restore original message HTML
      */
     clearHighlighting() {
+        this.removeActiveHighlight();
         if (this.activeMessageEl && this.originalBodyHtml) {
             const messageBody = this.activeMessageEl.querySelector('.message-body');
             if (messageBody) {
@@ -605,10 +762,12 @@ export class TTSPlayerController {
             }
         }
         this.highlightItems = [];
+        this.highlightChunks = [];
         this.currentHighlightIdx = -1;
-        this.totalHighlightChars = 0;
         this.originalBodyHtml = null;
         this.activeMessageEl = null;
+        this.lastChunkDurations = null;
+        this.lastTotalDuration = 0;
     }
 
     /**
@@ -627,6 +786,20 @@ export class TTSPlayerController {
                 this.pause();
                 return;
             } else if (this.currentAudio) {
+                // If playback reached the end, rewind to start for replay
+                if (this.currentAudio.ended || this.currentAudio.currentTime >= (this.currentAudio.duration - 0.2)) {
+                    this.currentAudio.currentTime = 0;
+                    this.removeActiveHighlight();
+                }
+                // If DOM was re-rendered, restore highlighting and timestamps
+                if (this.highlightItems.length === 0 || !this.activeMessageEl || !document.body.contains(this.activeMessageEl)) {
+                    if (messageElement) {
+                        this.prepareHighlighting(messageElement);
+                        if (this.lastChunkDurations || this.lastTotalDuration) {
+                            this.applyHighlightTimings(this.lastChunkDurations, this.currentAudio.duration || this.lastTotalDuration);
+                        }
+                    }
+                }
                 this.resume();
                 return;
             }
@@ -646,8 +819,20 @@ export class TTSPlayerController {
         this.activeVoice = voice || settings.defaultTTSVoice || 'af_sky';
         const model = settings.defaultTTSModel || 'tts-kokoro';
 
-        // Prepare clean text
-        const cleanText = this.cleanTextForTTS(text);
+        // Prepare speech chunks directly matching DOM sentence items for 100% sync
+        let chunks = [];
+        let cleanText = '';
+
+        if (this.highlightItems.length > 0) {
+            this.highlightChunks = this.groupItemsIntoChunks(this.highlightItems, 600);
+            chunks = this.highlightChunks.map(c => c.text);
+            cleanText = chunks.join(' ');
+        } else {
+            cleanText = this.cleanTextForTTS(text);
+            chunks = this.chunkText(cleanText, 600);
+            this.highlightChunks = [];
+        }
+
         if (!cleanText) {
             alert('No readable text found in this message for speech synthesis.');
             this.stopAndClose();
@@ -667,8 +852,6 @@ export class TTSPlayerController {
         this.scrubberEl.value = 0;
         this.updateScrubberFill(0);
 
-        // Chunk text with optimal 600-char sentence limit for rapid parallel synthesis
-        const chunks = this.chunkText(cleanText, 600);
         const partsCount = chunks.length;
 
         // Start live elapsed timer in loading bar
@@ -723,6 +906,9 @@ export class TTSPlayerController {
             this.synthesisTimer = null;
             this.setLoadingState(false);
 
+            // Apply sample-accurate highlight timestamps based on decoded chunk durations
+            this.applyHighlightTimings(merged.chunkDurations, merged.duration);
+
             // Create single unified audio track
             this.masterBlob = merged.wavBlob;
             this.masterMp3Blob = merged.mp3Blob;
@@ -738,6 +924,9 @@ export class TTSPlayerController {
                 const dur = this.currentAudio.duration || merged.duration;
                 if (!isNaN(dur) && isFinite(dur) && dur > 0) {
                     this.timeTotalEl.textContent = this.formatTime(dur);
+                    if (!merged.chunkDurations || merged.chunkDurations.length === 0) {
+                        this.applyHighlightTimings([], dur);
+                    }
                 }
             };
 
@@ -791,11 +980,18 @@ export class TTSPlayerController {
      */
     resume() {
         if (this.currentAudio && !this.isPlaying) {
+            // If audio finished playing or is near end, rewind to start for clean replay
+            if (this.currentAudio.ended || this.currentAudio.currentTime >= (this.currentAudio.duration - 0.2)) {
+                this.currentAudio.currentTime = 0;
+                this.removeActiveHighlight();
+            }
             this.currentAudio.playbackRate = this.playbackSpeed;
             this.currentAudio.play().then(() => {
                 this.isPlaying = true;
+                this.statusTextEl.textContent = 'Playing response';
                 this.updatePlayPauseUI();
                 this.notifyStateChange('playing');
+                this.handleTimeUpdate();
             }).catch(err => console.error(err));
         }
     }
@@ -841,6 +1037,7 @@ export class TTSPlayerController {
 
         const targetTime = (percent / 100) * this.currentAudio.duration;
         this.currentAudio.currentTime = targetTime;
+        this.handleTimeUpdate();
     }
 
     /**
@@ -860,15 +1057,16 @@ export class TTSPlayerController {
         this.scrubberEl.value = percent;
         this.updateScrubberFill(percent);
 
-        // Update ElevenReader-style Sentence Highlighting
-        if (this.highlightItems.length > 0 && this.totalHighlightChars > 0) {
-            const ratio = Math.max(0, Math.min(1, current / duration));
-            const charPos = ratio * this.totalHighlightChars;
-            const activeIdx = this.highlightItems.findIndex(item => charPos >= item.start && charPos <= item.end);
+        // Update ElevenReader-style Sentence Highlighting with sample-accurate timestamps
+        if (this.highlightItems && this.highlightItems.length > 0) {
+            let activeIdx = this.highlightItems.findIndex(item => current >= item.startTime && current < item.endTime);
+            if (activeIdx === -1 && current >= (this.highlightItems[this.highlightItems.length - 1]?.startTime ?? 0)) {
+                activeIdx = this.highlightItems.length - 1;
+            }
 
             if (activeIdx !== -1 && activeIdx !== this.currentHighlightIdx) {
                 // Remove previous highlight
-                if (this.currentHighlightIdx >= 0 && this.highlightItems[this.currentHighlightIdx]) {
+                if (this.currentHighlightIdx >= 0 && this.highlightItems[this.currentHighlightIdx]?.el) {
                     this.highlightItems[this.currentHighlightIdx].el.classList.remove('tts-active-reading');
                 }
 
@@ -1054,7 +1252,7 @@ export class TTSPlayerController {
         this.isPlaying = false;
         this.updatePlayPauseUI();
         this.statusTextEl.textContent = 'Finished';
-        this.clearHighlighting();
+        this.removeActiveHighlight();
         this.notifyStateChange('ended');
     }
 

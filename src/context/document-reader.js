@@ -43,11 +43,25 @@ export const DocumentReader = {
     },
 
     /**
-     * Read text from PDF directly via pdfjs
+     * Read text from PDF directly via pdfjs.
+     * Supports File, Blob, ArrayBuffer, or Uint8Array.
      */
-    async readPDF(file) {
+    async readPDF(source, fallbackName = 'document.pdf') {
         try {
-            const arrayBuffer = await file.arrayBuffer();
+            let arrayBuffer;
+            let name = fallbackName;
+
+            if (source instanceof ArrayBuffer) {
+                arrayBuffer = source;
+            } else if (source instanceof Uint8Array) {
+                arrayBuffer = source.buffer;
+            } else if (source && typeof source.arrayBuffer === 'function') {
+                arrayBuffer = await source.arrayBuffer();
+                if (source.name) name = source.name;
+            } else {
+                throw new Error('Unsupported PDF source: expected File, Blob, or ArrayBuffer');
+            }
+
             const loadingTask = getDocument({ data: arrayBuffer });
             const pdf = await loadingTask.promise;
             const pagesText = [];
@@ -59,20 +73,53 @@ export const DocumentReader = {
                 pagesText.push(str.replace(/\s+/g, ' ').trim());
             }
 
-            const text = pagesText.join('\n\n');
-            const tokenEstimate = Math.ceil(text.length / 4);
+            const text = pagesText.join('\n\n').trim();
+            const tokenEstimate = Math.ceil((text.length || 100) / 4);
+            const isScanned = !text || text.length === 0;
 
             return {
                 type: 'pdf',
-                name: file.name,
+                name,
                 pages: pdf.numPages,
-                text,
+                text: isScanned 
+                    ? '[Notice: This PDF contains no extractable text layer. It appears to be a scanned document or image. Please upload it as an image or use a Vision model.]' 
+                    : text,
                 tokenEstimate,
-                summary: `📄 ${file.name} (${pdf.numPages} pgs, ~${this.formatTokens(tokenEstimate)})`
+                isScanned,
+                summary: isScanned
+                    ? `📄 ${name} (${pdf.numPages} pgs, scanned image)`
+                    : `📄 ${name} (${pdf.numPages} pgs, ~${this.formatTokens(tokenEstimate)})`
             };
         } catch (err) {
             console.error('[DocumentReader] PDF parse error:', err);
             throw new Error(`Failed to read PDF: ${err.message}`);
+        }
+    },
+
+    /**
+     * Fetch PDF from a web URL or file:// URL and parse it
+     */
+    async readPDFFromUrl(url, fallbackName = 'document.pdf') {
+        try {
+            let name = fallbackName;
+            try {
+                const pathname = new URL(url).pathname;
+                const base = pathname.split('/').filter(Boolean).pop();
+                if (base && base.toLowerCase().includes('.pdf')) {
+                    name = decodeURIComponent(base);
+                }
+            } catch (_) {}
+
+            const response = await fetch(url, { credentials: 'include' });
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status} ${response.statusText}`);
+            }
+
+            const arrayBuffer = await response.arrayBuffer();
+            return await this.readPDF(arrayBuffer, name);
+        } catch (err) {
+            console.error('[DocumentReader] PDF URL fetch error:', err);
+            throw err;
         }
     },
 

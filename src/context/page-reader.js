@@ -1,14 +1,28 @@
-/**
- * src/context/page-reader.js
- * Inspects active browser tab, automatically determines page type (YouTube, Article, GitHub),
- * and extracts relevant context cleanly.
- */
+import { DocumentReader } from './document-reader.js';
 
 export const PageReader = {
     // Memory cache for extracted transcripts by YouTube video ID
     transcriptCache: new Map(),
+    // Memory cache for parsed PDF tabs by tab URL
+    pdfCache: new Map(),
     // In-flight extraction promises to prevent duplicate concurrent extractions
     inFlightExtractions: new Map(),
+
+    /**
+     * Helper to determine if a URL or Title represents a PDF file
+     */
+    isPdfUrl(url = '', title = '') {
+        if (!url && !title) return false;
+        try {
+            const u = new URL(url);
+            const path = u.pathname.toLowerCase();
+            if (path.endsWith('.pdf') || path.includes('.pdf/')) return true;
+            if (u.search.toLowerCase().includes('.pdf')) return true;
+        } catch (_) {}
+        if (url.toLowerCase().endsWith('.pdf')) return true;
+        if (title && title.toLowerCase().endsWith('.pdf')) return true;
+        return false;
+    },
 
     /**
      * Helper to extract YouTube video ID from URL
@@ -43,9 +57,12 @@ export const PageReader = {
     },
 
     /**
-     * Identify page type from URL
+     * Identify page type from URL and title
      */
-    detectPageType(url = '') {
+    detectPageType(url = '', title = '') {
+        if (this.isPdfUrl(url, title)) {
+            return 'pdf';
+        }
         try {
             const u = new URL(url);
             if (u.hostname.includes('youtube.com') && u.searchParams.has('v')) {
@@ -67,6 +84,91 @@ export const PageReader = {
     },
 
     /**
+     * Extract text from a browser tab containing a PDF document
+     */
+    async extractPdfTab(tab) {
+        if (!tab || !tab.url) {
+            return { available: false, type: 'pdf', reason: 'Invalid tab' };
+        }
+
+        // 1. Cache hit check (0ms return on tab re-activation)
+        if (this.pdfCache.has(tab.url)) {
+            const cached = this.pdfCache.get(tab.url);
+            return {
+                available: true,
+                tabId: tab.id,
+                type: 'pdf',
+                title: cached.title || tab.title,
+                url: tab.url,
+                content: cached.content,
+                tokenEstimate: cached.tokenEstimate,
+                summary: cached.summary
+            };
+        }
+
+        // 2. Check local file:// permissions if tab is on file system
+        if (tab.url.startsWith('file://')) {
+            const isAllowed = await new Promise((resolve) => {
+                if (typeof chrome !== 'undefined' && chrome.extension?.isAllowedFileSchemeAccess) {
+                    chrome.extension.isAllowedFileSchemeAccess(resolve);
+                } else {
+                    resolve(false);
+                }
+            });
+
+            if (!isAllowed) {
+                return {
+                    available: false,
+                    tabId: tab.id,
+                    type: 'pdf',
+                    title: tab.title || 'Local PDF',
+                    url: tab.url,
+                    reason: 'Local file:// access not enabled. Enable "Allow access to file URLs" in extension settings or drag-and-drop the PDF into chat.'
+                };
+            }
+        }
+
+        try {
+            const fallbackName = tab.title || 'document.pdf';
+            const parsed = await DocumentReader.readPDFFromUrl(tab.url, fallbackName);
+
+            const summary = `📄 PDF: ${this.truncate(parsed.name, 35)} (${parsed.pages} pgs, ~${this.formatTokens(parsed.tokenEstimate)})`;
+            const result = {
+                available: true,
+                tabId: tab.id,
+                type: 'pdf',
+                title: parsed.name,
+                url: tab.url,
+                content: parsed.text,
+                tokenEstimate: parsed.tokenEstimate,
+                summary
+            };
+
+            // Cache result for quick tab switching
+            this.pdfCache.set(tab.url, {
+                title: parsed.name,
+                content: parsed.text,
+                pages: parsed.pages,
+                tokenEstimate: parsed.tokenEstimate,
+                summary,
+                timestamp: Date.now()
+            });
+
+            return result;
+        } catch (err) {
+            console.warn('[PageReader] PDF extraction failed:', err);
+            return {
+                available: false,
+                tabId: tab.id,
+                type: 'pdf',
+                title: tab.title,
+                url: tab.url,
+                reason: `Failed to load PDF tab: ${err.message}`
+            };
+        }
+    },
+
+    /**
      * Extract context from active tab
      * @param {Object} options
      * @param {boolean} options.autoOpenTranscript - When true on YouTube, opens the transcript panel and reads DOM segments
@@ -78,7 +180,7 @@ export const PageReader = {
             return { available: false, reason: 'No active tab' };
         }
 
-        const type = this.detectPageType(tab.url);
+        const type = this.detectPageType(tab.url, tab.title);
         if (type === 'internal') {
             return {
                 available: false,
@@ -87,6 +189,10 @@ export const PageReader = {
                 url: tab.url,
                 reason: 'Cannot read internal browser page'
             };
+        }
+
+        if (type === 'pdf') {
+            return await this.extractPdfTab(tab);
         }
 
         const isYouTube = type === 'youtube';
@@ -302,7 +408,7 @@ export const PageReader = {
     },
 
     /**
-     * Get all open web tabs in current window
+     * Get all open web and document tabs in current window
      */
     async getOpenTabs() {
         return new Promise((resolve) => {
@@ -311,17 +417,39 @@ export const PageReader = {
                 return;
             }
             chrome.tabs.query({ currentWindow: true }, (tabs) => {
-                const filtered = (tabs || []).filter(t => t.url && (t.url.startsWith('http://') || t.url.startsWith('https://')));
+                const filtered = (tabs || []).filter(t => t.url && (
+                    t.url.startsWith('http://') || 
+                    t.url.startsWith('https://') || 
+                    t.url.startsWith('file://')
+                ));
                 resolve(filtered);
             });
         });
     },
 
     /**
-     * Extract page content from a specific tab by tab object
+     * Extract page content from a specific tab by tab object (including PDF tabs)
      */
     async extractTabContent(tab) {
         if (!tab || !tab.id) return null;
+
+        // Check if tab is a PDF document
+        if (this.isPdfUrl(tab.url, tab.title)) {
+            const pdfContext = await this.extractPdfTab(tab);
+            if (pdfContext && pdfContext.available && pdfContext.content) {
+                return {
+                    available: true,
+                    tabId: tab.id,
+                    type: 'pdf',
+                    title: pdfContext.title,
+                    url: tab.url,
+                    content: pdfContext.content,
+                    tokenEstimate: pdfContext.tokenEstimate,
+                    summary: pdfContext.summary
+                };
+            }
+        }
+
         try {
             const resp = await this.sendMessageToTab(tab.id, { action: 'getPageContent' });
             if (resp && resp.content) {
@@ -375,6 +503,7 @@ export const PageReader = {
 
     getTypeLabel(type) {
         switch (type) {
+            case 'pdf': return '📄 PDF';
             case 'youtube': return '📺 YouTube';
             case 'github': return '🐙 GitHub';
             case 'twitter': return '📱 X/Twitter';
