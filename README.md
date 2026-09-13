@@ -6,7 +6,7 @@
   <!-- Badges -->
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="#"><img src="https://img.shields.io/badge/Firefox-WebExtension%20(MV3)-orange.svg" alt="Firefox WebExtension MV3"></a>
-  <a href="#"><img src="https://img.shields.io/badge/Version-4.3.0-informational.svg" alt="Version 4.3.0"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Version-4.4.1-informational.svg" alt="Version 4.4.1"></a>
   <a href="https://venice.ai"><img src="https://img.shields.io/badge/Powered_by-Venice_AI-purple.svg" alt="Venice AI"></a>
   <a href="#"><img src="https://img.shields.io/badge/Architecture-Modular_ESM-brightgreen.svg" alt="Modular ESM"></a>
   <a href="#"><img src="https://img.shields.io/badge/Privacy-100%25_Local_Storage-success.svg" alt="Privacy First"></a>
@@ -18,13 +18,14 @@
 
 The **Venice AI Assistant (Firefox Edition)** is an open-source, privacy-first Firefox WebExtension (Manifest V3) built with pure ECMAScript Modules (ESM). It integrates the power of Venice AI's uncensored, state-of-the-art models directly into Firefox's native Sidebar via `sidebar_action`.
 
-Whether you are conducting research across multiple open tabs, capturing screenshots for multimodal vision analysis, executing multi-step reasoning workflows, extracting transcripts from 2-hour YouTube videos, querying local PDF/DOCX documents, generating artwork, or dictating prompts via voice, Venice AI Assistant delivers an uncompromising AI experience right alongside your browsing.
+Whether you are conducting research across multiple open tabs, capturing screenshots for multimodal vision analysis, listening to messages with real-time sentence highlighting (ElevenReader style), executing multi-step reasoning workflows, extracting transcripts from 2-hour YouTube videos, querying local PDF/DOCX documents, generating artwork, or dictating prompts via voice, Venice AI Assistant delivers an uncompromising AI experience right alongside your browsing.
 
 ---
 
 ## 🦊 Firefox Features & Optimizations
 
 - 🦊 **Native Firefox Sidebar (`sidebar_action`):** Fits cleanly into Firefox's native sidebar panel, accessible with `Ctrl+Shift+Y` (Win/Linux) or `Cmd+Shift+Y` (Mac).
+- 🎧 **Advanced TTS Audio Player (v4.4.1):** ElevenReader-style real-time sentence highlighting, timeline scrubbing, interactive click-to-seek, speed control, gapless audio merging, and cost breakdown.
 - 🔄 **Cross-Browser Service Worker / Background Script:** Fully compatible with Firefox Manifest V3 event page architecture.
 - ⚡ **YouTube Transcript Engine:** Enhanced with Firefox `window.wrappedJSObject` access and resilient fallbacks for instant transcript extraction.
 - 🎨 **Firefox-Native Scrollbars:** Styled with modern CSS `scrollbar-width` and `scrollbar-color` properties.
