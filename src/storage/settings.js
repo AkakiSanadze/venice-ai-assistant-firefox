@@ -38,6 +38,76 @@ export const DEFAULT_PERSONAS = [
     }
 ];
 
+export const FONT_PRESETS = [
+    {
+        id: 'system',
+        name: 'System Default (Native OS)',
+        family: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
+    },
+    {
+        id: 'firago',
+        name: 'FiraGO / Fira Sans (ქართულზე ოპტიმიზებული 🇬🇪)',
+        family: '"FiraGO", "Fira Sans", "Noto Sans Georgian", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+    },
+    {
+        id: 'inter',
+        name: 'Inter (თანამედროვე & სუფთა UI)',
+        family: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+    },
+    {
+        id: 'roboto',
+        name: 'Roboto (Google Crisp UI)',
+        family: '"Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+    },
+    {
+        id: 'noto',
+        name: 'Noto Sans (უნივერსალური & ქართული)',
+        family: '"Noto Sans", "Noto Sans Georgian", -apple-system, BlinkMacSystemFont, sans-serif'
+    },
+    {
+        id: 'bpg',
+        name: 'BPG Georgian Classic (ქართული კლასიკური)',
+        family: '"BPG Nino Mtavruli", "BPG Classic", "BPG DejaVu Sans", "FiraGO", sans-serif'
+    },
+    {
+        id: 'georgia',
+        name: 'Georgia / Cambria (კლასიკური სერიფი)',
+        family: 'Georgia, Cambria, "Times New Roman", Times, serif'
+    },
+    {
+        id: 'mono',
+        name: 'JetBrains Mono / Code (პროგრამისტის მონოსფეისი)',
+        family: 'ui-monospace, "JetBrains Mono", "SF Mono", "Fira Code", Menlo, Monaco, Consolas, monospace'
+    },
+    {
+        id: 'custom',
+        name: 'Custom Font... (საკუთარი შრიფტი)',
+        family: ''
+    }
+];
+
+/**
+ * Apply typography (font family and font size) CSS custom variables to document root
+ */
+export function applyTypography({ fontFamily = 'system', customFontFamily = '', fontSize = 14 } = {}) {
+    const size = Math.min(22, Math.max(11, Number(fontSize) || 14));
+    document.documentElement.style.setProperty('--font-size-base', `${size}px`);
+    document.documentElement.style.setProperty('--font-size-chat', `${size}px`);
+    document.documentElement.style.setProperty('--font-size-input', `${Math.max(12, size - 0.5)}px`);
+
+    let selectedPreset = FONT_PRESETS.find(p => p.id === fontFamily);
+    let resolvedFamily = selectedPreset?.family;
+    if (fontFamily === 'custom' && customFontFamily && customFontFamily.trim()) {
+        resolvedFamily = `"${customFontFamily.trim().replace(/"/g, '')}", -apple-system, BlinkMacSystemFont, sans-serif`;
+    }
+    if (!resolvedFamily) {
+        resolvedFamily = FONT_PRESETS[0].family;
+    }
+
+    document.documentElement.style.setProperty('--font-family-base', resolvedFamily);
+    document.documentElement.style.setProperty('--font-sans', resolvedFamily);
+}
+
 const DEFAULT_SETTINGS = {
     apiKey: '',
     theme: 'dark',
@@ -50,8 +120,11 @@ const DEFAULT_SETTINGS = {
         'venice-uncensored'
     ],
     recentModels: ['deepseek-v4-flash', 'qwen3-coder-480b-a35b-instruct'],
-    defaultTTSVoice: 'af_sky',
-    defaultTTSModel: 'tts-kokoro',
+    ttsProvider: 'free-neural',
+    defaultTTSVoice: 'auto',
+    defaultTTSModel: 'free-neural',
+    freeTTSEndpoint: 'https://smart-reader-pro.vercel.app',
+    autoDetectGeorgian: true,
     voiceLang: 'ka-GE',
     defaultImageModel: 'flux-2-pro',
     defaultImageAspectRatio: '1:1',
@@ -61,6 +134,8 @@ const DEFAULT_SETTINGS = {
     webSearchEnabled: false,
     pageContextEnabled: true,
     fontSize: 14,
+    fontFamily: 'system',
+    customFontFamily: '',
     activePersonaId: 'default',
     systemPrompt: '',
     showQuickFavorites: true,
@@ -128,6 +203,14 @@ export const Settings = {
                         .map(id => id === 'deepseek-v3.2' ? 'deepseek-v4-flash' : id);
                 }
 
+                // Migrate TTS to Free Neural by default if not explicitly customized
+                if (!stored.ttsProvider) {
+                    merged.ttsProvider = 'free-neural';
+                    if (stored.defaultTTSVoice === 'af_sky' || !stored.defaultTTSVoice) {
+                        merged.defaultTTSVoice = 'auto';
+                    }
+                }
+
                 resolve(merged);
             });
         });
@@ -159,6 +242,22 @@ export const Settings = {
                 resolve(updated);
             });
         });
+    },
+
+    /**
+     * Apply typography settings
+     */
+    applyTypography(settings) {
+        applyTypography(settings);
+    },
+
+    /**
+     * Load current typography settings and apply to document
+     */
+    async loadAndApplyTypography() {
+        const settings = await this.getAll();
+        applyTypography(settings);
+        return settings;
     },
 
     /**

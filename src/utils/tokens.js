@@ -54,6 +54,8 @@ export function calculateCost(modelId, promptTokens = 0, completionTokens = 0, e
  * Pricing for Venice Text-to-Speech (TTS) models (USD per 1,000 characters)
  */
 export const TTS_MODEL_PRICING = {
+    'free-neural': { per1kChars: 0, name: 'Free Neural AI' },
+    'edge-tts': { per1kChars: 0, name: 'Edge TTS (Free)' },
     'tts-kokoro': { per1kChars: 0.005, name: 'Kokoro' }, // $0.005 per 1,000 characters ($5.00 / 1M)
     'tts-chatterbox-hd': { per1kChars: 0.015, name: 'Chatterbox HD' },
     'default': { per1kChars: 0.005, name: 'TTS' }
@@ -63,9 +65,13 @@ export const TTS_MODEL_PRICING = {
  * Calculate cost for TTS synthesis based on character count and model.
  * @param {string|number} textOrLength Clean text string or number of characters
  * @param {string} modelId TTS model identifier
+ * @param {string} voice TTS voice identifier
  * @returns {number} Cost in USD
  */
-export function calculateTTSCost(textOrLength, modelId = 'tts-kokoro') {
+export function calculateTTSCost(textOrLength, modelId = 'free-neural', voice = '') {
+    if (modelId === 'free-neural' || modelId === 'edge-tts' || (typeof voice === 'string' && (voice.startsWith('ka-GE') || voice.includes('Neural') || voice === 'auto'))) {
+        return 0;
+    }
     const chars = typeof textOrLength === 'number' ? textOrLength : (textOrLength || '').length;
     if (chars <= 0) return 0;
 

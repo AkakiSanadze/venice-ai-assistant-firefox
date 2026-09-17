@@ -3,10 +3,11 @@
  * Clean Settings Modal for Venice AI Assistant.
  */
 
-import { Settings } from '../storage/settings.js';
+import { Settings, FONT_PRESETS, applyTypography } from '../storage/settings.js';
 import { db } from '../storage/db.js';
 import { PromptStorage } from '../storage/prompts.js';
 import { modelRegistry } from '../models/registry.js';
+import { freeTTS, FREE_TTS_VOICES } from '../api/free-tts.js';
 import { createIcon } from './icons.js';
 
 export class SettingsModal {
@@ -53,6 +54,52 @@ export class SettingsModal {
                         </div>
                     </div>
 
+                    <!-- Typography & Font Size Section -->
+                    <div class="setting-group typography-group">
+                        <div class="setting-label-row">
+                            <label for="setting-font-family" class="setting-label">Font Family (შრიფტი)</label>
+                            <button type="button" id="btn-reset-typography" class="typography-reset-btn" title="Reset to default font & size (საწყისი)">
+                                ${createIcon('rotateCcw', 12)}
+                                <span>Reset (საწყისი)</span>
+                            </button>
+                        </div>
+                        <select id="setting-font-family" class="setting-select">
+                            ${FONT_PRESETS.map(f => `<option value="${f.id}">${f.name}</option>`).join('')}
+                        </select>
+                        <div id="setting-custom-font-row" class="setting-input-row hidden" style="margin-top: 4px;">
+                            <input type="text" id="setting-custom-font" placeholder="Enter font name (e.g. BPG Nino Mtavruli, Cascadia Code, Arial)">
+                        </div>
+
+                        <!-- Font Size Slider & Controls -->
+                        <div style="margin-top: 8px;">
+                            <div class="setting-label-row" style="margin-bottom: 4px;">
+                                <label for="setting-font-size" class="setting-label">Font Size (ტექსტის ზომა)</label>
+                                <span id="font-size-val-badge" class="font-size-badge">14 px</span>
+                            </div>
+                            <div class="font-size-control-row">
+                                <div class="font-size-slider-wrap">
+                                    <input type="range" id="setting-font-size" class="font-size-slider" min="11" max="22" value="14" step="1" title="Adjust font size">
+                                </div>
+                            </div>
+                            <div class="font-size-pills">
+                                <button type="button" class="font-size-pill" data-size="12">12px (Compact)</button>
+                                <button type="button" class="font-size-pill active" data-size="14">14px (Default)</button>
+                                <button type="button" class="font-size-pill" data-size="16">16px (Large)</button>
+                                <button type="button" class="font-size-pill" data-size="18">18px (XL)</button>
+                            </div>
+                        </div>
+
+                        <!-- Live Typography Preview Box -->
+                        <div class="typography-preview-box" id="typography-preview-box">
+                            <div class="typography-preview-header">
+                                <span class="typography-preview-label">Live Preview (გადახედვა)</span>
+                            </div>
+                            <p class="typography-preview-text" id="preview-text-ka">🇬🇪 ვენისი AI ასისტენტი: უსაფრთხო, სწრაფი და შეუზღუდავი ინტელექტი.</p>
+                            <p class="typography-preview-text" id="preview-text-en">🇺🇸 Venice AI Assistant: Private intelligence directly in Chrome.</p>
+                            <div class="typography-preview-code"><code>const client = new VeniceAI({ model: "deepseek-v4-flash" });</code></div>
+                        </div>
+                    </div>
+
                     <!-- Quick Favorites Section -->
                     <div class="setting-group">
                         <div class="setting-toggle-row">
@@ -87,19 +134,49 @@ export class SettingsModal {
                         </div>
                     </div>
 
+                    <!-- TTS Engine / Provider Section -->
+                    <div class="setting-group">
+                        <label for="setting-tts-provider" class="setting-label">TTS Engine (გახმოვანების ძრავი)</label>
+                        <select id="setting-tts-provider" class="setting-select">
+                            <option value="free-neural">🆓 Free Neural AI (Edge TTS - 100% უფასო, 🇬🇪 ქართული)</option>
+                            <option value="venice-cloud">Venice Cloud TTS (Kokoro - ფასიანი/Tokens)</option>
+                        </select>
+                        <span class="setting-hint">🆓 Free Neural AI უზრუნველყოფს ქართულ და მრავალენოვან სტუდიურ გახმოვანებას ტოკენების ხარჯვის გარეშე.</span>
+                    </div>
+
                     <!-- TTS Voice Section -->
                     <div class="setting-group">
-                        <label for="setting-tts-voice" class="setting-label">Default Voice (TTS)</label>
+                        <div class="setting-label-row">
+                            <label for="setting-tts-voice" class="setting-label">Default Voice (ნაგულისხმევი ხმა)</label>
+                            <button type="button" id="btn-test-tts" class="setting-test-voice-btn" title="ტესტირება / Test Voice">
+                                ${createIcon('volume', 13)}
+                                <span id="test-tts-text">ხმის ტესტი</span>
+                            </button>
+                        </div>
                         <select id="setting-tts-voice" class="setting-select">
-                            <option value="af_sky">Sky (Female, US)</option>
-                            <option value="af_bella">Bella (Female, US)</option>
-                            <option value="af_nicole">Nicole (Female, US)</option>
-                            <option value="am_adam">Adam (Male, US)</option>
-                            <option value="am_michael">Michael (Male, US)</option>
-                            <option value="bf_emma">Emma (Female, UK)</option>
-                            <option value="bm_george">George (Male, UK)</option>
-                            <option value="Rachel">Rachel (ElevenLabs)</option>
-                            <option value="Aria">Aria (ElevenLabs)</option>
+                            <optgroup label="── 🆓 Free Neural AI (სტუდიური ხმები) ──">
+                                <option value="auto">🎯 ავტომატური ამოცნობა (Auto-detect Language)</option>
+                                <option value="ka-GE-EkaNeural">🇬🇪 ეკა (ქართული, ნეირონული)</option>
+                                <option value="ka-GE-GiorgiNeural">🇬🇪 გიორგი (ქართული, ნეირონული)</option>
+                                <option value="en-US-JennyNeural">🇺🇸 Jenny (English US, Neural)</option>
+                                <option value="en-US-GuyNeural">🇺🇸 Guy (English US, Neural)</option>
+                                <option value="ru-RU-SvetlanaNeural">🇷🇺 Светлана (Русский, Neural)</option>
+                                <option value="ru-RU-DmitryNeural">🇷🇺 Дмитрий (Русский, Neural)</option>
+                                <option value="de-DE-KatjaNeural">🇩🇪 Katja (Deutsch, Neural)</option>
+                                <option value="fr-FR-DeniseNeural">🇫🇷 Denise (Français, Neural)</option>
+                                <option value="es-ES-ElviraNeural">🇪🇸 Elvira (Español, Neural)</option>
+                            </optgroup>
+                            <optgroup label="── Venice AI Cloud (Kokoro - ფასიანი) ──">
+                                <option value="af_sky">Sky (Female, US)</option>
+                                <option value="af_bella">Bella (Female, US)</option>
+                                <option value="af_nicole">Nicole (Female, US)</option>
+                                <option value="am_adam">Adam (Male, US)</option>
+                                <option value="am_michael">Michael (Male, US)</option>
+                                <option value="bf_emma">Emma (Female, UK)</option>
+                                <option value="bm_george">George (Male, UK)</option>
+                                <option value="Rachel">Rachel (ElevenLabs)</option>
+                                <option value="Aria">Aria (ElevenLabs)</option>
+                            </optgroup>
                         </select>
                     </div>
 
@@ -215,10 +292,22 @@ export class SettingsModal {
         // Bind events
         this.apiKeyInput = this.modalEl.querySelector('#setting-api-key');
         this.personaSelect = this.modalEl.querySelector('#setting-ai-persona');
+        this.ttsProviderSelect = this.modalEl.querySelector('#setting-tts-provider');
         this.voiceSelect = this.modalEl.querySelector('#setting-tts-voice');
+        this.testTTSBtn = this.modalEl.querySelector('#btn-test-tts');
+        this.testTTSText = this.modalEl.querySelector('#test-tts-text');
+        this.testTTSAudio = null;
         this.voiceLangSelect = this.modalEl.querySelector('#setting-voice-lang');
         this.systemPromptInput = this.modalEl.querySelector('#setting-system-prompt');
         this.themePills = this.modalEl.querySelectorAll('.theme-pill');
+        this.fontFamilySelect = this.modalEl.querySelector('#setting-font-family');
+        this.customFontRow = this.modalEl.querySelector('#setting-custom-font-row');
+        this.customFontInput = this.modalEl.querySelector('#setting-custom-font');
+        this.fontSizeSlider = this.modalEl.querySelector('#setting-font-size');
+        this.fontSizeBadge = this.modalEl.querySelector('#font-size-val-badge');
+        this.fontSizePills = this.modalEl.querySelectorAll('.font-size-pill');
+        this.resetTypographyBtn = this.modalEl.querySelector('#btn-reset-typography');
+        this.previewBox = this.modalEl.querySelector('#typography-preview-box');
         this.quickFavsToggle = this.modalEl.querySelector('#setting-show-quick-favs');
         this.quickPromptsToggle = this.modalEl.querySelector('#setting-show-quick-prompts');
         this.openPromptManagerBtn = this.modalEl.querySelector('#btn-open-prompt-manager');
@@ -251,6 +340,98 @@ export class SettingsModal {
             };
         });
 
+        // Typography: Font Family Select
+        if (this.fontFamilySelect) {
+            this.fontFamilySelect.onchange = async () => {
+                const familyId = this.fontFamilySelect.value;
+                if (familyId === 'custom') {
+                    this.customFontRow.classList.remove('hidden');
+                    this.customFontInput.focus();
+                } else {
+                    this.customFontRow.classList.add('hidden');
+                }
+
+                await Settings.update({ fontFamily: familyId });
+                applyTypography({
+                    fontFamily: familyId,
+                    customFontFamily: this.customFontInput.value.trim(),
+                    fontSize: Number(this.fontSizeSlider.value)
+                });
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
+        // Typography: Custom Font Input
+        if (this.customFontInput) {
+            const handleCustomFont = async () => {
+                const customVal = this.customFontInput.value.trim();
+                await Settings.update({ customFontFamily: customVal });
+                applyTypography({
+                    fontFamily: 'custom',
+                    customFontFamily: customVal,
+                    fontSize: Number(this.fontSizeSlider.value)
+                });
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+            this.customFontInput.oninput = handleCustomFont;
+            this.customFontInput.onchange = handleCustomFont;
+        }
+
+        // Typography: Font Size Slider
+        if (this.fontSizeSlider) {
+            this.fontSizeSlider.oninput = () => {
+                const size = Number(this.fontSizeSlider.value);
+                this.fontSizeBadge.textContent = `${size} px`;
+                this.updateFontSizePills(size);
+                applyTypography({
+                    fontFamily: this.fontFamilySelect.value,
+                    customFontFamily: this.customFontInput.value.trim(),
+                    fontSize: size
+                });
+            };
+
+            this.fontSizeSlider.onchange = async () => {
+                const size = Number(this.fontSizeSlider.value);
+                await Settings.update({ fontSize: size });
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
+        // Typography: Quick Font Size Pills
+        if (this.fontSizePills) {
+            this.fontSizePills.forEach(pill => {
+                pill.onclick = async () => {
+                    const size = Number(pill.dataset.size);
+                    this.fontSizeSlider.value = size;
+                    this.fontSizeBadge.textContent = `${size} px`;
+                    this.updateFontSizePills(size);
+                    await Settings.update({ fontSize: size });
+                    applyTypography({
+                        fontFamily: this.fontFamilySelect.value,
+                        customFontFamily: this.customFontInput.value.trim(),
+                        fontSize: size
+                    });
+                    if (this.onSettingsChange) this.onSettingsChange();
+                };
+            });
+        }
+
+        // Typography: Reset Button
+        if (this.resetTypographyBtn) {
+            this.resetTypographyBtn.onclick = async () => {
+                this.fontFamilySelect.value = 'system';
+                this.customFontRow.classList.add('hidden');
+                this.customFontInput.value = '';
+                this.fontSizeSlider.value = 14;
+                this.fontSizeBadge.textContent = '14 px';
+                this.updateFontSizePills(14);
+                await Settings.update({ fontFamily: 'system', customFontFamily: '', fontSize: 14 });
+                applyTypography({ fontFamily: 'system', customFontFamily: '', fontSize: 14 });
+                this.showToast('Typography reset to default (14px, System)');
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
         if (this.personaSelect) {
             this.personaSelect.onchange = async () => {
                 await Settings.update({ activePersonaId: this.personaSelect.value });
@@ -258,9 +439,60 @@ export class SettingsModal {
             };
         }
 
+        if (this.ttsProviderSelect) {
+            this.ttsProviderSelect.onchange = async () => {
+                const provider = this.ttsProviderSelect.value;
+                await Settings.update({ ttsProvider: provider });
+                if (provider === 'free-neural' && (!this.voiceSelect.value || this.voiceSelect.value.startsWith('af_'))) {
+                    this.voiceSelect.value = 'auto';
+                    await Settings.update({ defaultTTSVoice: 'auto' });
+                }
+            };
+        }
+
         this.voiceSelect.onchange = async () => {
             await Settings.update({ defaultTTSVoice: this.voiceSelect.value });
         };
+
+        if (this.testTTSBtn) {
+            this.testTTSBtn.onclick = async () => {
+                if (this.testTTSAudio && !this.testTTSAudio.paused) {
+                    this.testTTSAudio.pause();
+                    this.testTTSAudio = null;
+                    if (this.testTTSText) this.testTTSText.textContent = 'ხმის ტესტი';
+                    return;
+                }
+                const selectedVoice = this.voiceSelect.value || 'auto';
+                const isGeorgian = selectedVoice.startsWith('ka-GE') || selectedVoice === 'auto';
+                const testPhrase = isGeorgian
+                    ? 'გამარჯობა! მე ვარ თქვენი AI ასისტენტი ქართული ნეირონული ხმით.'
+                    : 'Hello! I am your AI assistant with high quality neural speech.';
+
+                if (this.testTTSText) this.testTTSText.textContent = 'იტვირთება...';
+                try {
+                    const result = await freeTTS.generateSpeech({
+                        text: testPhrase,
+                        voice: selectedVoice === 'auto' ? 'ka-GE-EkaNeural' : selectedVoice,
+                        speed: 1
+                    });
+                    const url = URL.createObjectURL(result.blob);
+                    this.testTTSAudio = new Audio(url);
+                    if (this.testTTSText) this.testTTSText.textContent = 'უკრავს...';
+                    this.testTTSAudio.onended = () => {
+                        if (this.testTTSText) this.testTTSText.textContent = 'ხმის ტესტი';
+                        URL.revokeObjectURL(url);
+                        this.testTTSAudio = null;
+                    };
+                    await this.testTTSAudio.play();
+                } catch (e) {
+                    console.error('Test TTS failed:', e);
+                    if (this.testTTSText) this.testTTSText.textContent = 'შეცდომა';
+                    setTimeout(() => {
+                        if (this.testTTSText) this.testTTSText.textContent = 'ხმის ტესტი';
+                    }, 2000);
+                }
+            };
+        }
 
         if (this.voiceLangSelect) {
             this.voiceLangSelect.onchange = async () => {
@@ -419,7 +651,10 @@ export class SettingsModal {
         if (this.personaSelect) {
             this.personaSelect.value = settings.activePersonaId || 'default';
         }
-        this.voiceSelect.value = settings.defaultTTSVoice || 'af_sky';
+        if (this.ttsProviderSelect) {
+            this.ttsProviderSelect.value = settings.ttsProvider || 'free-neural';
+        }
+        this.voiceSelect.value = settings.defaultTTSVoice || 'auto';
         if (this.voiceLangSelect) {
             this.voiceLangSelect.value = settings.voiceLang || 'ka-GE';
         }
@@ -456,11 +691,44 @@ export class SettingsModal {
             this.imageSafeModeToggle.checked = Boolean(settings.imageSafeMode);
         }
 
+        // Populate Typography Settings
+        const currentFont = settings.fontFamily || 'system';
+        const currentCustomFont = settings.customFontFamily || '';
+        const currentFontSize = Math.min(22, Math.max(11, Number(settings.fontSize) || 14));
+
+        if (this.fontFamilySelect) {
+            this.fontFamilySelect.value = currentFont;
+            if (currentFont === 'custom') {
+                this.customFontRow.classList.remove('hidden');
+                this.customFontInput.value = currentCustomFont;
+            } else {
+                this.customFontRow.classList.add('hidden');
+                this.customFontInput.value = currentCustomFont;
+            }
+        }
+
+        if (this.fontSizeSlider) {
+            this.fontSizeSlider.value = currentFontSize;
+            this.fontSizeBadge.textContent = `${currentFontSize} px`;
+            this.updateFontSizePills(currentFontSize);
+        }
+
         this.updateThemePills(settings.theme || 'dark');
     }
 
     close() {
         this.modalEl.classList.add('hidden');
+    }
+
+    updateFontSizePills(activeSize) {
+        if (!this.fontSizePills) return;
+        this.fontSizePills.forEach(pill => {
+            if (Number(pill.dataset.size) === Number(activeSize)) {
+                pill.classList.add('active');
+            } else {
+                pill.classList.remove('active');
+            }
+        });
     }
 
     updateThemePills(activeTheme) {

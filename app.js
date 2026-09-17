@@ -26,9 +26,10 @@ class VeniceAssistantApp {
     }
 
     async init() {
-        // 1. Initialize Theme
+        // 1. Initialize Theme & Typography
         const theme = await Settings.get('theme', 'dark');
         this.applyTheme(theme);
+        await Settings.loadAndApplyTypography();
 
         // 2. Initialize Modals
         this.imageModal = new ImageModal({
@@ -75,6 +76,7 @@ class VeniceAssistantApp {
             onSettingsChange: async () => {
                 const updatedTheme = await Settings.get('theme', 'dark');
                 this.applyTheme(updatedTheme);
+                await Settings.loadAndApplyTypography();
                 this.chat.renderQuickFavorites();
                 await this.chat.renderPromptButtons();
                 await this.chat.loadVoiceLanguage();

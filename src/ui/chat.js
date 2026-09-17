@@ -252,6 +252,27 @@ export class ChatController {
                 return;
             }
 
+            // Cmd/Ctrl + Shift + + or =: Increase Font Size
+            if (isMetaOrCtrl && e.shiftKey && (e.key === '+' || e.key === '=')) {
+                e.preventDefault();
+                this.adjustFontSize(1);
+                return;
+            }
+
+            // Cmd/Ctrl + Shift + - or _: Decrease Font Size
+            if (isMetaOrCtrl && e.shiftKey && (e.key === '-' || e.key === '_')) {
+                e.preventDefault();
+                this.adjustFontSize(-1);
+                return;
+            }
+
+            // Cmd/Ctrl + Shift + 0 or ): Reset Font Size
+            if (isMetaOrCtrl && e.shiftKey && (e.key === '0' || e.key === ')')) {
+                e.preventDefault();
+                this.resetFontSize();
+                return;
+            }
+
             // Escape key dismisses menus, popovers, and aborts generation
             if (e.key === 'Escape') {
                 if (this.isGenerating || this.isProcessing) {
@@ -1015,11 +1036,11 @@ export class ChatController {
             const speedStr = formatSpeed(m.speed);
             const costStr = formatCost(m.cost);
             const durationStr = formatDuration(m.durationMs);
-            const ttsCostHtml = (m.ttsCost && m.ttsCost > 0) ? `
+            const ttsCostHtml = (m.ttsCost !== undefined) ? `
                     <span class="metric-separator">•</span>
-                    <span class="metric-item metric-tts-cost" title="TTS Voice Generation Cost: $${Number(m.ttsCost).toFixed(5)} USD">
+                    <span class="metric-item metric-tts-cost ${m.ttsCost === 0 ? 'metric-tts-free' : ''}" title="${m.ttsCost === 0 ? 'Free Neural TTS (100% უფასო - 0 tokens)' : `TTS Voice Generation Cost: $${Number(m.ttsCost).toFixed(5)} USD`}">
                         ${createIcon('volume', 12)}
-                        <span>${formatCost(m.ttsCost)}</span>
+                        <span>${m.ttsCost === 0 ? 'FREE' : formatCost(m.ttsCost)}</span>
                     </span>
             ` : '';
 
@@ -1182,11 +1203,14 @@ export class ChatController {
                 const targetMsgEl = this.chatContainer.querySelector(`.assistant-message[data-idx="${msgIdx}"]`);
 
                 // Persist TTS cost to conversation metrics when available
-                if (data?.cost && this.currentConversation?.messages?.[msgIdx]) {
+                if (data && this.currentConversation?.messages?.[msgIdx]) {
                     const targetMsg = this.currentConversation.messages[msgIdx];
                     if (!targetMsg.metrics) targetMsg.metrics = {};
-                    if (targetMsg.metrics.ttsCost !== data.cost) {
-                        targetMsg.metrics.ttsCost = data.cost;
+                    const isFree = Boolean(data.isFree || data.cost === 0);
+                    const costVal = isFree ? 0 : data.cost;
+                    if (targetMsg.metrics.ttsCost !== costVal) {
+                        targetMsg.metrics.ttsCost = costVal;
+                        targetMsg.metrics.isFreeTTS = isFree;
                         db.saveConversation(this.currentConversation).catch(() => {});
 
                         // Dynamically inject/update TTS metric badge in message footer if not already present
@@ -1196,9 +1220,9 @@ export class ChatController {
                             sep.className = 'metric-separator';
                             sep.textContent = '•';
                             const ttsBadge = document.createElement('span');
-                            ttsBadge.className = 'metric-item metric-tts-cost';
-                            ttsBadge.title = `TTS Voice Generation Cost: $${Number(data.cost).toFixed(5)} USD`;
-                            ttsBadge.innerHTML = `${createIcon('volume', 12)}<span>${formatCost(data.cost)}</span>`;
+                            ttsBadge.className = `metric-item metric-tts-cost ${isFree ? 'metric-tts-free' : ''}`;
+                            ttsBadge.title = isFree ? 'Free Neural TTS (100% უფასო - 0 tokens)' : `TTS Voice Generation Cost: $${Number(costVal).toFixed(5)} USD`;
+                            ttsBadge.innerHTML = `${createIcon('volume', 12)}<span>${isFree ? 'FREE' : formatCost(costVal)}</span>`;
                             metricsContainer.appendChild(sep);
                             metricsContainer.appendChild(ttsBadge);
                         }
@@ -1824,6 +1848,28 @@ export class ChatController {
             toast.classList.remove('show');
             setTimeout(() => toast.remove(), 300);
         }, 4000);
+    }
+
+    /**
+     * Dynamically adjust font size from keyboard shortcuts
+     */
+    async adjustFontSize(delta) {
+        const currentSize = await Settings.get('fontSize', 14);
+        const newSize = Math.min(22, Math.max(11, currentSize + delta));
+        if (newSize !== currentSize) {
+            await Settings.update({ fontSize: newSize });
+            await Settings.loadAndApplyTypography();
+            this.showToast(`ტექსტის ზომა: ${newSize}px`);
+        }
+    }
+
+    /**
+     * Reset font size to default 14px
+     */
+    async resetFontSize() {
+        await Settings.update({ fontSize: 14 });
+        await Settings.loadAndApplyTypography();
+        this.showToast('ტექსტის ზომა: 14px (საწყისი)');
     }
 
     openMicPermissionPage() {

@@ -6,7 +6,7 @@
   <!-- Badges -->
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="#"><img src="https://img.shields.io/badge/Firefox-WebExtension%20(MV3)-orange.svg" alt="Firefox WebExtension MV3"></a>
-  <a href="#"><img src="https://img.shields.io/badge/Version-4.4.1-informational.svg" alt="Version 4.4.1"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Version-4.6.0-informational.svg" alt="Version 4.6.0"></a>
   <a href="https://venice.ai"><img src="https://img.shields.io/badge/Powered_by-Venice_AI-purple.svg" alt="Venice AI"></a>
   <a href="#"><img src="https://img.shields.io/badge/Architecture-Modular_ESM-brightgreen.svg" alt="Modular ESM"></a>
   <a href="#"><img src="https://img.shields.io/badge/Privacy-100%25_Local_Storage-success.svg" alt="Privacy First"></a>
@@ -25,7 +25,9 @@ Whether you are conducting research across multiple open tabs, capturing screens
 ## 🦊 Firefox Features & Optimizations
 
 - 🦊 **Native Firefox Sidebar (`sidebar_action`):** Fits cleanly into Firefox's native sidebar panel, accessible with `Ctrl+Shift+Y` (Win/Linux) or `Cmd+Shift+Y` (Mac).
-- 🎧 **Advanced TTS Audio Player (v4.4.1):** ElevenReader-style real-time sentence highlighting, timeline scrubbing, interactive click-to-seek, speed control, gapless audio merging, and cost breakdown.
+- 🎙️ **Free Neural TTS Engine (v4.6.0):** 100% Free Neural Text-to-Speech powered by Edge Neural Voices (0 Venice Tokens). Includes high-fidelity Georgian voices (**🇬🇪 ეკა** and **🇬🇪 გიორგი**), multi-language auto-detection, and a voice test button.
+- 🔤 **Custom Typography & Font Size Controls (v4.6.0):** Comprehensive font customization including Georgian-optimized presets (FiraGO, Noto Sans Georgian, BPG Classic), modern UI fonts (Inter, Roboto), monospace (JetBrains Mono/Fira Code), custom font entry, font size slider (11–22px), and keyboard shortcuts (`Cmd/Ctrl+Shift++/-`).
+- 🎧 **Advanced TTS Audio Player:** ElevenReader-style real-time sentence highlighting, timeline scrubbing, interactive click-to-seek, speed control, gapless audio merging, and cost breakdown (marked FREE for neural voices).
 - 🔄 **Cross-Browser Service Worker / Background Script:** Fully compatible with Firefox Manifest V3 event page architecture.
 - ⚡ **YouTube Transcript Engine:** Enhanced with Firefox `window.wrappedJSObject` access and resilient fallbacks for instant transcript extraction.
 - 🎨 **Firefox-Native Scrollbars:** Styled with modern CSS `scrollbar-width` and `scrollbar-color` properties.

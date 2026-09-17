@@ -16,6 +16,7 @@
  */
 
 import { veniceAPI } from '../api/venice.js';
+import { freeTTS, FREE_TTS_VOICES } from '../api/free-tts.js';
 import { Settings } from '../storage/settings.js';
 import { createIcon } from './icons.js';
 import { calculateTTSCost, formatCost } from '../utils/tokens.js';
@@ -100,6 +101,57 @@ function escapeRegex(str) {
     return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+export const GEORGIAN_ABBRS = [
+    'ე\\.ი', 'მაგ', 'წ', 'დ\\.გ\\.ღ', 'ქ', 'სსრკ', 'პრ', 'აკად', 'პროფ',
+    'შპს', 'სს', 'რ\\/დ', 'ტ', 'ტომ', 'გვ', 'იხ', 'ნახ', 'N', '№'
+];
+
+export const LATIN_ABBRS = [
+    'mr', 'mrs', 'ms', 'dr', 'prof', 'vs', 'etc', 'i\\.e', 'e\\.g', 'inc', 'co', 'ltd'
+];
+
+/**
+ * Intelligent Sentence Splitter with Georgian & Multilingual protection
+ * (preserves URLs, decimals, list markers, and abbreviations)
+ */
+export function splitIntoSentences(paragraph) {
+    let text = (paragraph || '').trim();
+    if (!text) return [];
+
+    // Protect URLs (e.g. https://example.com)
+    text = text.replace(/(https?:\/\/[^\s]+)/gi, (m) => m.replace(/\./g, '§DOT§'));
+
+    // Protect common domains and filenames (e.g. google.com, test.js)
+    text = text.replace(/(\b\w+)\.(com|org|net|ge|edu|gov|io|ai|js|ts|py|html|css|json|md|txt|png|jpg|mp3|wav)\b/gi, '$1§DOT§$2');
+
+    // Protect numbers with decimals (e.g., 3.14, 25.5)
+    text = text.replace(/(\d+)\.(\d+)/g, '$1§DOT§$2');
+
+    // Protect numbered list prefixes at start of line or after whitespace (e.g., 1. -> 1§LISTDOT§)
+    text = text.replace(/(^|\s)(\d+)\.(\s+)/g, '$1$2§LISTDOT§$3');
+
+    // Protect Georgian and Latin abbreviations
+    const allAbbrs = [...GEORGIAN_ABBRS, ...LATIN_ABBRS];
+    allAbbrs.forEach((abbr, idx) => {
+        const regex = new RegExp(`(^|\\s)(${abbr})\\.(\\s|$)`, 'gi');
+        text = text.replace(regex, `$1$2§ABBR${idx}§$3`);
+    });
+
+    // Split on sentence-ending punctuation (. ! ? … \n)
+    const rawSentences = text.match(/[^.!?…\n]+(?:[.!?…]+|\n+|$)/g) || [text];
+
+    return rawSentences
+        .map(s => {
+            let restored = s.replace(/§DOT§/g, '.');
+            restored = restored.replace(/§LISTDOT§/g, '.');
+            allAbbrs.forEach((_, idx) => {
+                restored = restored.replace(new RegExp(`§ABBR${idx}§`, 'g'), '.');
+            });
+            return restored.trim();
+        })
+        .filter(s => s.length > 0);
+}
+
 /**
  * Build a regular expression that matches a sentence segment across HTML formatting tags
  * (e.g. <strong>, <em>, <a>, <code>) and trailing punctuation.
@@ -119,7 +171,7 @@ function buildSegmentRegex(seg) {
 }
 
 /**
- * Estimate phonetic duration weight for a sentence in Kokoro TTS.
+ * Estimate phonetic duration weight for a sentence in Neural TTS (Edge TTS & Kokoro).
  * Accounts for words, character count, punctuation silence pauses (. ! ? : ; ։),
  * commas/dashes, and paragraph/block end boundaries.
  */
@@ -129,14 +181,15 @@ function estimateSentenceWeight(text, isBlockEnd = false) {
     const words = clean.split(/\s+/).filter(Boolean).length;
     const chars = clean.length;
 
-    // Strong sentence pauses (. ! ? : ; ։) -> Kokoro adds ~450-600ms silence
+    // Strong sentence pauses (. ! ? : ; ։) -> Neural TTS adds ~350-500ms pause
     const strongPunct = (clean.match(/[.!?։;:]+/g) || []).length;
-    // Weak pauses (, — – …) -> Kokoro adds ~200-300ms pause
+    // Weak pauses (, — – …) -> Neural TTS adds ~150-250ms pause
     const weakPunct = (clean.match(/[,،—–…]+/g) || []).length;
 
-    let weight = (words * 5) + (chars * 1.0) + (strongPunct * 8) + (weakPunct * 4);
+    // Georgian words are on average 7-8 chars long; balanced for ~160 wpm
+    let weight = (words * 4.0) + (chars * 0.8) + (strongPunct * 6.0) + (weakPunct * 3.0);
     if (isBlockEnd) {
-        weight += 6; // Paragraph / block boundary transition pause
+        weight += 5.0; // Block / paragraph boundary transition pause
     }
     return Math.max(1, weight);
 }
@@ -360,12 +413,20 @@ export class TTSPlayerController {
     /**
      * Update the real-time TTS cost badge
      */
-    updateCostBadge(costUsd, charCount = 0) {
+    updateCostBadge(costUsd, charCount = 0, isFree = false) {
         if (!this.costBadgeEl || !this.costValEl) return;
-        const formatted = formatCost(costUsd);
-        this.costValEl.textContent = formatted;
-        this.costBadgeEl.title = `TTS Cost: $${(costUsd || 0).toFixed(5)} USD (${charCount.toLocaleString()} chars)`;
-        this.costBadgeEl.classList.remove('hidden');
+        if (isFree || costUsd === 0) {
+            this.costValEl.textContent = 'FREE';
+            this.costBadgeEl.title = `Free Neural TTS (100% უფასო - ${charCount.toLocaleString()} სიმბოლო)`;
+            this.costBadgeEl.classList.add('tts-cost-free');
+            this.costBadgeEl.classList.remove('hidden');
+        } else {
+            const formatted = formatCost(costUsd);
+            this.costValEl.textContent = formatted;
+            this.costBadgeEl.title = `TTS Cost: $${(costUsd || 0).toFixed(5)} USD (${charCount.toLocaleString()} chars)`;
+            this.costBadgeEl.classList.remove('tts-cost-free');
+            this.costBadgeEl.classList.remove('hidden');
+        }
     }
 
     /**
@@ -444,9 +505,9 @@ export class TTSPlayerController {
         // Clean blockquotes: > Quote -> Quote
         text = text.replace(/^>\s+(.+)$/gm, '$1');
 
-        // Clean bullet points and list markers: * item, - item, 1. item -> item.
-        text = text.replace(/^[\s*•\-]+(.+)$/gm, '$1.');
-        text = text.replace(/^\d+\.\s+(.+)$/gm, '$1.');
+        // Clean bullet points: * item, - item -> item.
+        text = text.replace(/^[\s*•\-]+(.+)$/gm, '$1');
+        text = text.replace(/^(\d+\.)\s+(.+)$/gm, '$1 $2');
 
         // Clean bold and italic markers: **word**, *word*, _word_
         text = text.replace(/[*_~]{1,3}/g, '');
@@ -577,16 +638,17 @@ export class TTSPlayerController {
 
         // Select only leaf blocks to prevent double-counting of nested elements (e.g. li > p or blockquote > p)
         const allBlocks = messageBody.querySelectorAll('p, li, blockquote, h1, h2, h3, h4, h5, h6, th, td');
-        const leafBlocks = Array.from(allBlocks).filter(b => {
+        let leafBlocks = Array.from(allBlocks).filter(b => {
             if (b.tagName === 'PRE' || b.closest('pre') || b.closest('.code-block') || b.closest('.math-block')) {
                 return false;
             }
             return !b.querySelector('p, li, blockquote, h1, h2, h3, h4, h5, h6, th, td');
         });
 
-        const segmenter = (typeof Intl !== 'undefined' && Intl.Segmenter)
-            ? new Intl.Segmenter(undefined, { granularity: 'sentence' })
-            : null;
+        // If no semantic leaf blocks found, use messageBody as block
+        if (leafBlocks.length === 0) {
+            leafBlocks = [messageBody];
+        }
 
         const items = [];
 
@@ -595,72 +657,77 @@ export class TTSPlayerController {
             const plainText = block.textContent.replace(/\s+/g, ' ').trim();
             if (!plainText) return;
 
-            let segments = [];
-            if (segmenter) {
-                const cleanForSegment = rawHtml
-                    .replace(/<br\s*\/?>/gi, '\n')
-                    .replace(/<[^>]+>/g, '');
-                segments = [...segmenter.segment(cleanForSegment)]
-                    .map(s => s.segment.trim())
-                    .filter(s => s.length > 1);
-            } else {
-                // Fallback: match by punctuation (. ! ? ։ ; :)
-                segments = (plainText.match(/[^.!?։;\n]+(?:[.!?։;\n]+(?:\s+|$)|$)/g) || [])
-                    .map(s => s.trim())
-                    .filter(s => s.length > 1);
+            const sentences = splitIntoSentences(plainText);
+
+            // If the block contains child HTML tags (e.g. <strong>, <em>, <a>, <code>) or is single-sentence,
+            // NEVER mutate its innerHTML with regex! Modifying innerHTML on elements with inline tags
+            // creates overlapping tags (e.g. <strong><span>...</strong>...</span>), causing the browser
+            // parser to truncate the span and drop the rest of the sentence from speech synthesis.
+            // Treating the block as the cohesive unit guarantees 100% text preservation and pristine formatting.
+            if (block.children.length > 0 || sentences.length <= 1) {
+                block.classList.add('tts-sentence');
+                block.dataset.sentenceIdx = items.length;
+                let spoken = plainText;
+                if (!/[.!?։;:—–]$/.test(spoken)) spoken += '.';
+                items.push({
+                    el: block,
+                    text: plainText,
+                    spokenText: spoken,
+                    blockIdx: blockIndex,
+                    startTime: 0,
+                    endTime: 0
+                });
+                return;
             }
 
-            if (segments.length > 0) {
-                let updatedHtml = rawHtml;
-                let replacedCount = 0;
-
-                for (const seg of segments) {
-                    const pattern = buildSegmentRegex(seg);
-                    const re = new RegExp(`(?<!<[^>]*)(${pattern})(?![^<]*>)`, 'i');
-
-                    if (re.test(updatedHtml)) {
-                        updatedHtml = updatedHtml.replace(re, `<span class="tts-sentence" data-sentence-idx="${items.length + replacedCount}">$1</span>`);
-                        replacedCount++;
-                    }
-                }
-
-                if (replacedCount > 0) {
-                    block.innerHTML = updatedHtml;
-                    const spans = block.querySelectorAll('.tts-sentence');
-                    spans.forEach(span => {
-                        const txt = span.textContent.trim();
-                        if (txt) {
-                            let spoken = txt;
-                            if (!/[.!?։;:—–]$/.test(spoken)) spoken += '.';
-                            items.push({
-                                el: span,
-                                text: txt,
-                                spokenText: spoken,
-                                blockIdx: blockIndex,
-                                startTime: 0,
-                                endTime: 0
-                            });
-                        }
-                    });
-                    return;
-                }
+            // Multiple sentences in block with NO child tags (pure plain text paragraph)
+            // 100% safe to wrap in <span> because there are zero child tags to cross or corrupt
+            let updatedHtml = '';
+            const blockSentences = [];
+            for (let i = 0; i < sentences.length; i++) {
+                const s = sentences[i];
+                const idx = items.length + blockSentences.length;
+                updatedHtml += (i > 0 ? ' ' : '') + `<span class="tts-sentence" data-sentence-idx="${idx}">${escapeHtml(s)}</span>`;
+                let spoken = s;
+                if (!/[.!?։;:—–]$/.test(spoken)) spoken += '.';
+                blockSentences.push({
+                    text: s,
+                    spokenText: spoken,
+                    blockIdx: blockIndex,
+                    startTime: 0,
+                    endTime: 0
+                });
             }
-
-            // Fallback: mark whole block as the speaking unit
-            block.classList.add('tts-sentence');
-            let spoken = plainText;
-            if (!/[.!?։;:—–]$/.test(spoken)) spoken += '.';
-            items.push({
-                el: block,
-                text: plainText,
-                spokenText: spoken,
-                blockIdx: blockIndex,
-                startTime: 0,
-                endTime: 0
+            block.innerHTML = updatedHtml;
+            const spans = block.querySelectorAll('.tts-sentence');
+            spans.forEach((span, idx) => {
+                items.push({
+                    ...blockSentences[idx],
+                    el: span
+                });
             });
         });
 
-        this.highlightItems = items;
+        // Strict Validation: ensure all items combined contain 100% of readable message text
+        const totalItemsLength = items.reduce((sum, it) => sum + (it.text || '').length, 0);
+        const expectedBodyLength = messageBody.textContent.replace(/\s+/g, ' ').trim().length;
+
+        if (items.length === 0 || totalItemsLength < expectedBodyLength * 0.85) {
+            console.warn('[TTS] Highlighting items deficit detected, using full text fallback');
+            messageBody.classList.add('tts-sentence');
+            const fullBodyText = messageBody.textContent.replace(/\s+/g, ' ').trim();
+            this.highlightItems = [{
+                el: messageBody,
+                text: fullBodyText,
+                spokenText: fullBodyText,
+                blockIdx: 0,
+                startTime: 0,
+                endTime: 0
+            }];
+        } else {
+            this.highlightItems = items;
+        }
+
         this.currentHighlightIdx = -1;
 
         // Click-to-seek binding: clicking any sentence jumps speech directly to it!
@@ -814,11 +881,6 @@ export class TTSPlayerController {
             this.prepareHighlighting(messageElement);
         }
 
-        // Get effective voice
-        const settings = await Settings.getAll();
-        this.activeVoice = voice || settings.defaultTTSVoice || 'af_sky';
-        const model = settings.defaultTTSModel || 'tts-kokoro';
-
         // Prepare speech chunks directly matching DOM sentence items for 100% sync
         let chunks = [];
         let cleanText = '';
@@ -839,13 +901,31 @@ export class TTSPlayerController {
             return;
         }
 
-        // Calculate TTS Cost
-        const ttsCost = calculateTTSCost(cleanText.length, model);
+        // Get effective voice and provider
+        const settings = await Settings.getAll();
+        const provider = settings.ttsProvider || 'free-neural';
+        const requestedVoice = voice || settings.defaultTTSVoice || 'auto';
+        const model = settings.defaultTTSModel || 'free-neural';
+        const isGeorgianText = freeTTS.isGeorgian(cleanText);
+
+        // Determine if we should use Free Neural TTS:
+        // Free by default, or whenever Georgian text is detected, or when voice is auto/neural
+        const useFreeTTS = (provider === 'free-neural') || isGeorgianText || (requestedVoice === 'auto') || requestedVoice.startsWith('ka-GE') || requestedVoice.includes('Neural');
+
+        if (useFreeTTS) {
+            this.activeVoice = freeTTS.resolveVoice(cleanText, requestedVoice);
+        } else {
+            this.activeVoice = requestedVoice;
+        }
+
+        // Calculate TTS Cost (0 for free-neural / Georgian / edge-tts)
+        const ttsCost = useFreeTTS ? 0 : calculateTTSCost(cleanText.length, model, this.activeVoice);
+        const isFree = useFreeTTS || (ttsCost === 0);
 
         // Show player bar & update badges
         this.show();
         this.updateVoiceBadge(this.activeVoice);
-        this.updateCostBadge(ttsCost, cleanText.length);
+        this.updateCostBadge(ttsCost, cleanText.length, isFree);
         this.statusTextEl.textContent = 'Synthesizing...';
         this.timeCurrentEl.textContent = '0:00';
         this.timeTotalEl.textContent = '0:00';
@@ -860,7 +940,7 @@ export class TTSPlayerController {
             ? `Synthesizing audio (${partsCount} parts in parallel)...`
             : `Synthesizing audio...`;
         this.setLoadingState(true, `${loadLabel} (0s)`);
-        this.notifyStateChange('loading', { cost: ttsCost, chars: cleanText.length });
+        this.notifyStateChange('loading', { cost: ttsCost, chars: cleanText.length, isFree });
 
         clearInterval(this.synthesisTimer);
         this.synthesisTimer = setInterval(() => {
@@ -874,28 +954,50 @@ export class TTSPlayerController {
         try {
             let blobs = [];
 
-            if (partsCount === 1) {
-                // Single request for short text
-                const result = await veniceAPI.generateSpeech({
-                    text: chunks[0],
-                    voice: this.activeVoice,
-                    model,
-                    signal: this.abortController.signal,
-                    speed: 1
-                });
-                blobs = [result.blob];
+            if (useFreeTTS) {
+                // High-speed Free Neural TTS (Edge TTS)
+                if (partsCount === 1) {
+                    const result = await freeTTS.generateSpeech({
+                        text: chunks[0],
+                        voice: this.activeVoice,
+                        speed: 1,
+                        signal: this.abortController.signal
+                    });
+                    blobs = [result.blob];
+                } else {
+                    const promises = chunks.map(chunk =>
+                        freeTTS.generateSpeech({
+                            text: chunk,
+                            voice: this.activeVoice,
+                            speed: 1,
+                            signal: this.abortController.signal
+                        }).then(r => r.blob)
+                    );
+                    blobs = await Promise.all(promises);
+                }
             } else {
-                // High-speed parallel synthesis on Venice GPU workers
-                const promises = chunks.map(chunk =>
-                    veniceAPI.generateSpeech({
-                        text: chunk,
+                // Venice AI Cloud TTS (Kokoro)
+                if (partsCount === 1) {
+                    const result = await veniceAPI.generateSpeech({
+                        text: chunks[0],
                         voice: this.activeVoice,
                         model,
                         signal: this.abortController.signal,
                         speed: 1
-                    }).then(r => r.blob)
-                );
-                blobs = await Promise.all(promises);
+                    });
+                    blobs = [result.blob];
+                } else {
+                    const promises = chunks.map(chunk =>
+                        veniceAPI.generateSpeech({
+                            text: chunk,
+                            voice: this.activeVoice,
+                            model,
+                            signal: this.abortController.signal,
+                            speed: 1
+                        }).then(r => r.blob)
+                    );
+                    blobs = await Promise.all(promises);
+                }
             }
 
             // Finished fetching all parts - decode and assemble seamless audio track
@@ -1059,9 +1161,13 @@ export class TTSPlayerController {
 
         // Update ElevenReader-style Sentence Highlighting with sample-accurate timestamps
         if (this.highlightItems && this.highlightItems.length > 0) {
-            let activeIdx = this.highlightItems.findIndex(item => current >= item.startTime && current < item.endTime);
-            if (activeIdx === -1 && current >= (this.highlightItems[this.highlightItems.length - 1]?.startTime ?? 0)) {
-                activeIdx = this.highlightItems.length - 1;
+            let activeIdx = -1;
+            for (let i = 0; i < this.highlightItems.length; i++) {
+                if (current >= this.highlightItems[i].startTime) {
+                    activeIdx = i;
+                } else {
+                    break;
+                }
             }
 
             if (activeIdx !== -1 && activeIdx !== this.currentHighlightIdx) {
@@ -1217,6 +1323,12 @@ export class TTSPlayerController {
      * Update voice badge name
      */
     updateVoiceBadge(voiceId) {
+        const freeVoice = FREE_TTS_VOICES.find(v => v.id === voiceId);
+        if (freeVoice) {
+            this.voiceBadgeEl.textContent = freeVoice.name.replace(/\s*\(.*\)/, '').trim();
+            this.voiceBadgeEl.title = freeVoice.name;
+            return;
+        }
         const voiceLabels = {
             'af_sky': 'Sky (US)',
             'af_bella': 'Bella (US)',
@@ -1229,6 +1341,7 @@ export class TTSPlayerController {
             'Aria': 'Aria'
         };
         this.voiceBadgeEl.textContent = voiceLabels[voiceId] || voiceId;
+        this.voiceBadgeEl.title = voiceId;
     }
 
     /**
