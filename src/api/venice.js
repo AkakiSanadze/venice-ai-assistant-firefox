@@ -6,6 +6,17 @@
 import { modelRegistry } from '../models/registry.js';
 import { Settings } from '../storage/settings.js';
 
+const OPEN_TAG = '<think>';
+const CLOSE_TAG = '</think>';
+
+function getPartialTagLength(str, tag) {
+    const max = Math.min(tag.length - 1, str.length);
+    for (let len = max; len > 0; len--) {
+        if (str.endsWith(tag.slice(0, len))) return len;
+    }
+    return 0;
+}
+
 export class VeniceAPI {
     constructor() {
         this.baseUrl = 'https://api.venice.ai/api/v1';
@@ -173,6 +184,7 @@ export class VeniceAPI {
             let fullContent = '';
             let thinkingContent = '';
             let isInsideThinkTag = false;
+            let contentCarry = ''; // holds back chars that may be part of a split think tag
 
             while (true) {
                 const { done, value } = await reader.read();
@@ -210,38 +222,87 @@ export class VeniceAPI {
 
                         if (delta.content) {
                             if (!firstTokenTime) firstTokenTime = performance.now();
-                            let text = delta.content;
 
-                            // Handle inline <think> tags
-                            if (text.includes('<think>')) {
-                                isInsideThinkTag = true;
-                                text = text.replace('<think>', '');
-                            }
+                            // Tag-aware streaming parser.
+                            // Tags may be split across SSE chunks, so text is
+                            // processed through a carry buffer: trailing characters
+                            // are held back ONLY if they form a prefix of a tag.
+                            let text = contentCarry + delta.content;
+                            contentCarry = '';
 
-                            if (isInsideThinkTag) {
-                                if (text.includes('</think>')) {
-                                    const parts = text.split('</think>');
-                                    thinkingContent += parts[0];
-                                    onThinking(thinkingContent);
-                                    isInsideThinkTag = false;
-                                    text = parts[1] || '';
+                            while (text.length > 0) {
+                                if (isInsideThinkTag) {
+                                    const closeIdx = text.indexOf(CLOSE_TAG);
+                                    if (closeIdx !== -1) {
+                                        thinkingContent += text.substring(0, closeIdx);
+                                        onThinking(thinkingContent);
+                                        isInsideThinkTag = false;
+                                        text = text.substring(closeIdx + CLOSE_TAG.length);
+                                    } else {
+                                        // Hold back only if text ends with a prefix of CLOSE_TAG
+                                        const hold = getPartialTagLength(text, CLOSE_TAG);
+                                        if (hold > 0) {
+                                            const ready = text.substring(0, text.length - hold);
+                                            if (ready) {
+                                                thinkingContent += ready;
+                                                onThinking(thinkingContent);
+                                            }
+                                            contentCarry = text.substring(text.length - hold);
+                                        } else {
+                                            thinkingContent += text;
+                                            onThinking(thinkingContent);
+                                        }
+                                        text = '';
+                                    }
                                 } else {
-                                    thinkingContent += text;
-                                    onThinking(thinkingContent);
-                                    text = '';
+                                    const openIdx = text.indexOf(OPEN_TAG);
+                                    if (openIdx !== -1) {
+                                        const visible = text.substring(0, openIdx);
+                                        if (visible) {
+                                            fullContent += visible;
+                                            const elapsed = Math.max(1, performance.now() - (firstTokenTime || startTime));
+                                            onChunk(visible, fullContent, { elapsedMs: elapsed });
+                                        }
+                                        isInsideThinkTag = true;
+                                        text = text.substring(openIdx + OPEN_TAG.length);
+                                    } else {
+                                        // Hold back only if text ends with a prefix of OPEN_TAG
+                                        const hold = getPartialTagLength(text, OPEN_TAG);
+                                        if (hold > 0) {
+                                            const ready = text.substring(0, text.length - hold);
+                                            if (ready) {
+                                                fullContent += ready;
+                                                const elapsed = Math.max(1, performance.now() - (firstTokenTime || startTime));
+                                                onChunk(ready, fullContent, { elapsedMs: elapsed });
+                                            }
+                                            contentCarry = text.substring(text.length - hold);
+                                        } else {
+                                            fullContent += text;
+                                            const elapsed = Math.max(1, performance.now() - (firstTokenTime || startTime));
+                                            onChunk(text, fullContent, { elapsedMs: elapsed });
+                                        }
+                                        text = '';
+                                    }
                                 }
-                            }
-
-                            if (text) {
-                                fullContent += text;
-                                const elapsed = Math.max(1, performance.now() - (firstTokenTime || startTime));
-                                onChunk(text, fullContent, { elapsedMs: elapsed });
                             }
                         }
                     } catch (parseErr) {
                         // ignore malformed SSE line
                     }
                 }
+            }
+
+            // Flush any text held back as a possible partial tag at stream end
+            if (contentCarry) {
+                if (isInsideThinkTag) {
+                    thinkingContent += contentCarry;
+                    onThinking(thinkingContent);
+                } else {
+                    fullContent += contentCarry;
+                    const elapsedFlush = Math.max(1, performance.now() - (firstTokenTime || startTime));
+                    onChunk(contentCarry, fullContent, { elapsedMs: elapsedFlush });
+                }
+                contentCarry = '';
             }
 
             const endTime = performance.now();
@@ -430,6 +491,9 @@ export class VeniceAPI {
             throw new Error('No text provided for speech synthesis.');
         }
 
+        // Guard: 'auto' is a Free-TTS concept, not a valid Kokoro voice id.
+        const safeVoice = (!voice || voice === 'auto') ? 'af_sky' : voice;
+
         const response = await fetch(`${this.baseUrl}/audio/speech`, {
             method: 'POST',
             headers: {
@@ -438,7 +502,7 @@ export class VeniceAPI {
             },
             body: JSON.stringify({
                 model: model || 'tts-kokoro',
-                voice: voice || 'af_sky',
+                voice: safeVoice,
                 input: cleanText,
                 speed: speed || 1
             }),

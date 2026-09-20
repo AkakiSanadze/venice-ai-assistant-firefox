@@ -169,46 +169,41 @@ export const Settings = {
                 const stored = result[SETTINGS_KEY] || {};
                 const merged = { ...DEFAULT_SETTINGS, ...stored };
 
-                // One-time migration: force defaultModel to deepseek-v4-flash
-                if (!stored.migratedToV4Flash) {
-                    merged.defaultModel = 'deepseek-v4-flash';
-                    merged.migratedToV4Flash = true;
-                    chrome.storage.local.set({ [SETTINGS_KEY]: merged });
-                }
-
-                // Sanitize defaultImageModel (migrate from deprecated flux-dev)
+                // Cheap sanitizers (pure, run on every read)
                 if (!merged.defaultImageModel || merged.defaultImageModel === 'flux-dev' || merged.defaultImageModel === 'undefined') {
                     merged.defaultImageModel = DEFAULT_SETTINGS.defaultImageModel;
                 }
-
-                // Sanitize defaultModel if corrupted with undefined/null or migrate from old default
-                if (!merged.defaultModel || merged.defaultModel === 'undefined' || merged.defaultModel === 'null' || merged.defaultModel === 'deepseek-v3.2') {
+                if (!merged.defaultModel || merged.defaultModel === 'undefined' || merged.defaultModel === 'null') {
                     merged.defaultModel = DEFAULT_SETTINGS.defaultModel;
                 }
 
-                // Sanitize favoriteModels array and migrate deepseek-v3.2 to deepseek-v4-flash
-                if (Array.isArray(merged.favoriteModels)) {
-                    merged.favoriteModels = merged.favoriteModels
-                        .filter(id => id && id !== 'undefined' && id !== 'null')
-                        .map(id => id === 'deepseek-v3.2' ? 'deepseek-v4-flash' : id);
-                    if (!merged.favoriteModels.includes('deepseek-v4-flash')) {
-                        merged.favoriteModels.unshift('deepseek-v4-flash');
+                // One-time versioned migrations (write back only once per version)
+                const SETTINGS_MIGRATION_VERSION = 2;
+                if ((stored.settingsVersion || 0) < SETTINGS_MIGRATION_VERSION) {
+                    if (merged.defaultModel === 'deepseek-v3.2') {
+                        merged.defaultModel = 'deepseek-v4-flash';
                     }
-                }
-
-                // Sanitize and migrate recentModels
-                if (Array.isArray(merged.recentModels)) {
-                    merged.recentModels = merged.recentModels
-                        .filter(id => id && id !== 'undefined' && id !== 'null')
-                        .map(id => id === 'deepseek-v3.2' ? 'deepseek-v4-flash' : id);
-                }
-
-                // Migrate TTS to Free Neural by default if not explicitly customized
-                if (!stored.ttsProvider) {
-                    merged.ttsProvider = 'free-neural';
-                    if (stored.defaultTTSVoice === 'af_sky' || !stored.defaultTTSVoice) {
-                        merged.defaultTTSVoice = 'auto';
+                    if (Array.isArray(merged.favoriteModels)) {
+                        merged.favoriteModels = merged.favoriteModels
+                            .filter(id => id && id !== 'undefined' && id !== 'null')
+                            .map(id => id === 'deepseek-v3.2' ? 'deepseek-v4-flash' : id);
+                        if (!merged.favoriteModels.includes('deepseek-v4-flash')) {
+                            merged.favoriteModels.unshift('deepseek-v4-flash');
+                        }
                     }
+                    if (Array.isArray(merged.recentModels)) {
+                        merged.recentModels = merged.recentModels
+                            .filter(id => id && id !== 'undefined' && id !== 'null')
+                            .map(id => id === 'deepseek-v3.2' ? 'deepseek-v4-flash' : id);
+                    }
+                    if (!stored.ttsProvider) {
+                        merged.ttsProvider = 'free-neural';
+                        if (stored.defaultTTSVoice === 'af_sky' || !stored.defaultTTSVoice) {
+                            merged.defaultTTSVoice = 'auto';
+                        }
+                    }
+                    merged.settingsVersion = SETTINGS_MIGRATION_VERSION;
+                    chrome.storage.local.set({ [SETTINGS_KEY]: merged });
                 }
 
                 resolve(merged);
@@ -263,15 +258,35 @@ export const Settings = {
     /**
      * Save API key
      */
-    async setApiKey(key) {
-        return this.update({ apiKey: key ? key.trim() : '' });
-    },
+     async setApiKey(key) {
+         const trimmed = (key || '').trim();
+         return this.update({ apiKey: trimmed });
+     },
 
     /**
      * Get API key
      */
-    async getApiKey() {
-        return this.get('apiKey', '');
+     async getApiKey() {
+         const stored = await this.getRawApiKey();
+         if (!stored) return '';
+         if (typeof stored === 'string') return stored.trim();
+         // If an envelope object was left by experimental migrations, ignore safely
+         if (typeof stored === 'object' && stored.ct) {
+             return '';
+         }
+         return String(stored).trim();
+     },
+
+    /**
+     * Read the raw stored apiKey value without decryption
+     */
+    async getRawApiKey() {
+        return new Promise((resolve) => {
+            chrome.storage.local.get([SETTINGS_KEY], (result) => {
+                const stored = result[SETTINGS_KEY] || {};
+                resolve(stored.apiKey || '');
+            });
+        });
     },
 
     /**

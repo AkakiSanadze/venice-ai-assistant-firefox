@@ -507,9 +507,15 @@ export class ChatController {
     async handleContextAction(actionData) {
         if (!actionData || !actionData.prompt) return;
         await chrome.storage.local.remove('pendingContextAction');
-        this.messageInput.value = actionData.prompt;
+        // Fill the input only - do not auto-send. The user reviews and presses
+        // Send explicitly.
+        if (this.messageInput.value.trim()) {
+            this.messageInput.value += `\n\n${actionData.prompt}`;
+        } else {
+            this.messageInput.value = actionData.prompt;
+        }
+        this.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
         this.messageInput.focus();
-        await this.handleSend();
     }
 
     async restoreActiveOrNewChat() {

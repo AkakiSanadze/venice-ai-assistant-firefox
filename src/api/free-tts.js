@@ -193,7 +193,7 @@ export class FreeTTSClient {
 
         for (const endpoint of endpoints) {
             try {
-                const url = `${endpoint}/api/tts?text=${encodeURIComponent(text.trim())}&voice=${encodeURIComponent(resolvedVoice)}&rate=${encodeURIComponent(speed)}`;
+                const url = `${endpoint}/api/tts?text=${encodeURIComponent(text.trim())}&voice=${encodeURIComponent(resolvedVoice)}&rate=${encodeURIComponent(rateStr)}`;
                 
                 const response = await fetch(url, {
                     method: 'GET',

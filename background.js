@@ -156,7 +156,24 @@ browserAPI.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.action === 'fetchInPageContext' && sender.tab) {
         const tabId = sender.tab.id;
         const url = msg.url;
-        
+
+        // Security: only allow YouTube timedtext/youtubei endpoints - this
+        // handler runs a credentialed fetch inside the page context, so an
+        // arbitrary URL would turn it into an authenticated request relay.
+        try {
+            const parsed = new URL(url);
+            const isYouTubeHost = parsed.hostname === 'www.youtube.com' ||
+                parsed.hostname === 'youtube.com' ||
+                parsed.hostname === 'm.youtube.com';
+            if (parsed.protocol !== 'https:' || !isYouTubeHost) {
+                sendResponse({ text: null, error: 'URL not allowed' });
+                return true;
+            }
+        } catch (e) {
+            sendResponse({ text: null, error: 'Invalid URL' });
+            return true;
+        }
+
         executeInTargetTab(
             tabId,
             (fetchUrl) => {

@@ -69,10 +69,12 @@ class Database {
                         updatedAt: conv.updatedAt,
                         isPinned: !!conv.isPinned,
                         modelUsed: conv.modelUsed || 'default',
-                        messageCount: conv.messages ? conv.messages.length : 0,
-                        lastMessagePreview: conv.messages && conv.messages.length > 0
-                            ? (conv.messages[conv.messages.length - 1].content || '').substring(0, 80)
-                            : ''
+                        messageCount: conv.messageCount ?? (conv.messages ? conv.messages.length : 0),
+                        lastMessagePreview: conv.lastMessagePreview ?? (
+                            conv.messages && conv.messages.length > 0
+                                ? (conv.messages[conv.messages.length - 1].content || '').substring(0, 80)
+                                : ''
+                        )
                     });
                     cursor.continue();
                 } else {
@@ -122,6 +124,14 @@ class Database {
             if (!record.createdAt) {
                 record.createdAt = record.updatedAt;
             }
+
+            // Maintain lightweight list-view fields so the history modal never
+            // needs to deserialize full message arrays.
+            const msgs = Array.isArray(record.messages) ? record.messages : [];
+            record.messageCount = msgs.length;
+            record.lastMessagePreview = msgs.length > 0
+                ? String(msgs[msgs.length - 1].content || '').substring(0, 80)
+                : '';
 
             const request = store.put(record);
             request.onsuccess = () => resolve(record);
@@ -236,16 +246,33 @@ class Database {
             let count = 0;
 
             for (const conv of conversations) {
-                if (conv && (conv.id || (Array.isArray(conv.messages) && conv.messages.length > 0))) {
-                    const record = {
-                        ...conv,
-                        id: conv.id || `conv_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-                        updatedAt: conv.updatedAt || Date.now(),
-                        createdAt: conv.createdAt || conv.updatedAt || Date.now()
-                    };
-                    store.put(record);
-                    count++;
-                }
+                if (!conv || typeof conv !== 'object') continue;
+
+                // Minimal schema validation: require a messages array with
+                // valid roles; drop arbitrary junk records. An id is required
+                // but very old exports without one get a generated id.
+                if (!Array.isArray(conv.messages)) continue;
+                if (conv.id !== undefined && typeof conv.id !== 'string') continue;
+                const validMessages = conv.messages.every(m =>
+                    m && typeof m === 'object' &&
+                    (m.role === 'user' || m.role === 'assistant' || m.role === 'system') &&
+                    (typeof m.content === 'string' || Array.isArray(m.content))
+                );
+                if (!validMessages) continue;
+
+                const msgs = Array.isArray(conv.messages) ? conv.messages : [];
+                const record = {
+                    ...conv,
+                    id: (conv.id || `conv_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`).substring(0, 128),
+                    messageCount: msgs.length,
+                    lastMessagePreview: msgs.length > 0
+                        ? String(msgs[msgs.length - 1].content || '').substring(0, 80)
+                        : '',
+                    updatedAt: conv.updatedAt || Date.now(),
+                    createdAt: conv.createdAt || conv.updatedAt || Date.now()
+                };
+                store.put(record);
+                count++;
             }
 
             transaction.oncomplete = () => resolve(count);

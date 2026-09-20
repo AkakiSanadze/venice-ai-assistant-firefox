@@ -141,7 +141,7 @@ export class SettingsModal {
                             <option value="free-neural">🆓 Free Neural AI (Edge TTS - 100% უფასო, 🇬🇪 ქართული)</option>
                             <option value="venice-cloud">Venice Cloud TTS (Kokoro - ფასიანი/Tokens)</option>
                         </select>
-                        <span class="setting-hint">🆓 Free Neural AI უზრუნველყოფს ქართულ და მრავალენოვან სტუდიურ გახმოვანებას ტოკენების ხარჯვის გარეშე.</span>
+                        <span class="setting-hint">🆓 Free Neural AI უზრუნველყოფს ქართულ და მრავალენოვან სტუდიურ გახმოვანებას ტოკენების ხარჯვის გარეშე. შენიშვნა: ხმის გენერაციისთვის ტექსტი გადაეგზავნება გარე TTS სერვერს (smart-reader-pro.vercel.app) და ხმის ხარისხის ლოგებში შეიძლება აისახოს.</span>
                     </div>
 
                     <!-- TTS Voice Section -->
@@ -556,10 +556,16 @@ export class SettingsModal {
                 const conversations = await db.exportAll();
                 const settings = await Settings.getAll();
                 const prompts = await PromptStorage.getAll();
+
+                // Never write the API key (or its encrypted envelope) into an
+                // export file - the envelope is bound to this browser session
+                // and a plaintext key must not leave storage.
+                const { apiKey: _strippedApiKey, ...safeSettings } = settings;
+
                 const payload = {
                     version: 4,
                     exportedAt: new Date().toISOString(),
-                    settings,
+                    settings: safeSettings,
                     conversations,
                     prompts
                 };
@@ -610,8 +616,31 @@ export class SettingsModal {
 
                 // 2. Settings:
                 if (json.settings && typeof json.settings === 'object' && Object.keys(json.settings).length > 0) {
-                    await Settings.update(json.settings);
-                    importedSummary.push('settings');
+                    // Whitelist: only known setting keys are imported; unknown
+                    // fields from hand-edited or foreign files are dropped.
+                    const importedSettings = await Settings.getAll();
+                    const validKeys = new Set(Object.keys(importedSettings));
+                    const filtered = {};
+                    for (const [k, v] of Object.entries(json.settings)) {
+                        if (validKeys.has(k)) filtered[k] = v;
+                    }
+
+                    // API key from a legacy (plaintext) backup is re-encrypted
+                    // via setApiKey; encrypted envelopes from other installs
+                    // are useless here and are dropped.
+                    const importedApiKey = filtered.apiKey;
+                    delete filtered.apiKey;
+
+                    if (Object.keys(filtered).length > 0) {
+                        await Settings.update(filtered);
+                        importedSummary.push('settings');
+                    }
+                    if (typeof importedApiKey === 'string' && importedApiKey.trim()) {
+                        await Settings.setApiKey(importedApiKey);
+                        if (!importedSummary.includes('settings')) {
+                            importedSummary.push('settings');
+                        }
+                    }
                 }
 
                 // 3. Prompts:
@@ -647,7 +676,8 @@ export class SettingsModal {
         this.modalEl.classList.remove('hidden');
         const settings = await Settings.getAll();
 
-        this.apiKeyInput.value = settings.apiKey || '';
+        // Decrypt via the dedicated getter (stored value is an encrypted envelope)
+        this.apiKeyInput.value = await Settings.getApiKey();
         if (this.personaSelect) {
             this.personaSelect.value = settings.activePersonaId || 'default';
         }

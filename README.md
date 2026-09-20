@@ -31,6 +31,7 @@ Whether you are conducting research across multiple open tabs, capturing screens
 - 🔄 **Cross-Browser Service Worker / Background Script:** Fully compatible with Firefox Manifest V3 event page architecture.
 - ⚡ **YouTube Transcript Engine:** Enhanced with Firefox `window.wrappedJSObject` access and resilient fallbacks for instant transcript extraction.
 - 🎨 **Firefox-Native Scrollbars:** Styled with modern CSS `scrollbar-width` and `scrollbar-color` properties.
+- 🔒 **Secure API Key Handling & Sanitized Backups:** API keys are strictly excluded from backup exports to prevent leaks, imported settings are schema-whitelisted, and YouTube context requests are restricted to HTTPS YouTube origins.
 
 ---
 

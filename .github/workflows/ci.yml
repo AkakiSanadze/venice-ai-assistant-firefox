@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  syntax-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Syntax-check all extension JS
+        run: |
+          fail=0
+          for f in $(git ls-files '*.js' '*.mjs' | grep -v '^libs/'); do
+            if ! node --check "$f"; then
+              echo "SYNTAX FAIL: $f"
+              fail=1
+            fi
+          done
+          exit $fail
+
+      - name: Module import sanity check
+        run: |
+          node --input-type=module -e "
+            globalThis.chrome = { storage: { local: {}, session: {} } };
+            await Promise.all([
+              import('./src/api/venice.js'),
+              import('./src/storage/settings.js'),
+              import('./src/models/registry.js'),
+              import('./src/storage/db.js')
+            ]);
+            console.log('All core modules loaded successfully');
+          "
+
+      - name: Validate manifest.json
+        run: node -e "JSON.parse(require('fs').readFileSync('manifest.json','utf8')); console.log('manifest OK')"
+
+      - name: Check no plaintext API keys committed
+        run: |
+          if git grep -nE 'sk-[a-zA-Z0-9]{20,}' -- ':!libs' ':!*.md'; then
+            echo "Found hardcoded API key"
+            exit 1
+          fi
+          echo "no hardcoded keys"
