@@ -772,6 +772,10 @@ export class ChatController {
         }
         this.modelNameEl.textContent = model?.name || 'DeepSeek V4 Flash';
         this.modelBadgeEl.textContent = model?.contextFormatted || '1M';
+        if (this.activeModelPill) {
+            const priceInfo = model?.priceFormatted ? ` | ${model.priceFormatted}` : '';
+            this.activeModelPill.title = `${model?.name || 'Model'} (${model?.contextFormatted || ''} ctx${priceInfo}) — Click or press Cmd+M to switch model`;
+        }
         if (this.modelIconEl) {
             const family = modelRegistry.getModelFamily(this.currentModelId);
             const iconMap = {
@@ -825,9 +829,10 @@ export class ChatController {
         const pillsHtml = favModels.map(m => {
             const isActive = m.id === this.currentModelId;
             const shortName = modelRegistry.getModelShortLabel(m);
+            const priceInfo = m.priceFormatted ? ` • ${m.priceFormatted}` : '';
             return `
                 <div class="quick-fav-pill ${isActive ? 'active' : ''}" 
-                     title="Switch to ${m.name} (${m.contextFormatted || ''}) - ⭐ Starred Model" 
+                     title="Switch to ${m.name} (${m.contextFormatted || ''}${priceInfo}) - ⭐ Starred Model" 
                      data-fav-id="${m.id}">
                     <span class="quick-fav-name">${shortName}</span>
                     ${isActive ? '<span class="quick-fav-active-dot"></span>' : ''}
@@ -1495,14 +1500,16 @@ export class ChatController {
                 // Compute metrics
                 const promptTokens = usage?.prompt_tokens ?? estimateTokens(fullPrompt);
                 const completionTokens = usage?.completion_tokens ?? estimateTokens(assistantMsg.content + (assistantMsg.thinking || ''));
+                const cachedTokens = usage?.prompt_tokens_details?.cached_tokens ?? usage?.cached_tokens ?? 0;
                 const totalTokens = usage?.total_tokens ?? (promptTokens + completionTokens);
                 const effectiveDurationMs = durationMs || totalDurationMs || 300;
                 const speed = completionTokens / (effectiveDurationMs / 1000);
-                const calculatedCost = calculateCost(this.currentModelId, promptTokens, completionTokens, cost);
+                const calculatedCost = calculateCost(this.currentModelId, promptTokens, completionTokens, cost, cachedTokens);
 
                 assistantMsg.metrics = {
                     promptTokens,
                     completionTokens,
+                    cachedTokens,
                     totalTokens,
                     speed,
                     durationMs: effectiveDurationMs,

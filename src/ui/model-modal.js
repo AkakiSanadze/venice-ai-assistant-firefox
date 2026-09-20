@@ -210,9 +210,24 @@ export class ModelModal {
                 }
             } else {
                 if (model.contextFormatted) {
-                    badges += `<span class="model-badge ctx">${model.contextFormatted} ctx</span>`;
+                    badges += `<span class="model-badge ctx" title="Context window: ${model.contextLimit ? model.contextLimit.toLocaleString() : ''} tokens">${model.contextFormatted} ctx</span>`;
                 }
-                if (model.priceFormatted) {
+                if (model.pricing) {
+                    const inStr = model.priceInputFormatted || (model.pricing.input !== undefined ? `$${Number(model.pricing.input).toFixed(2)}` : '');
+                    const outStr = model.priceOutputFormatted || (model.pricing.output !== undefined ? `$${Number(model.pricing.output).toFixed(2)}` : '');
+                    const cacheVal = model.pricing.cache_input ?? model.pricing.cache;
+                    const cacheStr = model.priceCacheFormatted || (cacheVal !== undefined && cacheVal !== null ? `$${Number(cacheVal).toFixed(2)}` : '');
+
+                    if (inStr) {
+                        badges += `<span class="model-badge price price-in" title="Input tokens: ${inStr} per 1M tokens">In: ${inStr}</span>`;
+                    }
+                    if (outStr) {
+                        badges += `<span class="model-badge price price-out" title="Output tokens: ${outStr} per 1M tokens">Out: ${outStr}</span>`;
+                    }
+                    if (cacheStr) {
+                        badges += `<span class="model-badge price price-cache" title="Prompt cache read tokens: ${cacheStr} per 1M tokens (up to 90% discount)">⚡ Cache: ${cacheStr}</span>`;
+                    }
+                } else if (model.priceFormatted) {
                     badges += `<span class="model-badge price">${model.priceFormatted}</span>`;
                 }
                 if (model.isReasoning) {

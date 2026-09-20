@@ -166,7 +166,7 @@ const MODEL_SPECS = {
         provider: 'DeepSeek',
         category: 'fast',
         contextLimit: 1000000,
-        pricing: { input: 0.138, output: 0.275 },
+        pricing: { input: 0.138, output: 0.275, cache_input: 0.069 },
         isReasoning: true,
         isNew: true,
         tags: ['deepseek', 'fast', 'reasoning', '1M-context', 'new'],
@@ -179,7 +179,7 @@ const MODEL_SPECS = {
         provider: 'DeepSeek',
         category: 'reasoning',
         contextLimit: 160000,
-        pricing: { input: 0.40, output: 1.00 },
+        pricing: { input: 0.40, output: 1.00, cache_input: 0.10 },
         isReasoning: true,
         tags: ['reasoning', 'math', 'logic'],
         description: 'Elite open reasoning and general intelligence model.'
@@ -189,7 +189,7 @@ const MODEL_SPECS = {
         provider: 'Moonshot',
         category: 'reasoning',
         contextLimit: 256000,
-        pricing: { input: 0.75, output: 3.20 },
+        pricing: { input: 0.75, output: 3.20, cache_input: 0.188 },
         isReasoning: true,
         tags: ['reasoning', 'long-context'],
         description: 'Deep reasoning model with massive 256k context.'
@@ -199,7 +199,7 @@ const MODEL_SPECS = {
         provider: 'Alibaba',
         category: 'reasoning',
         contextLimit: 128000,
-        pricing: { input: 0.45, output: 3.50 },
+        pricing: { input: 0.45, output: 3.50, cache_input: 0.225 },
         isReasoning: true,
         isNew: true,
         tags: ['reasoning', 'thinking', 'new'],
@@ -210,7 +210,7 @@ const MODEL_SPECS = {
         provider: 'Zhipu AI',
         category: 'reasoning',
         contextLimit: 198000,
-        pricing: { input: 0.55, output: 2.65 },
+        pricing: { input: 0.55, output: 2.65, cache_input: 0.138 },
         isReasoning: true,
         tags: ['reasoning', 'multilingual'],
         description: 'High-capability bilingual reasoning model.'
@@ -220,7 +220,7 @@ const MODEL_SPECS = {
         provider: 'Zhipu AI',
         category: 'reasoning',
         contextLimit: 198000,
-        pricing: { input: 1.00, output: 3.20 },
+        pricing: { input: 1.00, output: 3.20, cache_input: 0.25 },
         isReasoning: true,
         isNew: true,
         tags: ['reasoning', 'advanced', 'new'],
@@ -233,7 +233,7 @@ const MODEL_SPECS = {
         provider: 'Alibaba',
         category: 'coding',
         contextLimit: 256000,
-        pricing: { input: 0.75, output: 3.00 },
+        pricing: { input: 0.75, output: 3.00, cache_input: 0.375 },
         tags: ['code', 'python', 'javascript', 'refactor'],
         description: 'Top-tier code generation, debugging, and system architecture.'
     },
@@ -242,7 +242,7 @@ const MODEL_SPECS = {
         provider: 'xAI',
         category: 'coding',
         contextLimit: 256000,
-        pricing: { input: 0.25, output: 1.87 },
+        pricing: { input: 0.25, output: 1.87, cache_input: 0.063 },
         isNew: true,
         tags: ['code', 'fast', 'new'],
         description: 'Blazing fast coding assistant by xAI.'
@@ -252,7 +252,7 @@ const MODEL_SPECS = {
         provider: 'OpenAI',
         category: 'coding',
         contextLimit: 256000,
-        pricing: { input: 2.19, output: 17.50 },
+        pricing: { input: 2.19, output: 17.50, cache_input: 0.55 },
         isNew: true,
         tags: ['code', 'flagship', 'new'],
         description: 'OpenAI premier code synthesis and architecture model.'
@@ -264,7 +264,7 @@ const MODEL_SPECS = {
         provider: 'xAI',
         category: 'fast',
         contextLimit: 256000,
-        pricing: { input: 0.50, output: 1.25 },
+        pricing: { input: 0.50, output: 1.25, cache_input: 0.125 },
         tags: ['fast', 'chat'],
         description: 'Near-instant response times for quick summaries and questions.'
     },
@@ -273,7 +273,7 @@ const MODEL_SPECS = {
         provider: 'Google',
         category: 'fast',
         contextLimit: 256000,
-        pricing: { input: 0.70, output: 3.75 },
+        pricing: { input: 0.70, output: 3.75, cache_input: 0.175 },
         isNew: true,
         tags: ['fast', 'google', 'long-context', 'new'],
         description: 'Sub-second latency with 256k context window.'
@@ -283,7 +283,7 @@ const MODEL_SPECS = {
         provider: 'Zhipu AI',
         category: 'fast',
         contextLimit: 128000,
-        pricing: { input: 0.125, output: 0.50 },
+        pricing: { input: 0.125, output: 0.50, cache_input: 0.031 },
         tags: ['fast', 'budget'],
         description: 'Budget-friendly rapid inference model.'
     },
@@ -292,7 +292,7 @@ const MODEL_SPECS = {
         provider: 'Venice',
         category: 'fast',
         contextLimit: 32000,
-        pricing: { input: 0.05, output: 0.15 },
+        pricing: { input: 0.05, output: 0.15, cache_input: 0.015 },
         tags: ['fast', 'cheapest'],
         description: 'Ultra-low-cost, rapid answers for straightforward tasks.'
     },
@@ -301,7 +301,7 @@ const MODEL_SPECS = {
         provider: 'Google',
         category: 'fast',
         contextLimit: 198000,
-        pricing: { input: 0.12, output: 0.20 },
+        pricing: { input: 0.12, output: 0.20, cache_input: 0.03 },
         tags: ['fast', 'google'],
         description: 'High efficiency open weights model with low pricing.'
     },
@@ -310,7 +310,7 @@ const MODEL_SPECS = {
         provider: 'Meta',
         category: 'fast',
         contextLimit: 128000,
-        pricing: { input: 0.15, output: 0.60 },
+        pricing: { input: 0.15, output: 0.60, cache_input: 0.075 },
         tags: ['fast', 'meta'],
         description: 'Compact Meta model for everyday queries.'
     },
@@ -321,7 +321,7 @@ const MODEL_SPECS = {
         provider: 'Venice',
         category: 'uncensored',
         contextLimit: 32000,
-        pricing: { input: 0.20, output: 0.90 },
+        pricing: { input: 0.20, output: 0.90, cache_input: 0.05 },
         isUncensored: true,
         tags: ['uncensored', 'private', 'freedom'],
         description: 'Free of arbitrary refusal filters and guardrails.'
@@ -331,7 +331,7 @@ const MODEL_SPECS = {
         provider: 'Nous Research',
         category: 'uncensored',
         contextLimit: 128000,
-        pricing: { input: 1.10, output: 3.00 },
+        pricing: { input: 1.10, output: 3.00, cache_input: 0.55 },
         isUncensored: true,
         tags: ['uncensored', 'giant', 'creative'],
         description: 'Massive 405B parameter model with complete steering freedom.'
@@ -343,7 +343,7 @@ const MODEL_SPECS = {
         provider: 'Alibaba',
         category: 'vision',
         contextLimit: 256000,
-        pricing: { input: 0.25, output: 1.50 },
+        pricing: { input: 0.25, output: 1.50, cache_input: 0.125 },
         supportsVision: true,
         tags: ['vision', 'images', 'diagrams'],
         description: 'Multimodal vision model for image comprehension and UI parsing.'
@@ -355,7 +355,7 @@ const MODEL_SPECS = {
         provider: 'Anthropic',
         category: 'flagship',
         contextLimit: 1000000,
-        pricing: { input: 6.00, output: 30.00 },
+        pricing: { input: 6.00, output: 30.00, cache_input: 0.60 },
         isNew: true,
         tags: ['flagship', '1M-context', 'highest-tier', 'new'],
         description: 'Unmatched reasoning depth with 1 Million token context window.'
@@ -365,7 +365,7 @@ const MODEL_SPECS = {
         provider: 'Anthropic',
         category: 'flagship',
         contextLimit: 198000,
-        pricing: { input: 3.75, output: 18.75 },
+        pricing: { input: 3.75, output: 18.75, cache_input: 0.375 },
         tags: ['flagship', 'writing', 'analysis'],
         description: 'Gold standard for balanced intelligence, writing, and coding.'
     },
@@ -374,7 +374,7 @@ const MODEL_SPECS = {
         provider: 'OpenAI',
         category: 'flagship',
         contextLimit: 256000,
-        pricing: { input: 2.19, output: 17.50 },
+        pricing: { input: 2.19, output: 17.50, cache_input: 0.55 },
         isNew: true,
         tags: ['flagship', 'openai', 'new'],
         description: 'Premier general-purpose AI with broad multimodal capabilities.'
@@ -384,7 +384,7 @@ const MODEL_SPECS = {
         provider: 'Google',
         category: 'flagship',
         contextLimit: 198000,
-        pricing: { input: 2.50, output: 15.00 },
+        pricing: { input: 2.50, output: 15.00, cache_input: 0.625 },
         tags: ['flagship', 'google'],
         description: 'Google flagship model for deep research and synthesis.'
     },
@@ -393,7 +393,7 @@ const MODEL_SPECS = {
         provider: 'Meta',
         category: 'flagship',
         contextLimit: 128000,
-        pricing: { input: 0.70, output: 2.80 },
+        pricing: { input: 0.70, output: 2.80, cache_input: 0.35 },
         tags: ['all-rounder', 'reliable'],
         description: 'Industry workhorse for all everyday conversational workflows.'
     },
@@ -402,7 +402,7 @@ const MODEL_SPECS = {
         provider: 'Mistral',
         category: 'fast',
         contextLimit: 128000,
-        pricing: { input: 0.50, output: 2.00 },
+        pricing: { input: 0.50, output: 2.00, cache_input: 0.25 },
         tags: ['balanced', 'efficient'],
         description: 'Balanced performance, concise responses, and solid coding.'
     }
@@ -455,11 +455,37 @@ class ModelRegistry {
     }
 
     /**
-     * Format price per 1M tokens
+     * Format raw price number to clean USD representation (e.g. $0.138, $0.50, $2.00)
+     */
+    formatPriceNumber(val) {
+        if (val === undefined || val === null) return '';
+        const num = Number(val);
+        if (isNaN(num)) return '';
+        if (num === 0) return '$0.00';
+        // Show 3 decimals if needed for sub-penny precision (e.g. $0.138, $0.125)
+        if (num < 1 && (Math.round(num * 1000) % 10 !== 0)) {
+            return `$${num.toFixed(3).replace(/0$/, '')}`;
+        }
+        return `$${num.toFixed(2)}`;
+    }
+
+    /**
+     * Format price per 1M tokens with input, output, and cache
      */
     formatPrice(pricing) {
-        if (!pricing || pricing.input === undefined) return '';
-        return `$${pricing.input.toFixed(2)}/1M`;
+        if (!pricing || (pricing.input === undefined && pricing.output === undefined)) return '';
+        const inStr = pricing.input !== undefined ? this.formatPriceNumber(pricing.input) : '';
+        const outStr = pricing.output !== undefined ? this.formatPriceNumber(pricing.output) : '';
+        const cacheVal = pricing.cache_input ?? pricing.cache;
+        const cacheStr = cacheVal !== undefined && cacheVal !== null ? this.formatPriceNumber(cacheVal) : '';
+
+        if (inStr && outStr) {
+            let res = `In: ${inStr} | Out: ${outStr}`;
+            if (cacheStr) res += ` | Cache: ${cacheStr}`;
+            return res + ' /1M';
+        }
+        if (inStr) return `${inStr}/1M`;
+        return '';
     }
 
     /**
@@ -510,10 +536,28 @@ class ModelRegistry {
                 const name = spec.name || known.name || id;
                 const category = known.category || this.classifyModel(id, spec);
                 const contextLimit = spec.availableContextTokens || known.contextLimit || 128000;
-                const pricing = spec.pricing ? {
-                    input: spec.pricing.input?.usd ?? known.pricing?.input ?? 0.5,
-                    output: spec.pricing.output?.usd ?? known.pricing?.output ?? 2.0
-                } : (known.pricing || { input: 0.5, output: 2.0 });
+
+                const rawInput = spec.pricing?.input;
+                const rawOutput = spec.pricing?.output;
+                const rawCacheInput = spec.pricing?.cache_input ?? spec.pricing?.cached_input ?? spec.pricing?.cache_read ?? spec.pricing?.cache;
+                const rawCacheWrite = spec.pricing?.cache_write;
+
+                const inputVal = typeof rawInput === 'number' ? rawInput : (rawInput?.usd ?? known.pricing?.input ?? 0.5);
+                const outputVal = typeof rawOutput === 'number' ? rawOutput : (rawOutput?.usd ?? known.pricing?.output ?? 2.0);
+                const cacheInputVal = typeof rawCacheInput === 'number' ? rawCacheInput : (rawCacheInput?.usd ?? known.pricing?.cache_input ?? known.pricing?.cache ?? null);
+                const cacheWriteVal = typeof rawCacheWrite === 'number' ? rawCacheWrite : (rawCacheWrite?.usd ?? known.pricing?.cache_write ?? null);
+
+                const pricing = {
+                    input: inputVal,
+                    output: outputVal,
+                    ...(cacheInputVal !== null && cacheInputVal !== undefined ? { cache_input: cacheInputVal, cache: cacheInputVal } : {}),
+                    ...(cacheWriteVal !== null && cacheWriteVal !== undefined ? { cache_write: cacheWriteVal } : {})
+                };
+
+                const priceInputFormatted = this.formatPriceNumber(pricing.input);
+                const priceOutputFormatted = this.formatPriceNumber(pricing.output);
+                const priceCacheFormatted = pricing.cache_input !== undefined ? this.formatPriceNumber(pricing.cache_input) : '';
+                const priceFormatted = this.formatPrice(pricing);
 
                 const isNew = this.isModelNew(id, known, spec, item, discoveredMap);
 
@@ -525,7 +569,10 @@ class ModelRegistry {
                     contextLimit,
                     contextFormatted: this.formatContextSize(contextLimit),
                     pricing,
-                    priceFormatted: this.formatPrice(pricing),
+                    priceFormatted,
+                    priceInputFormatted,
+                    priceOutputFormatted,
+                    priceCacheFormatted,
                     isReasoning: known.isReasoning || id.includes('think'),
                     isUncensored: known.isUncensored || id.includes('uncensored'),
                     supportsVision: spec.capabilities?.supportsVision || known.supportsVision || id.includes('vl'),
@@ -537,6 +584,12 @@ class ModelRegistry {
         } else {
             // Use known specs as fallback
             for (const [id, spec] of Object.entries(MODEL_SPECS)) {
+                const pricing = spec.pricing || { input: 0.5, output: 2.0 };
+                const inFormatted = this.formatPriceNumber(pricing.input);
+                const outFormatted = this.formatPriceNumber(pricing.output);
+                const cacheVal = pricing.cache_input ?? pricing.cache;
+                const cacheFormatted = cacheVal !== undefined && cacheVal !== null ? this.formatPriceNumber(cacheVal) : '';
+
                 enriched.push({
                     id,
                     name: spec.name,
@@ -544,8 +597,11 @@ class ModelRegistry {
                     category: spec.category,
                     contextLimit: spec.contextLimit,
                     contextFormatted: this.formatContextSize(spec.contextLimit),
-                    pricing: spec.pricing,
-                    priceFormatted: this.formatPrice(spec.pricing),
+                    pricing,
+                    priceFormatted: this.formatPrice(pricing),
+                    priceInputFormatted: inFormatted,
+                    priceOutputFormatted: outFormatted,
+                    priceCacheFormatted: cacheFormatted,
                     isReasoning: !!spec.isReasoning,
                     isUncensored: !!spec.isUncensored,
                     supportsVision: !!spec.supportsVision,
@@ -704,13 +760,23 @@ class ModelRegistry {
         if (MODEL_SPECS[id]) {
             const spec = MODEL_SPECS[id];
             const ctx = spec.contextLimit || 128000;
+            const pricing = spec.pricing || { input: 0.5, output: 2.0 };
+            const inFormatted = this.formatPriceNumber(pricing.input);
+            const outFormatted = this.formatPriceNumber(pricing.output);
+            const cacheVal = pricing.cache_input ?? pricing.cache;
+            const cacheFormatted = cacheVal !== undefined && cacheVal !== null ? this.formatPriceNumber(cacheVal) : '';
+
             return {
                 id,
                 ...spec,
                 isNew: !!spec.isNew,
                 contextLimit: ctx,
                 contextFormatted: spec.contextFormatted || this.formatContextSize(ctx),
-                priceFormatted: spec.priceFormatted || this.formatPrice(spec.pricing)
+                pricing,
+                priceFormatted: spec.priceFormatted || this.formatPrice(pricing),
+                priceInputFormatted: spec.priceInputFormatted || inFormatted,
+                priceOutputFormatted: spec.priceOutputFormatted || outFormatted,
+                priceCacheFormatted: spec.priceCacheFormatted || cacheFormatted
             };
         }
 

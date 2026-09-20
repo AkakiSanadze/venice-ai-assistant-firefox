@@ -30,13 +30,15 @@ export function estimateTokens(text = '') {
 
 /**
  * Calculate cost for a prompt + completion based on model pricing or API response.
+ * Supports discounted prompt caching read tokens.
  * @param {string} modelId
- * @param {number} promptTokens
+ * @param {number} promptTokens Total prompt tokens (including cached)
  * @param {number} completionTokens
  * @param {object|null} exactCost API-reported cost object (e.g. { usd: 0.00042 })
+ * @param {number} cachedTokens Number of prompt tokens served from cache
  * @returns {number} Cost in USD
  */
-export function calculateCost(modelId, promptTokens = 0, completionTokens = 0, exactCost = null) {
+export function calculateCost(modelId, promptTokens = 0, completionTokens = 0, exactCost = null, cachedTokens = 0) {
     if (exactCost && typeof exactCost.usd === 'number' && exactCost.usd > 0) {
         return exactCost.usd;
     }
@@ -44,10 +46,15 @@ export function calculateCost(modelId, promptTokens = 0, completionTokens = 0, e
     const model = modelRegistry.getModel(modelId);
     const pricing = model?.pricing || { input: 0.50, output: 2.00 }; // Fallback per 1M tokens
 
-    const inputCost = (promptTokens * (pricing.input || 0.50)) / 1_000_000;
+    const effectiveCached = Math.min(promptTokens, Math.max(0, cachedTokens));
+    const nonCachedPrompt = Math.max(0, promptTokens - effectiveCached);
+    const cacheRate = pricing.cache_input ?? pricing.cache ?? (pricing.input || 0.50);
+
+    const inputCost = (nonCachedPrompt * (pricing.input || 0.50)) / 1_000_000;
+    const cacheCost = (effectiveCached * cacheRate) / 1_000_000;
     const outputCost = (completionTokens * (pricing.output || 2.00)) / 1_000_000;
 
-    return inputCost + outputCost;
+    return inputCost + cacheCost + outputCost;
 }
 
 /**
