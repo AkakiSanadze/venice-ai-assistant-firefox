@@ -668,7 +668,7 @@ async function openTranscriptPanel() {
                 observer.disconnect();
                 const exists = selectors.some(s => document.querySelector(s));
                 resolve(exists);
-            }, 4000);
+            }, 1800);
         });
 
         if (appeared) {
@@ -974,32 +974,26 @@ async function getYouTubeTranscript() {
                     }
                 });
                 observer.observe(document.body, { childList: true, subtree: true });
-                // Timeout after 8 seconds
+                // Timeout after 2.5 seconds
                 setTimeout(() => {
                     observer.disconnect();
                     resolve(null);
-                }, 8000);
+                }, 2500);
             });
 
             const segments = await observePromise;
 
             if (segments && segments.length > 3) {
-                // Scroll the transcript panel to trigger lazy-loading of all segments
+                // Quick single scroll to ensure lazy-loaded items are triggered if needed
                 const scrollContainer = document.querySelector(
                     '#segments-container, ytd-transcript-segment-list-renderer, ' +
                     'ytd-transcript-search-panel-renderer #content, ' +
                     '[class*="transcript"] [class*="scroll"]'
                 );
-                if (scrollContainer) {
-                    // Scroll down gradually to trigger lazy-loading
-                    const scrollStep = 500;
-                    for (let i = 0; i < 10; i++) {
-                        scrollContainer.scrollTop += scrollStep;
-                        await new Promise(r => setTimeout(r, 200));
-                    }
-                    // Scroll back to top
+                if (scrollContainer && scrollContainer.scrollHeight > scrollContainer.clientHeight) {
+                    scrollContainer.scrollTop = scrollContainer.scrollHeight;
+                    await new Promise(r => setTimeout(r, 80));
                     scrollContainer.scrollTop = 0;
-                    await new Promise(r => setTimeout(r, 300));
                 }
 
                 // Re-query after scrolling (more segments may have loaded)

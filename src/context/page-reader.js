@@ -25,12 +25,25 @@ export const PageReader = {
     },
 
     /**
-     * Helper to extract YouTube video ID from URL
+     * Helper to extract YouTube video ID from URL (watch, shorts, live, youtu.be)
      */
     getYouTubeVideoId(url = '') {
+        if (!url) return null;
         try {
             const u = new URL(url);
-            return u.searchParams.get('v') || null;
+            if (u.searchParams.has('v')) {
+                return u.searchParams.get('v');
+            }
+            if (u.hostname === 'youtu.be') {
+                return u.pathname.slice(1).split('/')[0] || null;
+            }
+            if (u.pathname.startsWith('/shorts/')) {
+                return u.pathname.split('/shorts/')[1].split('/')[0].split('?')[0] || null;
+            }
+            if (u.pathname.startsWith('/live/')) {
+                return u.pathname.split('/live/')[1].split('/')[0].split('?')[0] || null;
+            }
+            return null;
         } catch (e) {
             return null;
         }
@@ -65,7 +78,7 @@ export const PageReader = {
         }
         try {
             const u = new URL(url);
-            if (u.hostname.includes('youtube.com') && u.searchParams.has('v')) {
+            if ((u.hostname.includes('youtube.com') || u.hostname === 'youtu.be') && (u.searchParams.has('v') || u.pathname.startsWith('/shorts/') || u.pathname.startsWith('/live/') || u.hostname === 'youtu.be')) {
                 return 'youtube';
             }
             if (u.hostname.includes('github.com')) {
@@ -123,7 +136,7 @@ export const PageReader = {
                     type: 'pdf',
                     title: tab.title || 'Local PDF',
                     url: tab.url,
-                    reason: 'Local file:// access not enabled. Enable "Allow access to file URLs" in extension settings or drag-and-drop the PDF into chat.'
+                    reason: 'Local file:// access not enabled. Enable "Allow access to file URLs" in chrome://extensions or drag-and-drop the PDF into chat.'
                 };
             }
         }
@@ -169,12 +182,374 @@ export const PageReader = {
     },
 
     /**
+     * Ultra-fast YouTube transcript extractor (adapted from proven Antigravity MAIN-world architecture).
+     * Works seamlessly on both active tabs and background/multi-tabs!
+     * Tier 1: Direct MAIN world caption tracks + fetch (<200ms)
+     * Tier 2: Visible DOM transcript scrape (0ms)
+     * Tier 3: DOM button click & fast poll (<1.5s)
+     */
+    async extractYouTubeTranscript(tabId, url, fallbackTitle = '') {
+        const videoId = this.getYouTubeVideoId(url);
+        if (videoId && this.transcriptCache.has(videoId)) {
+            const cached = this.transcriptCache.get(videoId);
+            console.log('[PageReader] Instant transcript cache HIT for video:', videoId);
+            return {
+                available: true,
+                tabId,
+                type: 'youtube',
+                title: cached.title || fallbackTitle,
+                url,
+                content: cached.content,
+                transcript: cached.transcript,
+                tokenEstimate: cached.tokenEstimate,
+                hasTranscript: true,
+                summary: `📺 YouTube: ${this.truncate(cached.title || fallbackTitle, 35)} (~${this.formatTokens(cached.tokenEstimate)})`
+            };
+        }
+
+        // Shared in-flight promise to prevent duplicate concurrent requests
+        if (videoId && this.inFlightExtractions.has(videoId)) {
+            console.log('[PageReader] Reusing in-flight extraction promise for video:', videoId);
+            return await this.inFlightExtractions.get(videoId);
+        }
+
+        const extractPromise = (async () => {
+            try {
+                // Tier 1: Direct MAIN world execution (reads playerResponse in page context & fetches timedtext directly)
+                if (typeof chrome !== 'undefined' && chrome.scripting && chrome.scripting.executeScript) {
+                    try {
+                        const tier1Results = await chrome.scripting.executeScript({
+                            target: { tabId },
+                            world: 'MAIN',
+                            func: async (targetVid) => {
+                                try {
+                                    // 1. Get player response object (supports both Chrome MAIN world and Firefox Gecko window.wrappedJSObject)
+                                    const win = (typeof window.wrappedJSObject !== 'undefined') ? window.wrappedJSObject : window;
+                                    let playerRes = win.ytInitialPlayerResponse;
+                                    const moviePlayer = document.querySelector('#movie_player') || (win.document ? win.document.querySelector('#movie_player') : null);
+                                    if (moviePlayer && typeof moviePlayer.getPlayerResponse === 'function') {
+                                        const liveResp = moviePlayer.getPlayerResponse();
+                                        if (liveResp && (!targetVid || liveResp.videoDetails?.videoId === targetVid)) {
+                                            playerRes = liveResp;
+                                        }
+                                    }
+                                    if (!playerRes && win.ytplayermanger && typeof win.ytplayermanger.getCurrentVideo === 'function') {
+                                        playerRes = win.ytplayermanger.getCurrentVideo();
+                                    }
+
+                                    const videoTitle = playerRes?.videoDetails?.title || document.title || 'YouTube Video';
+                                    const captionTracks = playerRes?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+
+                                    if (captionTracks.length > 0) {
+                                        // Prioritize: 1. Georgian, 2. English, 3. First available
+                                        const selectedTrack = captionTracks.find(t => t.languageCode === 'ka' || t.languageCode === 'ka-GE')
+                                            || captionTracks.find(t => t.languageCode === 'en' || (t.name && (t.name.simpleText || '').toLowerCase().includes('english')))
+                                            || captionTracks[0];
+
+                                        if (selectedTrack && selectedTrack.baseUrl) {
+                                            const resp = await fetch(selectedTrack.baseUrl);
+                                            const rawText = await resp.text();
+
+                                            if (rawText && rawText.length > 20) {
+                                                const parser = new DOMParser();
+                                                const xmlDoc = parser.parseFromString(rawText, 'text/xml');
+                                                const textNodes = xmlDoc.querySelectorAll('text, p');
+
+                                                if (textNodes.length > 0) {
+                                                    const lines = [];
+                                                    textNodes.forEach(node => {
+                                                        const start = node.getAttribute('start');
+                                                        let txt = node.textContent || '';
+                                                        txt = txt
+                                                            .replace(/&amp;/g, '&')
+                                                            .replace(/&lt;/g, '<')
+                                                            .replace(/&gt;/g, '>')
+                                                            .replace(/&#39;/g, "'")
+                                                            .replace(/&quot;/g, '"')
+                                                            .trim();
+
+                                                        if (txt) {
+                                                            if (start) {
+                                                                const secTotal = Math.floor(parseFloat(start));
+                                                                const m = Math.floor(secTotal / 60);
+                                                                const s = secTotal % 60;
+                                                                lines.push(`[${m}:${s.toString().padStart(2, '0')}] ${txt}`);
+                                                            } else {
+                                                                lines.push(txt);
+                                                            }
+                                                        }
+                                                    });
+
+                                                    if (lines.length > 0) {
+                                                        return {
+                                                            success: true,
+                                                            transcript: lines.join('\n'),
+                                                            title: videoTitle,
+                                                            trackLang: selectedTrack.languageCode || 'unknown'
+                                                        };
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } catch (e) {
+                                    return { success: false, error: e.message };
+                                }
+                                return null;
+                            },
+                            args: [videoId]
+                        });
+
+                        if (tier1Results?.[0]?.result?.success && tier1Results[0].result.transcript) {
+                            const data = tier1Results[0].result;
+                            const title = data.title || fallbackTitle;
+                            const content = `[YouTube Title]: ${title}\n\n[Transcript]:\n${data.transcript}`;
+                            const tokenEstimate = Math.ceil(content.length / 4);
+                            const result = {
+                                available: true,
+                                tabId,
+                                type: 'youtube',
+                                title,
+                                url,
+                                content,
+                                transcript: data.transcript,
+                                tokenEstimate,
+                                hasTranscript: true,
+                                summary: `📺 YouTube: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
+                            };
+
+                            if (videoId) {
+                                this.transcriptCache.set(videoId, {
+                                    title,
+                                    content,
+                                    transcript: data.transcript,
+                                    tokenEstimate,
+                                    timestamp: Date.now()
+                                });
+                            }
+                            console.log('[PageReader] Ultra-fast Tier 1 transcript extraction success for:', videoId);
+                            return result;
+                        }
+                    } catch (tier1Err) {
+                        console.warn('[PageReader] Tier 1 MAIN world timedtext extraction skipped/failed:', tier1Err);
+                    }
+                }
+
+                // Tier 2: Check visible DOM transcript segments (fast scrape)
+                if (typeof chrome !== 'undefined' && chrome.scripting && chrome.scripting.executeScript) {
+                    try {
+                        const tier2Results = await chrome.scripting.executeScript({
+                            target: { tabId },
+                            world: 'MAIN',
+                            func: () => {
+                                const newSegments = document.querySelectorAll('transcript-segment-view-model');
+                                if (newSegments.length > 0) {
+                                    const lines = [];
+                                    newSegments.forEach(s => {
+                                        const t = s.textContent.trim();
+                                        if (t) lines.push(t);
+                                    });
+                                    if (lines.length > 0) return { success: true, transcript: lines.join('\n'), title: document.title };
+                                }
+
+                                const oldSegments = document.querySelectorAll('ytd-transcript-segment-renderer');
+                                if (oldSegments.length > 0) {
+                                    const lines = [];
+                                    oldSegments.forEach(s => {
+                                        const textEl = s.querySelector('yt-formatted-string.segment-text') || s.querySelector('.segment-text') || s;
+                                        const t = textEl.textContent.trim();
+                                        if (t) lines.push(t);
+                                    });
+                                    if (lines.length > 0) return { success: true, transcript: lines.join('\n'), title: document.title };
+                                }
+
+                                const panel = document.querySelector('ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-searchable-transcript"]');
+                                if (panel && panel.innerText && panel.innerText.trim().length > 50) {
+                                    const cleaned = panel.innerText.split('\n')
+                                        .filter(l => !/^\s*(Transcript|Search transcript|Follow along)\s*$/i.test(l))
+                                        .map(l => l.trim())
+                                        .filter(Boolean)
+                                        .join('\n');
+                                    if (cleaned.length > 50) return { success: true, transcript: cleaned, title: document.title };
+                                }
+                                return null;
+                            }
+                        });
+
+                        if (tier2Results?.[0]?.result?.success && tier2Results[0].result.transcript) {
+                            const data = tier2Results[0].result;
+                            const title = data.title || fallbackTitle;
+                            const content = `[YouTube Title]: ${title}\n\n[Transcript]:\n${data.transcript}`;
+                            const tokenEstimate = Math.ceil(content.length / 4);
+                            const result = {
+                                available: true,
+                                tabId,
+                                type: 'youtube',
+                                title,
+                                url,
+                                content,
+                                transcript: data.transcript,
+                                tokenEstimate,
+                                hasTranscript: true,
+                                summary: `📺 YouTube: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
+                            };
+                            if (videoId) {
+                                this.transcriptCache.set(videoId, {
+                                    title,
+                                    content,
+                                    transcript: data.transcript,
+                                    tokenEstimate,
+                                    timestamp: Date.now()
+                                });
+                            }
+                            return result;
+                        }
+                    } catch (tier2Err) {
+                        console.warn('[PageReader] Tier 2 DOM check skipped/failed:', tier2Err);
+                    }
+                }
+
+                // Tier 3: Fast UI button click & short poll (<1.5s total)
+                if (typeof chrome !== 'undefined' && chrome.scripting && chrome.scripting.executeScript) {
+                    try {
+                        const clicked = await chrome.scripting.executeScript({
+                            target: { tabId },
+                            world: 'MAIN',
+                            func: () => {
+                                try {
+                                    const engBtns = document.querySelectorAll(
+                                        'ytd-video-description-transcript-section-renderer button, button[aria-label*="transcript" i], button[aria-label*="ტრანსკრიპტ" i]'
+                                    );
+                                    for (const btn of engBtns) {
+                                        const t = (btn.textContent || '').toLowerCase();
+                                        const a = (btn.getAttribute('aria-label') || '').toLowerCase();
+                                        if (t.includes('transcript') || t.includes('ტრანსკრიპტ') || a.includes('transcript') || a.includes('ტრანსკრიპტ')) {
+                                            btn.click();
+                                            return 'clicked_button';
+                                        }
+                                    }
+
+                                    const expandBtn = document.querySelector('tp-yt-paper-button#expand, ytd-text-inline-expander #expand, button#expand');
+                                    if (expandBtn) expandBtn.click();
+
+                                    const allBtns = document.querySelectorAll('button, ytd-button-renderer button');
+                                    for (const btn of allBtns) {
+                                        const t = (btn.textContent || '').toLowerCase();
+                                        if (t.includes('show transcript') || t.includes('transcript') || t.includes('ტრანსკრიპტ')) {
+                                            btn.click();
+                                            return 'clicked_show_transcript';
+                                        }
+                                    }
+                                } catch (_) {}
+                                return null;
+                            }
+                        });
+
+                        if (clicked?.[0]?.result) {
+                            for (let i = 0; i < 3; i++) {
+                                await new Promise(r => setTimeout(r, 400));
+                                const pollRes = await chrome.scripting.executeScript({
+                                    target: { tabId },
+                                    world: 'MAIN',
+                                    func: () => {
+                                        const newSegs = document.querySelectorAll('transcript-segment-view-model');
+                                        if (newSegs.length > 0) {
+                                            return Array.from(newSegs).map(s => s.textContent.trim()).filter(Boolean).join('\n');
+                                        }
+                                        const panel = document.querySelector('ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-searchable-transcript"]');
+                                        if (panel && panel.innerText && panel.innerText.trim().length > 50) {
+                                            return panel.innerText.split('\n')
+                                                .filter(l => !/^\s*(Transcript|Search transcript|Follow along)\s*$/i.test(l))
+                                                .map(l => l.trim())
+                                                .filter(Boolean)
+                                                .join('\n');
+                                        }
+                                        return null;
+                                    }
+                                });
+
+                                if (pollRes?.[0]?.result && pollRes[0].result.length > 50) {
+                                    const transcript = pollRes[0].result;
+                                    const title = fallbackTitle || 'YouTube Video';
+                                    const content = `[YouTube Title]: ${title}\n\n[Transcript]:\n${transcript}`;
+                                    const tokenEstimate = Math.ceil(content.length / 4);
+                                    const result = {
+                                        available: true,
+                                        tabId,
+                                        type: 'youtube',
+                                        title,
+                                        url,
+                                        content,
+                                        transcript,
+                                        tokenEstimate,
+                                        hasTranscript: true,
+                                        summary: `📺 YouTube: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
+                                    };
+                                    if (videoId) {
+                                        this.transcriptCache.set(videoId, {
+                                            title,
+                                            content,
+                                            transcript,
+                                            tokenEstimate,
+                                            timestamp: Date.now()
+                                        });
+                                    }
+                                    return result;
+                                }
+                            }
+                        }
+                    } catch (tier3Err) {
+                        console.warn('[PageReader] Tier 3 button click poll failed:', tier3Err);
+                    }
+                }
+
+                // Fallback: If transcript is unavailable on this video, extract page metadata/description
+                try {
+                    const pageResp = await this.sendMessageToTab(tabId, { action: 'getPageContent' });
+                    if (pageResp && pageResp.content) {
+                        const tokenEstimate = Math.ceil(pageResp.content.length / 4);
+                        return {
+                            available: true,
+                            tabId,
+                            type: 'youtube',
+                            title: pageResp.title || fallbackTitle,
+                            url,
+                            content: pageResp.content,
+                            tokenEstimate,
+                            hasTranscript: false,
+                            summary: `📺 YouTube: ${this.truncate(pageResp.title || fallbackTitle, 35)} (No transcript)`
+                        };
+                    }
+                } catch (_) {}
+
+                return {
+                    available: false,
+                    tabId,
+                    type: 'youtube',
+                    title: fallbackTitle,
+                    url,
+                    reason: 'Transcript not available for this video'
+                };
+            } finally {
+                if (videoId) {
+                    this.inFlightExtractions.delete(videoId);
+                }
+            }
+        })();
+
+        if (videoId) {
+            this.inFlightExtractions.set(videoId, extractPromise);
+        }
+
+        return await extractPromise;
+    },
+
+    /**
      * Extract context from active tab
      * @param {Object} options
-     * @param {boolean} options.autoOpenTranscript - When true on YouTube, opens the transcript panel and reads DOM segments
+     * @param {boolean} options.autoOpenTranscript
      */
     async extractContext(options = {}) {
-        const { autoOpenTranscript = false } = options;
         const tab = await this.getActiveTab();
         if (!tab || !tab.id || !tab.url) {
             return { available: false, reason: 'No active tab' };
@@ -195,134 +570,32 @@ export const PageReader = {
             return await this.extractPdfTab(tab);
         }
 
-        const isYouTube = type === 'youtube';
-        const videoId = isYouTube ? this.getYouTubeVideoId(tab.url) : null;
-
-        // 1. YouTube Transcript Cache Check: If already cached, return INSTANTLY (0ms)
-        if (isYouTube && videoId && this.transcriptCache.has(videoId)) {
-            const cached = this.transcriptCache.get(videoId);
-            console.log('[PageReader] Instant transcript cache HIT for video:', videoId);
-            return {
-                available: true,
-                tabId: tab.id,
-                type,
-                title: cached.title || tab.title,
-                url: tab.url,
-                content: cached.content,
-                tokenEstimate: cached.tokenEstimate,
-                hasTranscript: true,
-                summary: `${this.getTypeLabel(type)}: ${this.truncate(cached.title || tab.title, 40)} (~${this.formatTokens(cached.tokenEstimate)})`
-            };
+        if (type === 'youtube') {
+            return await this.extractYouTubeTranscript(tab.id, tab.url, tab.title);
         }
 
-        // 2. YouTube In-Flight Check: If already extracting, share the same Promise
-        if (isYouTube && videoId && this.inFlightExtractions.has(videoId)) {
-            console.log('[PageReader] Reusing in-flight extraction promise for video:', videoId);
-            return await this.inFlightExtractions.get(videoId);
-        }
+        // Standard web page extraction
+        try {
+            const response = await this.sendMessageToTab(tab.id, { action: 'getPageContent' });
+            if (response && response.content) {
+                const charCount = response.content.length;
+                const tokenEstimate = Math.ceil(charCount / 4);
 
-        // Wrap actual extraction in promise to deduplicate concurrent calls
-        const extractionPromise = (async () => {
-            try {
-                // If YouTube and autoOpenTranscript requested (e.g. user gave prompt to analyze video)
-                if (isYouTube && autoOpenTranscript) {
-                    try {
-                        console.log('[PageReader] Auto-opening transcript panel on YouTube page...');
-                        const ytResponse = await this.sendMessageToTab(tab.id, { action: 'ensureTranscriptOpenAndGet' });
-                        if (ytResponse && ytResponse.transcript) {
-                            const content = `[YouTube Title]: ${tab.title}\n\n[Transcript]:\n${ytResponse.transcript}`;
-                            const charCount = content.length;
-                            const tokenEstimate = Math.ceil(charCount / 4);
-
-                            // Cache for subsequent prompts
-                            if (videoId) {
-                                this.transcriptCache.set(videoId, {
-                                    title: tab.title,
-                                    content,
-                                    transcript: ytResponse.transcript,
-                                    tokenEstimate,
-                                    timestamp: Date.now()
-                                });
-                            }
-
-                            return {
-                                available: true,
-                                tabId: tab.id,
-                                type,
-                                title: tab.title,
-                                url: tab.url,
-                                content,
-                                tokenEstimate,
-                                hasTranscript: true,
-                                summary: `${this.getTypeLabel(type)}: ${this.truncate(tab.title, 40)} (~${this.formatTokens(tokenEstimate)})`
-                            };
-                        }
-                    } catch (ytErr) {
-                        console.warn('[PageReader] ensureTranscriptOpenAndGet failed:', ytErr.message);
-                    }
-                }
-
-                // Standard page content extraction
-                const response = await this.sendMessageToTab(tab.id, { action: 'getPageContent' });
-                if (response && response.content) {
-                    let finalContent = response.content;
-                    let hasTranscript = false;
-
-                    // For YouTube, if transcript wasn't already in page content, attempt fetch
-                    if (isYouTube) {
-                        try {
-                            const action = autoOpenTranscript ? 'ensureTranscriptOpenAndGet' : 'getYouTubeTranscript';
-                            const ytResponse = await this.sendMessageToTab(tab.id, { action });
-                            if (ytResponse && ytResponse.transcript) {
-                                finalContent = `[YouTube Title]: ${tab.title}\n\n[Transcript]:\n${ytResponse.transcript}`;
-                                hasTranscript = true;
-
-                                if (videoId) {
-                                    this.transcriptCache.set(videoId, {
-                                        title: tab.title,
-                                        content: finalContent,
-                                        transcript: ytResponse.transcript,
-                                        tokenEstimate: Math.ceil(finalContent.length / 4),
-                                        timestamp: Date.now()
-                                    });
-                                }
-                            }
-                        } catch (ytErr) {
-                            console.log('[PageReader] Secondary transcript fetch:', ytErr.message);
-                        }
-                    }
-
-                    const charCount = finalContent.length;
-                    const tokenEstimate = Math.ceil(charCount / 4);
-
-                    return {
-                        available: true,
-                        tabId: tab.id,
-                        type,
-                        title: response.title || tab.title,
-                        url: response.url || tab.url,
-                        content: finalContent,
-                        tokenEstimate,
-                        hasTranscript,
-                        summary: `${this.getTypeLabel(type)}: ${this.truncate(tab.title, 40)} (~${this.formatTokens(tokenEstimate)})`
-                    };
-                }
-            } catch (err) {
-                console.warn('[PageReader] Content script message failed, attempting direct scripting:', err.message);
-            } finally {
-                if (isYouTube && videoId) {
-                    this.inFlightExtractions.delete(videoId);
-                }
+                return {
+                    available: true,
+                    tabId: tab.id,
+                    type,
+                    title: response.title || tab.title,
+                    url: response.url || tab.url,
+                    content: response.content,
+                    tokenEstimate,
+                    hasTranscript: false,
+                    summary: `${this.getTypeLabel(type)}: ${this.truncate(tab.title, 40)} (~${this.formatTokens(tokenEstimate)})`
+                };
             }
-            return null;
-        })();
-
-        if (isYouTube && videoId) {
-            this.inFlightExtractions.set(videoId, extractionPromise);
+        } catch (err) {
+            console.warn('[PageReader] Content script message failed, attempting direct scripting:', err.message);
         }
-
-        const result = await extractionPromise;
-        if (result) return result;
 
         // Fallback: inject small script via chrome.scripting
         try {
@@ -428,13 +701,15 @@ export const PageReader = {
     },
 
     /**
-     * Extract page content from a specific tab by tab object (including PDF tabs)
+     * Extract page content from a specific tab by tab object (including PDF and YouTube tabs)
      */
     async extractTabContent(tab) {
         if (!tab || !tab.id) return null;
 
+        const type = this.detectPageType(tab.url, tab.title);
+
         // Check if tab is a PDF document
-        if (this.isPdfUrl(tab.url, tab.title)) {
+        if (type === 'pdf') {
             const pdfContext = await this.extractPdfTab(tab);
             if (pdfContext && pdfContext.available && pdfContext.content) {
                 return {
@@ -450,6 +725,14 @@ export const PageReader = {
             }
         }
 
+        // Check if tab is a YouTube video
+        if (type === 'youtube') {
+            const ytContext = await this.extractYouTubeTranscript(tab.id, tab.url, tab.title);
+            if (ytContext && ytContext.available && ytContext.content) {
+                return ytContext;
+            }
+        }
+
         try {
             const resp = await this.sendMessageToTab(tab.id, { action: 'getPageContent' });
             if (resp && resp.content) {
@@ -457,6 +740,7 @@ export const PageReader = {
                 return {
                     available: true,
                     tabId: tab.id,
+                    type: 'webpage',
                     title: resp.title || tab.title,
                     url: resp.url || tab.url,
                     content: resp.content,

@@ -558,19 +558,6 @@ export class ChatController {
             if (context && context.available) {
                 this.pageContext = context;
                 this.renderContextBar();
-
-                // Proactive YouTube pre-fetch: If on a YouTube video and transcript is not yet cached,
-                // fetch it in the background so it is instantly ready when the user submits a prompt!
-                if (context.type === 'youtube' && !context.hasTranscript) {
-                    PageReader.extractContext({ autoOpenTranscript: true }).then(ytCtx => {
-                        if (ytCtx && ytCtx.available && ytCtx.hasTranscript) {
-                            if (this.pageContext && this.pageContext.tabId === ytCtx.tabId && !this.pageContextExplicitlyRemoved) {
-                                this.pageContext = ytCtx;
-                                this.renderContextBar();
-                            }
-                        }
-                    }).catch(() => {});
-                }
             } else {
                 this.pageContext = null;
                 this.renderContextBar();
@@ -2192,22 +2179,30 @@ export class ChatController {
             this.attachSelectedTabsBtn.disabled = true;
         }
 
-        for (const box of checkedBoxes) {
-            const tabId = Number(box.value);
-            const tabTitle = box.dataset.tabTitle;
-            const tabUrl = box.dataset.tabUrl;
+        try {
+            const extractions = await Promise.all(checkedBoxes.map(async (box) => {
+                const tabId = Number(box.value);
+                const tabTitle = box.dataset.tabTitle;
+                const tabUrl = box.dataset.tabUrl;
 
-            const extracted = await PageReader.extractTabContent({ id: tabId, title: tabTitle, url: tabUrl });
-            if (extracted && extracted.content) {
-                this.attachedFiles.push({
-                    type: 'tab',
-                    name: tabTitle,
-                    url: tabUrl,
-                    text: extracted.content,
-                    tokenEstimate: extracted.tokenEstimate,
-                    summary: extracted.summary
-                });
+                const extracted = await PageReader.extractTabContent({ id: tabId, title: tabTitle, url: tabUrl });
+                return { extracted, tabTitle, tabUrl };
+            }));
+
+            for (const item of extractions) {
+                if (item.extracted && item.extracted.content) {
+                    this.attachedFiles.push({
+                        type: 'tab',
+                        name: item.extracted.title || item.tabTitle,
+                        url: item.tabUrl,
+                        text: item.extracted.content,
+                        tokenEstimate: item.extracted.tokenEstimate,
+                        summary: item.extracted.summary
+                    });
+                }
             }
+        } catch (err) {
+            console.error('[ChatController] Error extracting selected tabs:', err);
         }
 
         if (this.attachSelectedTabsBtn) {
