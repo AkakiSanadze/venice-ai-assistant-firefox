@@ -1,0 +1,260 @@
+/**
+ * src/models/price-monitor.js
+ * Comprehensive Price Monitoring Engine for Venice AI Assistant.
+ * Detects price reductions/increases across text and image models,
+ * alerts the user via Chrome Desktop Notifications & In-Sidebar Badges,
+ * and maintains a historical log of price changes.
+ */
+
+import { modelRegistry } from './registry.js';
+import { Settings } from '../storage/settings.js';
+
+export class PriceMonitor {
+    /**
+     * Extract normalized price dictionary from enriched model lists
+     */
+    static extractPrices(models = [], imageModels = []) {
+        const prices = {};
+
+        for (const m of models) {
+            if (!m.id) continue;
+            prices[m.id] = {
+                type: 'text',
+                name: m.name || m.id,
+                input: typeof m.pricing?.input === 'number' ? m.pricing.input : null,
+                output: typeof m.pricing?.output === 'number' ? m.pricing.output : null,
+                cache_input: typeof m.pricing?.cache_input === 'number' ? m.pricing.cache_input : null,
+                timestamp: Date.now()
+            };
+        }
+
+        for (const m of imageModels) {
+            if (!m.id) continue;
+            const priceUsd = m.priceUsd ?? m.pricing?.generation?.usd ?? m.pricing?.resolutions?.['1K']?.usd ?? null;
+            prices[m.id] = {
+                type: 'image',
+                name: m.name || m.id,
+                generation: typeof priceUsd === 'number' ? priceUsd : null,
+                timestamp: Date.now()
+            };
+        }
+
+        return prices;
+    }
+
+    /**
+     * Compare previous and current price snapshots and detect any differences
+     */
+    static detectChanges(oldPrices = {}, newPrices = {}, favoriteModels = [], recentModels = []) {
+        const changes = [];
+        if (!oldPrices || Object.keys(oldPrices).length === 0) {
+            return changes; // First run, no baseline to compare against
+        }
+
+        const favSet = new Set(favoriteModels || []);
+        const recSet = new Set(recentModels || []);
+
+        for (const [id, current] of Object.entries(newPrices)) {
+            const previous = oldPrices[id];
+            if (!previous) continue; // New model discovered, not a price change
+
+            const fieldChanges = [];
+
+            if (current.type === 'text') {
+                const fields = [
+                    { key: 'input', label: 'Input (/1M)' },
+                    { key: 'output', label: 'Output (/1M)' },
+                    { key: 'cache_input', label: 'Cache Read (/1M)' }
+                ];
+
+                for (const { key, label } of fields) {
+                    const prevVal = previous[key];
+                    const currVal = current[key];
+                    if (typeof prevVal === 'number' && typeof currVal === 'number') {
+                        const diff = currVal - prevVal;
+                        if (Math.abs(diff) >= 0.0001) {
+                            const pct = prevVal > 0 ? ((diff / prevVal) * 100) : 0;
+                            fieldChanges.push({
+                                field: key,
+                                label,
+                                oldVal: prevVal,
+                                newVal: currVal,
+                                diff,
+                                pct: Math.round(pct * 10) / 10
+                            });
+                        }
+                    }
+                }
+            } else if (current.type === 'image') {
+                const prevVal = previous.generation;
+                const currVal = current.generation;
+                if (typeof prevVal === 'number' && typeof currVal === 'number') {
+                    const diff = currVal - prevVal;
+                    if (Math.abs(diff) >= 0.0001) {
+                        const pct = prevVal > 0 ? ((diff / prevVal) * 100) : 0;
+                        fieldChanges.push({
+                            field: 'generation',
+                            label: 'Generation (/img)',
+                            oldVal: prevVal,
+                            newVal: currVal,
+                            diff,
+                            pct: Math.round(pct * 10) / 10
+                        });
+                    }
+                }
+            }
+
+            if (fieldChanges.length > 0) {
+                changes.push({
+                    id,
+                    name: current.name || id,
+                    type: current.type,
+                    isFavorite: favSet.has(id),
+                    isRecent: recSet.has(id),
+                    fieldChanges,
+                    timestamp: Date.now(),
+                    unread: true
+                });
+            }
+        }
+
+        // Sort: Favorites first, then recents, then by name
+        changes.sort((a, b) => {
+            if (a.isFavorite && !b.isFavorite) return -1;
+            if (!a.isFavorite && b.isFavorite) return 1;
+            if (a.isRecent && !b.isRecent) return -1;
+            if (!a.isRecent && b.isRecent) return 1;
+            return a.name.localeCompare(b.name);
+        });
+
+        return changes;
+    }
+}
+
+/**
+ * Trigger Chrome system desktop notification if enabled
+ */
+export async function notifyPriceChanges(changes = [], quiet = false) {
+    if (!changes || changes.length === 0) return;
+
+    const enabled = await Settings.get('priceAlertsEnabled', true);
+    if (!enabled) return;
+
+    const favChanges = changes.filter(c => c.isFavorite);
+    const title = 'Venice AI: მოდელების ფასების ცვლილება';
+    let body = '';
+
+    if (favChanges.length > 0) {
+        body += `⭐ ${favChanges.length} რჩეული (Favorite) მოდელის ფასი შეიცვალა!\n`;
+        const favDetails = favChanges.slice(0, 2).map(c => {
+            const f = c.fieldChanges[0];
+            const arrow = f.diff < 0 ? '↓' : '↑';
+            return `${c.name} (${f.label}): $${f.oldVal.toFixed(3)} → $${f.newVal.toFixed(3)} (${arrow}${Math.abs(f.pct)}%)`;
+        }).join('\n');
+        body += favDetails;
+        if (changes.length > favChanges.length) {
+            body += `\n+ კიდევ ${changes.length - favChanges.length} სხვა მოდელი.`;
+        }
+    } else {
+        body += `${changes.length} მოდელის ფასი განახლდა.\n`;
+        const details = changes.slice(0, 2).map(c => {
+            const f = c.fieldChanges[0];
+            const arrow = f.diff < 0 ? '↓' : '↑';
+            return `${c.name} (${f.label}): $${f.oldVal.toFixed(3)} → $${f.newVal.toFixed(3)} (${arrow}${Math.abs(f.pct)}%)`;
+        }).join('\n');
+        body += details;
+        if (changes.length > 2) {
+            body += `\n+ კიდევ ${changes.length - 2} სხვა მოდელი.`;
+        }
+    }
+
+    if (!quiet && typeof chrome !== 'undefined' && chrome.notifications && chrome.notifications.create) {
+        chrome.notifications.create(`venice-price-alert-${Date.now()}`, {
+            type: 'basic',
+            iconUrl: chrome.runtime.getURL('icons/icon-128.png'),
+            title,
+            message: body,
+            priority: 2
+        }, () => {
+            if (chrome.runtime.lastError) {
+                console.log('[PriceMonitor] Notification notice:', chrome.runtime.lastError.message);
+            }
+        });
+    }
+}
+
+/**
+ * Execute a price check against Venice API
+ * Compares against stored baseline, logs events, dispatches notifications
+ */
+export async function runPriceCheck({ force = false, source = 'manual' } = {}) {
+    try {
+        const apiKey = await Settings.getApiKey();
+        if (!apiKey) return { changes: [], isInitial: false };
+
+        const headers = {
+            'Authorization': `Bearer ${apiKey}`,
+            'Accept': 'application/json'
+        };
+
+        const [textResp, imageResp] = await Promise.all([
+            fetch('https://api.venice.ai/api/v1/models', { headers }),
+            fetch('https://api.venice.ai/api/v1/models?type=image', { headers }).catch(() => ({ ok: false }))
+        ]);
+
+        if (!textResp.ok) return { changes: [], isInitial: false };
+
+        const textJson = await textResp.json();
+        const textModels = textJson.data || [];
+
+        let imageModels = [];
+        if (imageResp.ok) {
+            const imgJson = await imageResp.json();
+            imageModels = imgJson.data || [];
+        }
+
+        const [discoveredMap, seenNewModels, lastPrices, favoriteModels, recentModels] = await Promise.all([
+            Settings.getDiscoveredModels().catch(() => ({})),
+            Settings.getSeenNewModels().catch(() => ([])),
+            Settings.getLastKnownPrices(),
+            Settings.get('favoriteModels', []),
+            Settings.get('recentModels', [])
+        ]);
+
+        modelRegistry.processModels(textModels, imageModels, discoveredMap, seenNewModels);
+        const currentPrices = PriceMonitor.extractPrices(modelRegistry.models, modelRegistry.imageModels);
+
+        // If no lastPrices recorded yet, initialize baseline without alert
+        if (!lastPrices || Object.keys(lastPrices).length === 0) {
+            await Settings.saveLastKnownPrices(currentPrices);
+            console.log('[PriceMonitor] Initial price baseline stored (' + Object.keys(currentPrices).length + ' models).');
+            return { changes: [], isInitial: true };
+        }
+
+        // Detect any real changes
+        const changes = PriceMonitor.detectChanges(lastPrices, currentPrices, favoriteModels, recentModels);
+
+        if (changes.length > 0) {
+            console.log(`[PriceMonitor] Detected ${changes.length} price change(s):`, changes);
+            await Settings.addPriceChangeEvents(changes);
+            await notifyPriceChanges(changes);
+
+            // Inform sidebar if open
+            if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+                chrome.runtime.sendMessage({
+                    action: 'priceChangesDetected',
+                    changes,
+                    source
+                }).catch(() => {});
+            }
+        }
+
+        // Update stored prices to current snapshot
+        await Settings.saveLastKnownPrices(currentPrices);
+
+        return { changes, isInitial: false };
+    } catch (err) {
+        console.warn('[PriceMonitor] Check failed:', err.message);
+        return { changes: [], error: err.message };
+    }
+}

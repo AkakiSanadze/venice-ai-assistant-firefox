@@ -295,6 +295,11 @@ export class ImageModal {
         // Model change handler
         this.modelSelect.addEventListener('change', () => {
             this.selectedModelId = this.modelSelect.value;
+            const m = modelRegistry.getImageModel(this.selectedModelId);
+            if (m && m.isNew) {
+                Settings.markModelAsSeen(m.id).catch(() => {});
+                m.isNew = false;
+            }
             this.updateModelUI();
             Settings.update({ defaultImageModel: this.selectedModelId }).catch(() => {});
         });

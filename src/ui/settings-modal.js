@@ -3,7 +3,7 @@
  * Clean Settings Modal for Venice AI Assistant.
  */
 
-import { Settings, FONT_PRESETS, applyTypography } from '../storage/settings.js';
+import { Settings, Theme, FONT_PRESETS, applyTypography } from '../storage/settings.js';
 import { db } from '../storage/db.js';
 import { PromptStorage } from '../storage/prompts.js';
 import { modelRegistry } from '../models/registry.js';
@@ -48,7 +48,7 @@ export class SettingsModal {
                     <div class="setting-group">
                         <label class="setting-label">Appearance Theme</label>
                         <div class="theme-selector-pills">
-                            <button class="theme-pill active" data-theme="dark">Dark</button>
+                            <button class="theme-pill" data-theme="dark">Dark</button>
                             <button class="theme-pill" data-theme="light">Light</button>
                             <button class="theme-pill" data-theme="system">System</button>
                         </div>
@@ -134,6 +134,34 @@ export class SettingsModal {
                         </div>
                     </div>
 
+                    <!-- Suggested Questions Section -->
+                    <div class="setting-group">
+                        <div class="setting-toggle-row">
+                            <div class="setting-toggle-info">
+                                <label class="setting-label">Suggested Questions (შემოთავაზებული კითხვები)</label>
+                                <span class="setting-hint">Show 3 smart follow-up questions at the end of assistant responses</span>
+                            </div>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="setting-show-suggested-questions">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Model Price Alerts Section -->
+                    <div class="setting-group">
+                        <div class="setting-toggle-row">
+                            <div class="setting-toggle-info">
+                                <label class="setting-label">Model Price Alerts (ფასების მონიტორინგი)</label>
+                                <span class="setting-hint">შეტყობინება Venice AI-ის მოდელების ფასების ცვლილებისას (ფონური შემოწმება ყოველ 12 საათში)</span>
+                            </div>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="setting-price-alerts-enabled">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
                     <!-- TTS Engine / Provider Section -->
                     <div class="setting-group">
                         <label for="setting-tts-provider" class="setting-label">TTS Engine (გახმოვანების ძრავი)</label>
@@ -178,6 +206,20 @@ export class SettingsModal {
                                 <option value="Aria">Aria (ElevenLabs)</option>
                             </optgroup>
                         </select>
+                    </div>
+
+                    <!-- Auto-Read TTS Toggle -->
+                    <div class="setting-group">
+                        <div class="setting-toggle-row">
+                            <div class="setting-toggle-info">
+                                <label class="setting-label">Auto-Read Responses (ავტომატური წაკითხვა)</label>
+                                <span class="setting-hint">ასისტენტის პასუხის დასრულებისთანავე ტექსტი ავტომატურად გაჟღერდება TTS ხმით</span>
+                            </div>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="setting-auto-read-tts">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
                     </div>
 
                     <!-- Voice Dictation Language Section -->
@@ -297,6 +339,7 @@ export class SettingsModal {
         this.testTTSBtn = this.modalEl.querySelector('#btn-test-tts');
         this.testTTSText = this.modalEl.querySelector('#test-tts-text');
         this.testTTSAudio = null;
+        this.autoReadTTSToggle = this.modalEl.querySelector('#setting-auto-read-tts');
         this.voiceLangSelect = this.modalEl.querySelector('#setting-voice-lang');
         this.systemPromptInput = this.modalEl.querySelector('#setting-system-prompt');
         this.themePills = this.modalEl.querySelectorAll('.theme-pill');
@@ -310,6 +353,8 @@ export class SettingsModal {
         this.previewBox = this.modalEl.querySelector('#typography-preview-box');
         this.quickFavsToggle = this.modalEl.querySelector('#setting-show-quick-favs');
         this.quickPromptsToggle = this.modalEl.querySelector('#setting-show-quick-prompts');
+        this.suggestedQuestionsToggle = this.modalEl.querySelector('#setting-show-suggested-questions');
+        this.priceAlertsToggle = this.modalEl.querySelector('#setting-price-alerts-enabled');
         this.openPromptManagerBtn = this.modalEl.querySelector('#btn-open-prompt-manager');
         this.imageModelSelect = this.modalEl.querySelector('#setting-image-model');
         this.imageAspectSelect = this.modalEl.querySelector('#setting-image-aspect');
@@ -333,8 +378,8 @@ export class SettingsModal {
         this.themePills.forEach(pill => {
             pill.onclick = async () => {
                 const theme = pill.dataset.theme;
-                await Settings.update({ theme });
-                this.applyTheme(theme);
+                await Settings.update({ theme, themeExplicitlySet: true });
+                Theme.apply(theme);
                 this.updateThemePills(theme);
                 if (this.onSettingsChange) this.onSettingsChange();
             };
@@ -494,6 +539,13 @@ export class SettingsModal {
             };
         }
 
+        if (this.autoReadTTSToggle) {
+            this.autoReadTTSToggle.onchange = async () => {
+                await Settings.update({ autoReadTTS: this.autoReadTTSToggle.checked });
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
         if (this.voiceLangSelect) {
             this.voiceLangSelect.onchange = async () => {
                 await Settings.update({ voiceLang: this.voiceLangSelect.value });
@@ -515,6 +567,20 @@ export class SettingsModal {
         if (this.quickPromptsToggle) {
             this.quickPromptsToggle.onchange = async () => {
                 await Settings.update({ showQuickPrompts: this.quickPromptsToggle.checked });
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
+        if (this.suggestedQuestionsToggle) {
+            this.suggestedQuestionsToggle.onchange = async () => {
+                await Settings.update({ showSuggestedQuestions: this.suggestedQuestionsToggle.checked });
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
+        if (this.priceAlertsToggle) {
+            this.priceAlertsToggle.onchange = async () => {
+                await Settings.update({ priceAlertsEnabled: this.priceAlertsToggle.checked });
                 if (this.onSettingsChange) this.onSettingsChange();
             };
         }
@@ -685,6 +751,9 @@ export class SettingsModal {
             this.ttsProviderSelect.value = settings.ttsProvider || 'free-neural';
         }
         this.voiceSelect.value = settings.defaultTTSVoice || 'auto';
+        if (this.autoReadTTSToggle) {
+            this.autoReadTTSToggle.checked = Boolean(settings.autoReadTTS);
+        }
         if (this.voiceLangSelect) {
             this.voiceLangSelect.value = settings.voiceLang || 'ka-GE';
         }
@@ -694,6 +763,12 @@ export class SettingsModal {
         }
         if (this.quickPromptsToggle) {
             this.quickPromptsToggle.checked = settings.showQuickPrompts !== false;
+        }
+        if (this.suggestedQuestionsToggle) {
+            this.suggestedQuestionsToggle.checked = settings.showSuggestedQuestions !== false;
+        }
+        if (this.priceAlertsToggle) {
+            this.priceAlertsToggle.checked = settings.priceAlertsEnabled !== false;
         }
 
         // Populate Image Settings
@@ -743,7 +818,7 @@ export class SettingsModal {
             this.updateFontSizePills(currentFontSize);
         }
 
-        this.updateThemePills(settings.theme || 'dark');
+        this.updateThemePills(settings.theme || 'system');
     }
 
     close() {
@@ -762,22 +837,14 @@ export class SettingsModal {
     }
 
     updateThemePills(activeTheme) {
+        const themeToMatch = activeTheme || Theme.getPreference();
         this.themePills.forEach(pill => {
-            if (pill.dataset.theme === activeTheme) {
+            if (pill.dataset.theme === themeToMatch) {
                 pill.classList.add('active');
             } else {
                 pill.classList.remove('active');
             }
         });
-    }
-
-    applyTheme(theme) {
-        if (theme === 'system') {
-            const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-            document.documentElement.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
-        } else {
-            document.documentElement.setAttribute('data-theme', theme);
-        }
     }
 
     showToast(msg) {

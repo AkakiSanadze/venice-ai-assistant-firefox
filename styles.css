@@ -93,6 +93,40 @@
   --shadow-lg: 0 12px 24px rgba(0, 0, 0, 0.12);
 }
 
+/* SYSTEM LIGHT THEME FALLBACK (when macOS prefers light and user has not forced dark) */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg-app: #f8fafc;
+    --bg-surface: #ffffff;
+    --bg-elevated: #f1f5f9;
+    --bg-hover: #e2e8f0;
+    --bg-input: #ffffff;
+
+    --border-subtle: rgba(0, 0, 0, 0.08);
+    --border-strong: rgba(0, 0, 0, 0.15);
+    --border-focus: #5b68df;
+
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #94a3b8;
+
+    --accent: #5b68df;
+    --accent-primary: #5b68df;
+    --accent-hover: #4a57d0;
+    --accent-subtle: rgba(91, 104, 223, 0.1);
+    --accent-text: #4338ca;
+
+    --success: #10b981;
+    --success-subtle: rgba(16, 185, 129, 0.1);
+    --warning: #d97706;
+    --error: #dc2626;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
+    --shadow-lg: 0 12px 24px rgba(0, 0, 0, 0.12);
+  }
+}
+
 /* BASE RESET */
 *, *::before, *::after {
   box-sizing: border-box;
@@ -909,6 +943,121 @@ html, body {
   align-self: flex-start;
 }
 
+/* ==================== SUGGESTED QUESTIONS ==================== */
+.suggested-questions-container {
+  margin-top: 12px;
+  margin-bottom: 6px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-subtle);
+  animation: suggestedQuestionsFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes suggestedQuestionsFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.suggested-questions-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  user-select: none;
+}
+
+.suggested-questions-sparkle {
+  color: var(--accent-text);
+  display: flex;
+  align-items: center;
+}
+
+.suggested-questions-title {
+  opacity: 0.85;
+}
+
+.suggested-questions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.suggested-q-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: all var(--duration-normal) var(--ease);
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.suggested-q-card:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  transform: translateX(3px);
+  box-shadow: var(--shadow-sm);
+}
+
+.suggested-q-card:active {
+  transform: scale(0.99) translateX(2px);
+}
+
+.suggested-q-icon {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--accent-text);
+  opacity: 0.85;
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.suggested-q-card:hover .suggested-q-icon {
+  transform: scale(1.2);
+}
+
+.suggested-q-text {
+  flex: 1;
+  word-break: break-word;
+}
+
+.suggested-q-arrow {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: all var(--duration-fast) var(--ease);
+  display: flex;
+  align-items: center;
+}
+
+.suggested-q-card:hover .suggested-q-arrow {
+  opacity: 1;
+  color: var(--accent-text);
+  transform: translateX(0);
+}
+
 /* Message Footer & Actions */
 .message-footer {
   display: flex;
@@ -1577,7 +1726,8 @@ html, body {
 .attach-btn,
 .screenshot-btn,
 .image-studio-btn,
-.voice-btn {
+.voice-btn,
+.auto-tts-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1595,9 +1745,19 @@ html, body {
 .attach-btn:hover,
 .screenshot-btn:hover,
 .image-studio-btn:hover,
-.voice-btn:hover {
+.voice-btn:hover,
+.auto-tts-btn:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
+}
+
+.auto-tts-btn.is-active {
+  color: #22c55e !important;
+  background: rgba(34, 197, 94, 0.15) !important;
+}
+
+.auto-tts-btn.is-active:hover {
+  background: rgba(34, 197, 94, 0.25) !important;
 }
 
 .voice-btn.is-recording {
@@ -4357,4 +4517,314 @@ li.tts-sentence.tts-active-reading {
   display: list-item;
   border-left: 3px solid var(--accent-primary) !important;
   padding-left: 8px !important;
+}
+
+/* ==========================================================================
+   MODEL PRICE MONITORING & ALERTS UI
+   ========================================================================== */
+
+.price-alert-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: linear-gradient(135deg, rgba(91, 104, 223, 0.15), rgba(16, 185, 129, 0.12));
+  border-bottom: 1px solid rgba(91, 104, 223, 0.25);
+  font-size: 12.5px;
+  animation: slideDownAlert 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+  z-index: 10;
+}
+
+@keyframes slideDownAlert {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.price-alert-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.price-alert-icon {
+  font-size: 14px;
+}
+
+.price-alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.price-modal-content {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  width: 92%;
+  max-width: 540px;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+  animation: modalPopIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.price-modal-header {
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.price-modal-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.price-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.price-modal-title h3 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.price-modal-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 0 0 12px 0;
+}
+
+.price-filter-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.price-tab-btn {
+  padding: 5px 10px;
+  font-size: 11.5px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all var(--duration-fast);
+}
+
+.price-tab-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.price-tab-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 500;
+}
+
+.price-modal-body {
+  padding: 14px 18px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.price-change-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color var(--duration-fast);
+}
+
+.price-change-card.unread {
+  border-left: 3px solid var(--accent);
+}
+
+.price-change-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.price-change-model-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.price-change-model-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.price-fav-badge {
+  font-size: 11px;
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 500;
+}
+
+.price-new-pill {
+  font-size: 10px;
+  background: var(--accent);
+  color: #fff;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.price-change-time {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.price-change-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.price-field-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.price-field-label {
+  color: var(--text-secondary);
+  width: 110px;
+  flex-shrink: 0;
+}
+
+.price-val-old {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+  font-family: var(--font-mono);
+}
+
+.price-arrow {
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.price-val-new {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+
+.price-diff-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  margin-left: auto;
+  font-family: var(--font-mono);
+}
+
+.price-diff-down {
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+}
+
+.price-diff-up {
+  background: rgba(239, 68, 68, 0.16);
+  color: #ef4444;
+}
+
+.price-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.price-empty-icon {
+  font-size: 32px;
+  margin-bottom: 8px;
+}
+
+.price-empty-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.price-empty-sub {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  max-width: 320px;
+}
+
+.price-modal-footer {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.price-modal-footer-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Dismissable NEW badges in Model Picker */
+.model-new-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.model-new-banner-text {
+  flex: 1;
+}
+
+.model-badge.new,
+.model-new-tag {
+  cursor: pointer;
+  transition: transform var(--duration-fast), opacity var(--duration-fast);
+}
+
+.model-badge.new:hover,
+.model-new-tag:hover {
+  opacity: 0.85;
+  transform: scale(1.04);
 }

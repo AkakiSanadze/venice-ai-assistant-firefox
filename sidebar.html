@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 
 <head>
   <meta charset="UTF-8">
@@ -90,6 +90,18 @@
     <!-- QUICK FAVORITES SUB-BAR -->
     <div id="quick-favorites-bar" class="quick-favorites-bar">
       <!-- Populated dynamically with user's top starred models -->
+    </div>
+
+    <!-- MODEL PRICE CHANGE ALERT BANNER -->
+    <div id="price-alert-banner" class="price-alert-banner hidden">
+      <div class="price-alert-content">
+        <span class="price-alert-icon">🔔</span>
+        <span id="price-alert-text" class="price-alert-text">მოდელების ფასები შეიცვალა</span>
+      </div>
+      <div class="price-alert-actions">
+        <button id="price-alert-view-btn" class="btn btn-xs btn-primary">ნახვა</button>
+        <button id="price-alert-close-btn" class="btn-icon-xs" title="დახურვა">✕</button>
+      </div>
     </div>
 
     <!-- SETUP NOTICE (shown if API key missing) -->
@@ -301,6 +313,13 @@
             </div>
           </div>
         </div>
+        <button id="auto-tts-btn" class="auto-tts-btn" title="ავტომატური გახმოვანება (Auto-Read TTS) — გამორთულია">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="22" x2="16" y1="9" y2="15"/>
+            <line x1="16" x2="22" y1="9" y2="15"/>
+          </svg>
+        </button>
         <input type="file" id="file-upload-input" accept=".pdf,.docx,.txt,.md,.json,.csv,.js,.ts,.py,image/*" multiple hidden>
 
         <textarea id="message-input" placeholder="Ask anything, type / for commands, or drop files..." rows="1"></textarea>

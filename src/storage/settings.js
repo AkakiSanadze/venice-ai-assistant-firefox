@@ -108,9 +108,93 @@ export function applyTypography({ fontFamily = 'system', customFontFamily = '', 
     document.documentElement.style.setProperty('--font-sans', resolvedFamily);
 }
 
+/**
+ * Unified Theme Manager
+ * Controls active theme, reacts to macOS system appearance changes dynamically,
+ * caches preference in localStorage, and notifies listeners.
+ */
+export const Theme = {
+    _currentPreference: 'system',
+    _mediaQuery: typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null,
+    _listenerAttached: false,
+    _subscribers: new Set(),
+
+    getResolvedTheme(preference = this._currentPreference) {
+        if (preference === 'system') {
+            return this._mediaQuery && this._mediaQuery.matches ? 'dark' : 'light';
+        }
+        return preference === 'light' ? 'light' : 'dark';
+    },
+
+    getPreference() {
+        return this._currentPreference;
+    },
+
+    apply(themePreference = 'system') {
+        this._currentPreference = themePreference;
+        try {
+            localStorage.setItem('venice_theme_cached', themePreference);
+        } catch (e) {
+            // ignore localStorage restrictions
+        }
+
+        const resolved = this.getResolvedTheme(themePreference);
+        if (typeof document !== 'undefined' && document.documentElement) {
+            document.documentElement.setAttribute('data-theme', resolved);
+            document.documentElement.setAttribute('data-theme-preference', themePreference);
+        }
+
+        this._ensureListener();
+        this._notify(resolved, themePreference);
+        return resolved;
+    },
+
+    init(onThemeChangedCallback) {
+        if (onThemeChangedCallback) {
+            this.subscribe(onThemeChangedCallback);
+        }
+        this._ensureListener();
+    },
+
+    _ensureListener() {
+        if (this._listenerAttached || !this._mediaQuery) return;
+        const onChange = (e) => {
+            if (this._currentPreference === 'system') {
+                const resolved = e.matches ? 'dark' : 'light';
+                if (typeof document !== 'undefined' && document.documentElement) {
+                    document.documentElement.setAttribute('data-theme', resolved);
+                }
+                this._notify(resolved, 'system');
+            }
+        };
+
+        if (this._mediaQuery.addEventListener) {
+            this._mediaQuery.addEventListener('change', onChange);
+        } else if (this._mediaQuery.addListener) {
+            this._mediaQuery.addListener(onChange);
+        }
+        this._listenerAttached = true;
+    },
+
+    subscribe(callback) {
+        this._subscribers.add(callback);
+        return () => this._subscribers.delete(callback);
+    },
+
+    _notify(resolvedTheme, preference) {
+        for (const cb of this._subscribers) {
+            try {
+                cb(resolvedTheme, preference);
+            } catch (err) {
+                console.error('[Theme] Subscriber error:', err);
+            }
+        }
+    }
+};
+
 const DEFAULT_SETTINGS = {
     apiKey: '',
-    theme: 'dark',
+    theme: 'system',
     defaultModel: 'deepseek-v4-flash',
     favoriteModels: [
         'deepseek-v4-flash',
@@ -125,6 +209,7 @@ const DEFAULT_SETTINGS = {
     defaultTTSModel: 'free-neural',
     freeTTSEndpoint: 'https://smart-reader-pro.vercel.app',
     autoDetectGeorgian: true,
+    autoReadTTS: false,
     voiceLang: 'ka-GE',
     defaultImageModel: 'flux-2-pro',
     defaultImageAspectRatio: '1:1',
@@ -140,8 +225,14 @@ const DEFAULT_SETTINGS = {
     systemPrompt: '',
     showQuickFavorites: true,
     showQuickPrompts: true,
+    showSuggestedQuestions: true,
     activeConversationId: null,
-    discoveredModels: {}
+    discoveredModels: {},
+    seenNewModels: [],
+    priceAlertsEnabled: true,
+    lastKnownPrices: {},
+    priceChangeEvents: [],
+    discoveryBaselineInitialized: false
 };
 
 export const Settings = {
@@ -178,30 +269,40 @@ export const Settings = {
                 }
 
                 // One-time versioned migrations (write back only once per version)
-                const SETTINGS_MIGRATION_VERSION = 2;
+                const SETTINGS_MIGRATION_VERSION = 3;
                 if ((stored.settingsVersion || 0) < SETTINGS_MIGRATION_VERSION) {
-                    if (merged.defaultModel === 'deepseek-v3.2') {
-                        merged.defaultModel = 'deepseek-v4-flash';
-                    }
-                    if (Array.isArray(merged.favoriteModels)) {
-                        merged.favoriteModels = merged.favoriteModels
-                            .filter(id => id && id !== 'undefined' && id !== 'null')
-                            .map(id => id === 'deepseek-v3.2' ? 'deepseek-v4-flash' : id);
-                        if (!merged.favoriteModels.includes('deepseek-v4-flash')) {
-                            merged.favoriteModels.unshift('deepseek-v4-flash');
+                    if ((stored.settingsVersion || 0) < 2) {
+                        if (merged.defaultModel === 'deepseek-v3.2') {
+                            merged.defaultModel = 'deepseek-v4-flash';
+                        }
+                        if (Array.isArray(merged.favoriteModels)) {
+                            merged.favoriteModels = merged.favoriteModels
+                                .filter(id => id && id !== 'undefined' && id !== 'null')
+                                .map(id => id === 'deepseek-v3.2' ? 'deepseek-v4-flash' : id);
+                            if (!merged.favoriteModels.includes('deepseek-v4-flash')) {
+                                merged.favoriteModels.unshift('deepseek-v4-flash');
+                            }
+                        }
+                        if (Array.isArray(merged.recentModels)) {
+                            merged.recentModels = merged.recentModels
+                                .filter(id => id && id !== 'undefined' && id !== 'null')
+                                .map(id => id === 'deepseek-v3.2' ? 'deepseek-v4-flash' : id);
+                        }
+                        if (!stored.ttsProvider) {
+                            merged.ttsProvider = 'free-neural';
+                            if (stored.defaultTTSVoice === 'af_sky' || !stored.defaultTTSVoice) {
+                                merged.defaultTTSVoice = 'auto';
+                            }
                         }
                     }
-                    if (Array.isArray(merged.recentModels)) {
-                        merged.recentModels = merged.recentModels
-                            .filter(id => id && id !== 'undefined' && id !== 'null')
-                            .map(id => id === 'deepseek-v3.2' ? 'deepseek-v4-flash' : id);
-                    }
-                    if (!stored.ttsProvider) {
-                        merged.ttsProvider = 'free-neural';
-                        if (stored.defaultTTSVoice === 'af_sky' || !stored.defaultTTSVoice) {
-                            merged.defaultTTSVoice = 'auto';
+
+                    // Migration to version 3: Default to 'system' theme so assistant reacts to macOS appearance
+                    if ((stored.settingsVersion || 0) < 3) {
+                        if (!stored.themeExplicitlySet && (!stored.theme || stored.theme === 'dark')) {
+                            merged.theme = 'system';
                         }
                     }
+
                     merged.settingsVersion = SETTINGS_MIGRATION_VERSION;
                     chrome.storage.local.set({ [SETTINGS_KEY]: merged });
                 }
@@ -237,6 +338,13 @@ export const Settings = {
                 resolve(updated);
             });
         });
+    },
+
+    /**
+     * Apply theme using Theme manager
+     */
+    applyTheme(theme) {
+        return Theme.apply(theme);
     },
 
     /**
@@ -337,7 +445,8 @@ export const Settings = {
     },
 
     /**
-     * Record newly discovered models with current timestamp if not yet seen
+     * Record newly discovered models with current timestamp if not yet seen.
+     * Prevents marking the entire baseline catalog as new on initial run.
      * @param {string[]} modelIds
      * @returns {Promise<Object>} Updated discoveredModels dictionary
      */
@@ -346,21 +455,125 @@ export const Settings = {
             return this.getDiscoveredModels();
         }
 
-        const discovered = await this.get('discoveredModels', {});
+        const [discovered, baselineInitialized] = await Promise.all([
+            this.get('discoveredModels', {}),
+            this.get('discoveryBaselineInitialized', false)
+        ]);
+
         const now = Date.now();
         let changed = false;
 
+        // If this is the first time running discovery (baseline), mark all initial models
+        // with timestamp 0 so they are recorded as known baseline and NOT dynamically 'new'.
+        if (!baselineInitialized && Object.keys(discovered).length === 0) {
+            for (const id of modelIds) {
+                if (id) {
+                    discovered[id] = 0; // 0 indicates baseline catalog
+                }
+            }
+            await this.update({
+                discoveredModels: discovered,
+                discoveryBaselineInitialized: true
+            });
+            return discovered;
+        }
+
+        // On subsequent fetches, any model not in discovered is genuinely newly discovered
         for (const id of modelIds) {
-            if (id && !discovered[id]) {
+            if (id && discovered[id] === undefined) {
                 discovered[id] = now;
                 changed = true;
             }
         }
 
-        if (changed) {
-            await this.update({ discoveredModels: discovered });
+        if (changed || !baselineInitialized) {
+            await this.update({
+                discoveredModels: discovered,
+                discoveryBaselineInitialized: true
+            });
         }
 
         return discovered;
+    },
+
+    /**
+     * Get list of models whose "NEW" badge has been dismissed/seen by the user
+     */
+    async getSeenNewModels() {
+        return this.get('seenNewModels', []);
+    },
+
+    /**
+     * Mark a model as seen so its NEW badge is permanently dismissed
+     */
+    async markModelAsSeen(modelId) {
+        if (!modelId) return [];
+        const seen = await this.getSeenNewModels();
+        if (!seen.includes(modelId)) {
+            seen.push(modelId);
+            await this.update({ seenNewModels: seen });
+        }
+        return seen;
+    },
+
+    /**
+     * Mark all provided models as seen
+     */
+    async markAllNewModelsAsSeen(modelIds = []) {
+        if (!Array.isArray(modelIds) || modelIds.length === 0) return [];
+        const seen = await this.getSeenNewModels();
+        const set = new Set([...seen, ...modelIds]);
+        const updated = Array.from(set);
+        await this.update({ seenNewModels: updated });
+        return updated;
+    },
+
+    /**
+     * Get snapshot of last known model prices
+     */
+    async getLastKnownPrices() {
+        return this.get('lastKnownPrices', {});
+    },
+
+    /**
+     * Save snapshot of current model prices
+     */
+    async saveLastKnownPrices(prices = {}) {
+        return this.update({ lastKnownPrices: prices });
+    },
+
+    /**
+     * Get list of price change events
+     */
+    async getPriceChangeEvents() {
+        return this.get('priceChangeEvents', []);
+    },
+
+    /**
+     * Add new price change events to log (keeps newest 50 events)
+     */
+    async addPriceChangeEvents(events = []) {
+        if (!Array.isArray(events) || events.length === 0) return [];
+        const existing = await this.getPriceChangeEvents();
+        const updated = [...events, ...existing].slice(0, 50);
+        await this.update({ priceChangeEvents: updated });
+        return updated;
+    },
+
+    /**
+     * Mark all price change events as read
+     */
+    async markPriceChangesAsRead() {
+        const existing = await this.getPriceChangeEvents();
+        const updated = existing.map(e => ({ ...e, unread: false }));
+        await this.update({ priceChangeEvents: updated });
+        return updated;
+    },
+
+    /**
+     * Clear all price change events
+     */
+    async clearPriceChangeEvents() {
+        return this.update({ priceChangeEvents: [] });
     }
 };

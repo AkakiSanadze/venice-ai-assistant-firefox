@@ -178,8 +178,13 @@ export class ModelModal {
             `;
         } else if (this.currentCategory === 'new') {
             headerBanner = `
-                <div class="model-favorites-banner">
-                    <span>✨ <strong>New & Latest Releases:</strong> The newest models added to Venice AI Assistant with cutting-edge capabilities.</span>
+                <div class="model-favorites-banner model-new-banner">
+                    <div class="model-new-banner-text">
+                        <span>✨ <strong>New & Latest Releases:</strong> The newest models added to Venice AI Assistant.</span>
+                    </div>
+                    <button id="mark-all-new-seen-btn" class="btn btn-xs btn-secondary" title="Mark all as seen to dismiss NEW badges">
+                        Mark all as seen ✓
+                    </button>
                 </div>
             `;
         }
@@ -191,7 +196,7 @@ export class ModelModal {
 
             let badges = '';
             if (model.isNew) {
-                badges += `<span class="model-badge new">✨ NEW</span>`;
+                badges += `<span class="model-badge new" data-dismiss-new="${model.id}" title="Click to dismiss NEW badge">✨ NEW ✕</span>`;
             }
             if (model.isImageModel || model.category === 'image') {
                 if (model.priceFormatted) {
@@ -246,7 +251,7 @@ export class ModelModal {
                     <div class="model-card-main">
                         <div class="model-card-title-row">
                             <span class="model-name">${model.name}</span>
-                            ${model.isNew ? '<span class="model-new-tag">NEW</span>' : ''}
+                            ${model.isNew ? `<span class="model-new-tag" data-dismiss-new="${model.id}" title="Click to dismiss NEW badge">NEW ✕</span>` : ''}
                             <span class="model-provider">${model.provider}</span>
                             ${isActive ? '<span class="active-indicator">Current</span>' : ''}
                         </div>
@@ -264,9 +269,31 @@ export class ModelModal {
             `;
         }).join('');
 
+        // Bind Mark all as seen button if present
+        const markSeenBtn = this.listContainer.querySelector('#mark-all-new-seen-btn');
+        if (markSeenBtn) {
+            markSeenBtn.onclick = async (e) => {
+                e.stopPropagation();
+                const newModelIds = this.filteredModels.map(m => m.id);
+                await Settings.markAllNewModelsAsSeen(newModelIds);
+                this.filteredModels.forEach(m => m.isNew = false);
+                this.renderList();
+            };
+        }
+
         // Bind clicks on cards
         this.listContainer.querySelectorAll('.model-card').forEach(card => {
             card.onclick = (e) => {
+                if (e.target.closest('[data-dismiss-new]')) {
+                    e.stopPropagation();
+                    const modelId = e.target.closest('[data-dismiss-new]').dataset.dismissNew;
+                    Settings.markModelAsSeen(modelId).then(() => {
+                        const m = this.filteredModels.find(x => x.id === modelId);
+                        if (m) m.isNew = false;
+                        this.renderList();
+                    });
+                    return;
+                }
                 if (e.target.closest('.star-btn')) {
                     const modelId = e.target.closest('.star-btn').dataset.starId;
                     this.toggleStar(modelId);
@@ -289,6 +316,10 @@ export class ModelModal {
     selectModel(modelId) {
         const model = modelRegistry.getModel(modelId) || modelRegistry.getImageModel(modelId);
         if (model) {
+            if (model.isNew) {
+                Settings.markModelAsSeen(model.id);
+                model.isNew = false;
+            }
             if (model.isImageModel || model.category === 'image') {
                 Settings.update({ defaultImageModel: model.id });
             } else {

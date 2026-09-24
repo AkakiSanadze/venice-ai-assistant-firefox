@@ -33,8 +33,7 @@ export const IMAGE_MODEL_SPECS = {
         aspectRatios: ['1:1', '3:2', '16:9', '21:9', '9:16', '2:3', '3:4', '4:5'],
         defaultAspectRatio: '1:1',
         description: 'Next-gen flagship image generation with exceptional prompt fidelity and photorealism.',
-        isNew: true,
-        traits: ['popular', 'recommended', 'new']
+        traits: ['popular', 'recommended']
     },
     'flux-2-max': {
         name: 'Flux 2 Max',
@@ -44,8 +43,7 @@ export const IMAGE_MODEL_SPECS = {
         aspectRatios: ['1:1', '3:2', '16:9', '21:9', '9:16', '2:3', '3:4', '4:5'],
         defaultAspectRatio: '1:1',
         description: 'Maximum visual fidelity, extreme detail, textures, and rich lighting.',
-        isNew: true,
-        traits: ['highest_quality', 'new']
+        traits: ['highest_quality']
     },
     'grok-imagine-image': {
         name: 'Grok Imagine',
@@ -128,8 +126,7 @@ export const IMAGE_MODEL_SPECS = {
         aspectRatios: ['1:1', '3:2', '16:9', '21:9', '9:16', '2:3', '3:4', '4:5'],
         defaultAspectRatio: '1:1',
         description: 'Industry-leading text in images, typography, graphic design, and posters.',
-        isNew: true,
-        traits: ['typography', 'new']
+        traits: ['typography']
     },
     'seedream-v5-pro': {
         name: 'Seedream V5 Pro',
@@ -141,8 +138,7 @@ export const IMAGE_MODEL_SPECS = {
         defaultAspectRatio: '1:1',
         uncensored: true,
         description: 'High realism and cinematic visual flair.',
-        isNew: true,
-        traits: ['uncensored', 'new']
+        traits: ['uncensored']
     },
     'nano-banana-pro': {
         name: 'Nano Banana Pro',
@@ -153,8 +149,7 @@ export const IMAGE_MODEL_SPECS = {
         resolutions: ['1K', '2K'],
         defaultAspectRatio: '1:1',
         description: 'Premium luxury concept art and cinema-grade lighting.',
-        isNew: true,
-        traits: ['premium', 'new']
+        traits: ['premium']
     }
 };
 
@@ -168,8 +163,7 @@ const MODEL_SPECS = {
         contextLimit: 1000000,
         pricing: { input: 0.138, output: 0.275, cache_input: 0.069 },
         isReasoning: true,
-        isNew: true,
-        tags: ['deepseek', 'fast', 'reasoning', '1M-context', 'new'],
+        tags: ['deepseek', 'fast', 'reasoning', '1M-context'],
         description: 'Efficiency-optimized 284B MoE (13B active) with 1M context. Tuned for fast inference and strong reasoning.'
     },
 
@@ -201,8 +195,7 @@ const MODEL_SPECS = {
         contextLimit: 128000,
         pricing: { input: 0.45, output: 3.50, cache_input: 0.225 },
         isReasoning: true,
-        isNew: true,
-        tags: ['reasoning', 'thinking', 'new'],
+        tags: ['reasoning', 'thinking'],
         description: 'Chain-of-thought specialized model.'
     },
     'zai-org-glm-4.7': {
@@ -222,8 +215,7 @@ const MODEL_SPECS = {
         contextLimit: 198000,
         pricing: { input: 1.00, output: 3.20, cache_input: 0.25 },
         isReasoning: true,
-        isNew: true,
-        tags: ['reasoning', 'advanced', 'new'],
+        tags: ['reasoning', 'advanced'],
         description: 'Next-gen flagship reasoning model.'
     },
 
@@ -243,8 +235,7 @@ const MODEL_SPECS = {
         category: 'coding',
         contextLimit: 256000,
         pricing: { input: 0.25, output: 1.87, cache_input: 0.063 },
-        isNew: true,
-        tags: ['code', 'fast', 'new'],
+        tags: ['code', 'fast'],
         description: 'Blazing fast coding assistant by xAI.'
     },
     'openai-gpt-52-codex': {
@@ -253,8 +244,7 @@ const MODEL_SPECS = {
         category: 'coding',
         contextLimit: 256000,
         pricing: { input: 2.19, output: 17.50, cache_input: 0.55 },
-        isNew: true,
-        tags: ['code', 'flagship', 'new'],
+        tags: ['code', 'flagship'],
         description: 'OpenAI premier code synthesis and architecture model.'
     },
 
@@ -274,8 +264,7 @@ const MODEL_SPECS = {
         category: 'fast',
         contextLimit: 256000,
         pricing: { input: 0.70, output: 3.75, cache_input: 0.175 },
-        isNew: true,
-        tags: ['fast', 'google', 'long-context', 'new'],
+        tags: ['fast', 'google', 'long-context'],
         description: 'Sub-second latency with 256k context window.'
     },
     'zai-org-glm-4.7-flash': {
@@ -356,8 +345,7 @@ const MODEL_SPECS = {
         category: 'flagship',
         contextLimit: 1000000,
         pricing: { input: 6.00, output: 30.00, cache_input: 0.60 },
-        isNew: true,
-        tags: ['flagship', '1M-context', 'highest-tier', 'new'],
+        tags: ['flagship', '1M-context', 'highest-tier'],
         description: 'Unmatched reasoning depth with 1 Million token context window.'
     },
     'claude-sonnet-45': {
@@ -375,8 +363,7 @@ const MODEL_SPECS = {
         category: 'flagship',
         contextLimit: 256000,
         pricing: { input: 2.19, output: 17.50, cache_input: 0.55 },
-        isNew: true,
-        tags: ['flagship', 'openai', 'new'],
+        tags: ['flagship', 'openai'],
         description: 'Premier general-purpose AI with broad multimodal capabilities.'
     },
     'gemini-3-pro-preview': {
@@ -491,28 +478,42 @@ class ModelRegistry {
     /**
      * Check if a model is considered "NEW"
      */
-    isModelNew(id, known = {}, spec = {}, item = {}, discoveredMap = {}) {
-        if (known.isNew === true || spec.isNew === true) return true;
-        if (known.traits?.includes('new') || spec.traits?.includes('new')) return true;
-        if (item.is_new === true || item.model_spec?.isNew === true || item.model_spec?.traits?.includes('new')) return true;
+    isModelNew(id, known = {}, spec = {}, item = {}, discoveredMap = {}, seenNewModels = []) {
+        // If user explicitly marked this model as seen / dismissed, it's not new
+        if (Array.isArray(seenNewModels) && seenNewModels.includes(id)) {
+            return false;
+        }
 
-        // Check explicit API creation timestamp within last 30 days
+        const now = Date.now();
+        const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+
+        // 1. Check explicit API creation timestamp within last 14 days (ground truth from Venice API)
         const created = item.created || item.created_at || item.model_spec?.created;
         if (created) {
             const createdMs = (typeof created === 'number' && created < 1e11) ? created * 1000 : Number(created);
-            if (!isNaN(createdMs) && (Date.now() - createdMs) < 30 * 24 * 60 * 60 * 1000) {
+            if (!isNaN(createdMs) && createdMs > 0) {
+                const age = now - createdMs;
+                // If created within last 14 days (and not future timestamp)
+                if (age >= 0 && age < FOURTEEN_DAYS_MS) {
+                    return true;
+                }
+                // If created timestamp is older than 14 days, it is definitely NOT new!
+                return false;
+            }
+        }
+
+        // 2. Check dynamic discovery tracking (for newly added models not in baseline catalog)
+        if (discoveredMap && discoveredMap[id] !== undefined) {
+            const firstSeen = discoveredMap[id];
+            // If firstSeen is a valid timestamp > 0 (0 is baseline marker) and within last 14 days
+            if (firstSeen > 0 && (now - firstSeen >= 0) && (now - firstSeen < FOURTEEN_DAYS_MS)) {
                 return true;
             }
         }
 
-        // Check dynamic discovery tracking (first seen within last 14 days)
-        if (discoveredMap && discoveredMap[id]) {
-            const firstSeen = discoveredMap[id];
-            const isBaseline = !!(MODEL_SPECS[id] || IMAGE_MODEL_SPECS[id]);
-            // If it's a dynamic model not in baseline specs and first discovered in the last 14 days
-            if (!isBaseline && (Date.now() - firstSeen < 14 * 24 * 60 * 60 * 1000)) {
-                return true;
-            }
+        // 3. Fallback: only if item/spec specifically flags it as new and no older timestamp contradicts
+        if (item.is_new === true || item.model_spec?.is_new === true) {
+            return true;
         }
 
         return false;
@@ -521,7 +522,7 @@ class ModelRegistry {
     /**
      * Process raw API models and enrich with categorized metadata
      */
-    processModels(apiTextModels = [], apiImageModels = [], discoveredMap = {}) {
+    processModels(apiTextModels = [], apiImageModels = [], discoveredMap = {}, seenNewModels = []) {
         const enriched = [];
 
         // If API models returned, map them
@@ -559,7 +560,7 @@ class ModelRegistry {
                 const priceCacheFormatted = pricing.cache_input !== undefined ? this.formatPriceNumber(pricing.cache_input) : '';
                 const priceFormatted = this.formatPrice(pricing);
 
-                const isNew = this.isModelNew(id, known, spec, item, discoveredMap);
+                const isNew = this.isModelNew(id, known, spec, item, discoveredMap, seenNewModels);
 
                 enriched.push({
                     id,
@@ -625,7 +626,7 @@ class ModelRegistry {
                 const constraints = spec.constraints || {};
                 const pricing = spec.pricing || known.pricing || { generation: { usd: 0.03 } };
                 const priceUsd = pricing.generation?.usd ?? pricing.resolutions?.['1K']?.usd ?? known.priceUsd ?? 0.03;
-                const isNew = this.isModelNew(id, known, spec, item, discoveredMap);
+                const isNew = this.isModelNew(id, known, spec, item, discoveredMap, seenNewModels);
 
                 enrichedImages.push({
                     id,

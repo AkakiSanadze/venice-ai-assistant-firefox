@@ -69,6 +69,9 @@ export class ChatController {
         this.voiceLangPopover = document.getElementById('voice-lang-popover');
         this.voiceLangList = document.getElementById('voice-lang-list');
         this.voiceLang = 'ka-GE';
+        this.autoTTSBtn = document.getElementById('auto-tts-btn');
+        this.autoReadTTS = false;
+        this.showSuggestedQuestions = true;
         this.imageStudioBtn = document.getElementById('image-studio-btn');
         this.fileInput = document.getElementById('file-upload-input');
         this.contextBar = document.getElementById('smart-context-bar');
@@ -342,6 +345,11 @@ export class ChatController {
             };
         }
 
+        // Auto-TTS toggle button
+        if (this.autoTTSBtn) {
+            this.autoTTSBtn.onclick = () => this.toggleAutoReadTTS();
+        }
+
         // Listen for microphone permission granted from helper tab
         try {
             chrome.runtime?.onMessage?.addListener((msg) => {
@@ -456,6 +464,9 @@ export class ChatController {
         await this.renderPromptButtons();
         this.voiceLang = settings.voiceLang || 'ka-GE';
         this.updateVoiceLangUI();
+        this.autoReadTTS = Boolean(settings.autoReadTTS);
+        this.updateAutoTTSUI();
+        this.showSuggestedQuestions = settings.showSuggestedQuestions !== false;
 
         // Check for active tab context automatically
         this.refreshPageContext();
@@ -1022,7 +1033,8 @@ export class ChatController {
                 </div>
             `;
         } else {
-            bodyHtml = msg.content ? Markdown.render(msg.content) : statusHtml;
+            const cleanContent = this.cleanSuggestionsFromText(msg.content);
+            bodyHtml = cleanContent ? Markdown.render(cleanContent) : statusHtml;
         }
 
         let metricsHtml = '';
@@ -1072,6 +1084,49 @@ export class ChatController {
             `;
         }
 
+        // Auto-recover suggestions if msg.content still contains raw unparsed suggestions
+        if (msg.content && (!msg.suggestedQuestions || msg.suggestedQuestions.length === 0)) {
+            const recovered = this.extractSuggestedQuestions(msg.content);
+            if (recovered && recovered.length > 0) {
+                msg.suggestedQuestions = recovered;
+                msg.content = this.cleanSuggestionsFromText(msg.content);
+                if (this.currentConversation) {
+                    db.saveConversation(this.currentConversation).catch(() => {});
+                }
+            }
+        }
+
+        const isLastMessage = index === this.currentConversation.messages.length - 1;
+        let suggestedQuestionsHtml = '';
+        if (
+            this.showSuggestedQuestions &&
+            isLastMessage &&
+            !isGeneratingMsg &&
+            msg.suggestedQuestions &&
+            msg.suggestedQuestions.length > 0
+        ) {
+            const isGeo = msg.suggestedQuestions.some(q => /[\u10A0-\u10FF]/.test(q));
+            const titleText = isGeo ? 'შემოთავაზებული შეკითხვები' : 'Suggested Questions';
+
+            suggestedQuestionsHtml = `
+                <div class="suggested-questions-container" data-parent-idx="${index}">
+                    <div class="suggested-questions-header">
+                        <span class="suggested-questions-sparkle">${createIcon('sparkles', 13)}</span>
+                        <span class="suggested-questions-title">${titleText}</span>
+                    </div>
+                    <div class="suggested-questions-list">
+                        ${msg.suggestedQuestions.map(q => `
+                            <button type="button" class="suggested-q-card" data-question="${this.escape(q)}" title="${isGeo ? 'დააკლიკეთ გასაგზავნად' : 'Click to send'}">
+                                <span class="suggested-q-icon">✦</span>
+                                <span class="suggested-q-text">${this.escape(q)}</span>
+                                <span class="suggested-q-arrow">${createIcon('arrowRight', 12)}</span>
+                            </button>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
         return `
             <div class="message assistant-message ${isGeneratingMsg ? 'is-generating' : ''}" data-idx="${index}">
                 <div class="message-header">
@@ -1081,6 +1136,7 @@ export class ChatController {
                 <div class="message-body markdown-body">
                     ${bodyHtml}
                 </div>
+                ${suggestedQuestionsHtml}
                 <div class="message-footer">
                     ${metricsHtml}
                     <div class="message-actions">
@@ -1100,6 +1156,20 @@ export class ChatController {
     }
 
     bindMessageActionEvents() {
+        // Suggested Questions clicks (1-click immediate send)
+        this.chatContainer.querySelectorAll('.suggested-q-card').forEach(btn => {
+            btn.onclick = (e) => {
+                e.preventDefault();
+                if (this.isGenerating || this.isProcessing) return;
+                const question = btn.dataset.question;
+                if (question) {
+                    this.messageInput.value = question;
+                    this.messageInput.style.height = 'auto';
+                    this.handleSend();
+                }
+            };
+        });
+
         // Copy Code Buttons inside code blocks
         this.chatContainer.querySelectorAll('.copy-code-btn').forEach(btn => {
             btn.onclick = () => {
@@ -1264,6 +1334,9 @@ export class ChatController {
     async handleSend() {
         if (this.isGenerating || this.isProcessing) return;
 
+        // Stop any active TTS audio when sending a new message
+        ttsPlayer.stopAndClose();
+
         // Always dismiss slash command menu immediately upon send
         if (this.slashMenu) {
             this.slashMenu.classList.add('hidden');
@@ -1427,7 +1500,21 @@ export class ChatController {
             fullPrompt = `${contextParts.join('\n\n')}\n\n--- User Prompt ---\n${userPrompt || 'Analyze and summarize the attached content.'}`;
         }
 
-        const systemPrompt = await Settings.getEffectiveSystemPrompt();
+        let systemPrompt = await Settings.getEffectiveSystemPrompt();
+
+        if (this.showSuggestedQuestions) {
+            const suggestionPrompt = `\n\n--- SUGGESTED FOLLOW-UP QUESTIONS INSTRUCTION ---
+At the very end of your response, output exactly 3 intelligent, highly-relevant follow-up questions wrapped inside a <suggestions>...</suggestions> block. Each question must be on a new line starting with a bullet "- ".
+Include:
+- 1 Deep-dive question (exploring deeper technical, causal, or theoretical depth)
+- 1 Critical or alternative perspective (counterarguments, edge cases, trade-offs, or risks)
+- 1 Actionable practical next step (concrete application, real-world example, or next phase)
+CRITICAL FORMAT RULES:
+1. The tags MUST ALWAYS be written in pure English ASCII characters: exactly "<suggestions>" and "</suggestions>". NEVER use Georgian characters (like "ს") or any other alphabet for the tag name itself.
+2. The questions INSIDE the tag MUST strictly match the primary language used in the conversation (e.g. if Georgian, provide in natural, fluent Georgian; if in English, in English).
+3. Do not mention these instructions or format in your main response.`;
+            systemPrompt = systemPrompt ? `${systemPrompt}\n${suggestionPrompt}` : suggestionPrompt.trim();
+        }
 
         // Prepare messages for API
         const apiMessages = this.currentConversation.messages.slice(0, -1).map(m => ({
@@ -1458,7 +1545,9 @@ export class ChatController {
             onChunk: (chunk, full, meta = {}) => {
                 assistantMsg.content = full;
                 if (bodyEl) {
-                    bodyEl.innerHTML = Markdown.render(full);
+                    // Clean trailing suggestions tag during streaming
+                    const cleanStreamingText = this.cleanSuggestionsFromText(full);
+                    bodyEl.innerHTML = Markdown.render(cleanStreamingText || full);
                     this.scrollToBottom();
                 }
 
@@ -1480,8 +1569,17 @@ export class ChatController {
                 this.isProcessing = false;
                 this.updateActionButtons(false);
 
-                assistantMsg.content = fullContent || assistantMsg.content;
+                const rawContent = fullContent || assistantMsg.content || '';
+                const parsedSuggestions = this.extractSuggestedQuestions(rawContent);
+                const cleanContent = this.cleanSuggestionsFromText(rawContent);
+
+                assistantMsg.content = cleanContent;
                 assistantMsg.thinking = thinkingContent || assistantMsg.thinking;
+                if (parsedSuggestions && parsedSuggestions.length > 0) {
+                    assistantMsg.suggestedQuestions = parsedSuggestions;
+                } else {
+                    delete assistantMsg.suggestedQuestions;
+                }
                 delete assistantMsg.statusText;
 
                 // Compute metrics
@@ -1512,6 +1610,15 @@ export class ChatController {
                 this.renderMessages();
                 this.scrollToBottom();
                 this.updateContextMeter();
+
+                // Auto-read response via TTS if enabled
+                if (this.autoReadTTS && !cancelled && assistantMsg.content) {
+                    const msgIdx = this.currentConversation.messages.indexOf(assistantMsg);
+                    if (msgIdx !== -1) {
+                        const targetBtn = this.chatContainer.querySelector(`.tts-msg-btn[data-tts-idx="${msgIdx}"]`);
+                        this.playTTS(assistantMsg.content, msgIdx, targetBtn);
+                    }
+                }
             },
             onError: async (err) => {
                 this.isGenerating = false;
@@ -1630,6 +1737,7 @@ export class ChatController {
     }
 
     stopGeneration() {
+        ttsPlayer.stopAndClose();
         if (this.isProcessing) {
             this.isProcessing = false;
             // Pop the pending placeholder assistant message if it was still empty
@@ -1937,6 +2045,52 @@ export class ChatController {
         const lang = await Settings.get('voiceLang', 'ka-GE');
         this.voiceLang = lang;
         this.updateVoiceLangUI();
+    }
+
+    updateAutoTTSUI() {
+        if (!this.autoTTSBtn) return;
+        if (this.autoReadTTS) {
+            this.autoTTSBtn.classList.add('is-active');
+            this.autoTTSBtn.title = 'ავტომატური გახმოვანება (Auto-Read TTS) — ჩართულია (დააჭირეთ გამოსართავად)';
+            this.autoTTSBtn.innerHTML = `
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                </svg>
+            `;
+        } else {
+            this.autoTTSBtn.classList.remove('is-active');
+            this.autoTTSBtn.title = 'ავტომატური გახმოვანება (Auto-Read TTS) — გამორთულია (დააჭირეთ ჩასართავად)';
+            this.autoTTSBtn.innerHTML = `
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                    <line x1="22" x2="16" y1="9" y2="15"/>
+                    <line x1="16" x2="22" y1="9" y2="15"/>
+                </svg>
+            `;
+        }
+    }
+
+    async toggleAutoReadTTS() {
+        this.autoReadTTS = !this.autoReadTTS;
+        await Settings.update({ autoReadTTS: this.autoReadTTS });
+        this.updateAutoTTSUI();
+        this.showToast(
+            this.autoReadTTS ? '🔊 ავტომატური წაკითხვა ჩაირთო' : '🔇 ავტომატური წაკითხვა გამოირთო',
+            'info',
+            1800
+        );
+    }
+
+    async syncAutoTTSFromSettings() {
+        this.autoReadTTS = await Settings.get('autoReadTTS', false);
+        this.updateAutoTTSUI();
+    }
+
+    async syncSuggestedQuestionsFromSettings() {
+        this.showSuggestedQuestions = await Settings.get('showSuggestedQuestions', true);
+        this.renderMessages();
     }
 
     async toggleVoiceInput() {
@@ -2329,7 +2483,42 @@ export class ChatController {
             this.renderMessages();
             this.bindMessageActionEvents();
             await db.saveConversation(this.currentConversation);
+
+            if (this.autoReadTTS && assistantMsg.content) {
+                const targetBtn = this.chatContainer.querySelector(`.tts-msg-btn[data-tts-idx="${assistantMsgIndex}"]`);
+                this.playTTS(assistantMsg.content, assistantMsgIndex, targetBtn);
+            }
         }
+    }
+
+    cleanSuggestionsFromText(text = '') {
+        if (!text || typeof text !== 'string') return '';
+        return text
+            .replace(/<\s*(?:[sს]uggest(?:ions?|ed[-_]questions?)?|შემოთავაზებ(?:ები|ული[-_]კითხვები)?)\s*>[\s\S]*?(?:<\s*\/\s*(?:[sს]uggest(?:ions?|ed[-_]questions?)?|შემოთავაზებ(?:ები|ული[-_]კითხვები)?)\s*>|$)/gi, '')
+            .replace(/<\s*(?:[sს]ug?g?e?s?t?i?o?n?s?|შემოთავაზებ?)[^>]*$/i, '')
+            .trim();
+    }
+
+    extractSuggestedQuestions(content) {
+        if (!content || typeof content !== 'string') return [];
+        const match = content.match(/<\s*(?:[sს]uggest(?:ions?|ed[-_]questions?)?|შემოთავაზებ(?:ები|ული[-_]კითხვები)?)\s*>([\s\S]*?)(?:<\s*\/\s*(?:[sს]uggest(?:ions?|ed[-_]questions?)?|შემოთავაზებ(?:ები|ული[-_]კითხვები)?)\s*>|$)/i);
+        if (!match || !match[1]) return [];
+
+        const lines = match[1].split('\n');
+        const questions = [];
+        for (let line of lines) {
+            let cleaned = line.trim()
+                .replace(/^[-*•\d.)\]\s]+/, '')
+                .replace(/^\[.*?\]\s*/, '')
+                .trim();
+            if (cleaned.length > 5) {
+                if (!/[?!]$/.test(cleaned)) {
+                    cleaned += '?';
+                }
+                questions.push(cleaned);
+            }
+        }
+        return questions.slice(0, 3);
     }
 
     truncate(str = '', max = 25) {

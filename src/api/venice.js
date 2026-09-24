@@ -33,8 +33,11 @@ export class VeniceAPI {
     async fetchModels(forceRefresh = false) {
         const apiKey = await this.getApiKey();
         if (!apiKey) {
-            const discoveredMap = await Settings.getDiscoveredModels().catch(() => ({}));
-            return modelRegistry.processModels([], [], discoveredMap);
+            const [discoveredMap, seenNewModels] = await Promise.all([
+                Settings.getDiscoveredModels().catch(() => ({})),
+                Settings.getSeenNewModels().catch(() => ([]))
+            ]);
+            return modelRegistry.processModels([], [], discoveredMap, seenNewModels);
         }
 
         const headers = {
@@ -50,8 +53,11 @@ export class VeniceAPI {
 
             if (!textResp.ok) {
                 console.warn('[API] /models returned error status:', textResp.status);
-                const discoveredMap = await Settings.getDiscoveredModels().catch(() => ({}));
-                return modelRegistry.processModels([], [], discoveredMap);
+                const [discoveredMap, seenNewModels] = await Promise.all([
+                    Settings.getDiscoveredModels().catch(() => ({})),
+                    Settings.getSeenNewModels().catch(() => ([]))
+                ]);
+                return modelRegistry.processModels([], [], discoveredMap, seenNewModels);
             }
 
             const textJson = await textResp.json();
@@ -68,13 +74,19 @@ export class VeniceAPI {
                 ...imageData.map(m => m.id)
             ].filter(Boolean);
 
-            const discoveredMap = await Settings.recordDiscoveredModels(allFetchedIds);
+            const [discoveredMap, seenNewModels] = await Promise.all([
+                Settings.recordDiscoveredModels(allFetchedIds),
+                Settings.getSeenNewModels().catch(() => ([]))
+            ]);
 
-            return modelRegistry.processModels(textData, imageData, discoveredMap);
+            return modelRegistry.processModels(textData, imageData, discoveredMap, seenNewModels);
         } catch (err) {
             console.warn('[API] fetchModels failed, using registry defaults:', err.message);
-            const discoveredMap = await Settings.getDiscoveredModels().catch(() => ({}));
-            return modelRegistry.processModels([], [], discoveredMap);
+            const [discoveredMap, seenNewModels] = await Promise.all([
+                Settings.getDiscoveredModels().catch(() => ({})),
+                Settings.getSeenNewModels().catch(() => ([]))
+            ]);
+            return modelRegistry.processModels([], [], discoveredMap, seenNewModels);
         }
     }
 

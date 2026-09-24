@@ -11,8 +11,10 @@ import { SettingsModal } from './src/ui/settings-modal.js';
 import { PromptModal } from './src/ui/prompt-modal.js';
 import { ImageModal } from './src/ui/image-modal.js';
 import { WorkflowModal } from './src/ui/workflow-modal.js';
+import { PriceModal } from './src/ui/price-modal.js';
+import { runPriceCheck } from './src/models/price-monitor.js';
 import { veniceAPI } from './src/api/venice.js';
-import { Settings } from './src/storage/settings.js';
+import { Settings, Theme } from './src/storage/settings.js';
 
 class VeniceAssistantApp {
     constructor() {
@@ -23,12 +25,19 @@ class VeniceAssistantApp {
         this.promptModal = null;
         this.imageModal = null;
         this.workflowModal = null;
+        this.priceModal = null;
     }
 
     async init() {
-        // 1. Initialize Theme & Typography
-        const theme = await Settings.get('theme', 'dark');
-        this.applyTheme(theme);
+        // 1. Initialize Theme & Typography with dynamic macOS appearance listener
+        Theme.init((resolvedTheme, preference) => {
+            console.log(`[Theme] System appearance updated: ${preference} -> ${resolvedTheme}`);
+            if (this.settingsModal) {
+                this.settingsModal.updateThemePills(Theme.getPreference());
+            }
+        });
+        const theme = await Settings.get('theme', 'system');
+        Theme.apply(theme);
         await Settings.loadAndApplyTypography();
 
         // 2. Initialize Modals
@@ -74,12 +83,14 @@ class VeniceAssistantApp {
 
         this.settingsModal = new SettingsModal({
             onSettingsChange: async () => {
-                const updatedTheme = await Settings.get('theme', 'dark');
-                this.applyTheme(updatedTheme);
+                const updatedTheme = await Settings.get('theme', 'system');
+                Theme.apply(updatedTheme);
                 await Settings.loadAndApplyTypography();
                 this.chat.renderQuickFavorites();
                 await this.chat.renderPromptButtons();
                 await this.chat.loadVoiceLanguage();
+                await this.chat.syncAutoTTSFromSettings();
+                await this.chat.syncSuggestedQuestionsFromSettings();
                 veniceAPI.fetchModels(true);
             },
             onManagePrompts: () => {
@@ -98,6 +109,12 @@ class VeniceAssistantApp {
         this.workflowModal = new WorkflowModal({
             onRunWorkflow: (workflow, input) => {
                 this.chat.executeWorkflow(workflow, input);
+            }
+        });
+
+        this.priceModal = new PriceModal({
+            onPriceAlertDismissed: () => {
+                this.updatePriceAlertBanner();
             }
         });
 
@@ -128,27 +145,97 @@ class VeniceAssistantApp {
 
         await this.chat.init();
 
-        // 4. Background fetch fresh models from Venice API
-        veniceAPI.fetchModels().then(() => {
+        // Initialize Price Monitoring UI & Listeners
+        await this.initPriceMonitoring();
+
+        // 4. Background fetch fresh models from Venice API & check prices
+        veniceAPI.fetchModels().then(async () => {
             this.chat.updateModelUI();
             this.chat.renderQuickFavorites();
+            // Perform passive price check against stored baseline on sidebar open
+            await runPriceCheck({ source: 'sidebar_open' });
+            await this.updatePriceAlertBanner();
         }).catch(err => {
             console.log('[App] Background model fetch:', err.message);
         });
 
-        // 5. Check if API Key exists, if not show welcome banner
+        // 5. Cross-tab/window theme & settings sync
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+            chrome.storage.onChanged.addListener((changes, areaName) => {
+                if (areaName === 'local' && changes['venice_settings_v3']) {
+                    const newSettings = changes['venice_settings_v3'].newValue;
+                    const oldSettings = changes['venice_settings_v3'].oldValue;
+                    if (newSettings && (!oldSettings || newSettings.theme !== oldSettings.theme)) {
+                        const targetTheme = newSettings.theme || 'system';
+                        Theme.apply(targetTheme);
+                        if (this.settingsModal) {
+                            this.settingsModal.updateThemePills(targetTheme);
+                        }
+                    }
+                }
+            });
+        }
+
+        // 6. Check if API Key exists, if not show welcome banner
         const apiKey = await Settings.getApiKey();
         if (!apiKey) {
             this.showSetupNotice();
         }
     }
 
-    applyTheme(theme) {
-        if (theme === 'system') {
-            const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-            document.documentElement.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
+    async initPriceMonitoring() {
+        const banner = document.getElementById('price-alert-banner');
+        if (!banner) return;
+
+        const viewBtn = banner.querySelector('#price-alert-view-btn');
+        const closeBtn = banner.querySelector('#price-alert-close-btn');
+
+        if (viewBtn) {
+            viewBtn.onclick = () => {
+                this.priceModal.open();
+            };
+        }
+
+        if (closeBtn) {
+            closeBtn.onclick = async () => {
+                banner.classList.add('hidden');
+                await Settings.markPriceChangesAsRead();
+            };
+        }
+
+        // Listen for price changes broadcast from background worker
+        if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+            chrome.runtime.onMessage.addListener((msg) => {
+                if (msg.action === 'priceChangesDetected') {
+                    this.updatePriceAlertBanner();
+                }
+            });
+        }
+
+        await this.updatePriceAlertBanner();
+    }
+
+    async updatePriceAlertBanner() {
+        const banner = document.getElementById('price-alert-banner');
+        if (!banner) return;
+
+        const events = await Settings.getPriceChangeEvents();
+        const unread = events.filter(e => e.unread);
+
+        if (unread.length > 0) {
+            const textEl = banner.querySelector('#price-alert-text');
+            const favCount = unread.filter(e => e.isFavorite).length;
+
+            if (textEl) {
+                if (favCount > 0) {
+                    textEl.textContent = `⭐ ${favCount} რჩეული (Favorite) მოდელის ფასი შეიცვალა!`;
+                } else {
+                    textEl.textContent = `🔔 ${unread.length} მოდელის ფასი შეიცვალა`;
+                }
+            }
+            banner.classList.remove('hidden');
         } else {
-            document.documentElement.setAttribute('data-theme', theme);
+            banner.classList.add('hidden');
         }
     }
 
