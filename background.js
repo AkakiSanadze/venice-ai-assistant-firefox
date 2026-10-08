@@ -80,13 +80,43 @@ browserAPI.runtime.onInstalled.addListener(() => {
         });
     }
 
-    // Schedule 12-hour background price monitoring alarm
-    if (browserAPI.alarms) {
+    // Schedule background price & new model monitoring alarm
+    setupMonitoringAlarm();
+});
+
+// Setup monitoring alarm dynamically based on user settings
+async function setupMonitoringAlarm() {
+    if (!browserAPI.alarms) return;
+    try {
+        const data = await browserAPI.storage.local.get(['venice_settings_v3']);
+        const settings = data.venice_settings_v3 || {};
+        const interval = Number(settings.backgroundCheckIntervalMinutes) || 60;
         browserAPI.alarms.create('check-venice-prices', {
-            periodInMinutes: 720
+            periodInMinutes: interval
+        });
+        console.log(`[Background] Monitoring alarm scheduled every ${interval} minutes`);
+    } catch (e) {
+        browserAPI.alarms.create('check-venice-prices', {
+            periodInMinutes: 60
         });
     }
+}
+
+// Run price & model check on browser startup
+browserAPI.runtime.onStartup?.addListener(async () => {
+    console.log('[Background] Browser startup: checking alarm and running price/model check');
+    await setupMonitoringAlarm();
+    await performBackgroundPriceCheck();
 });
+
+// Self-healing check: Ensure alarm exists whenever background worker wakes up
+if (browserAPI.alarms) {
+    browserAPI.alarms.get('check-venice-prices', (alarm) => {
+        if (!alarm) {
+            setupMonitoringAlarm();
+        }
+    });
+}
 
 // Handle Context Menu item clicks
 browserAPI.contextMenus?.onClicked.addListener(async (info, tab) => {
@@ -588,33 +618,69 @@ browserAPI.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         });
         return true;
     }
+
+    // Handler for updating background check alarm interval
+    if (msg.action === 'updateAlarmInterval') {
+        setupMonitoringAlarm().then(() => {
+            sendResponse({ success: true });
+        }).catch(err => {
+            sendResponse({ success: false, error: err.message });
+        });
+        return true;
+    }
 });
 
-// 4. Background Alarm Listener for Model Price Monitoring
+// 4. Background Alarm Listener for Model Price & New Model Monitoring
 browserAPI.alarms?.onAlarm.addListener(async (alarm) => {
     if (alarm.name === 'check-venice-prices') {
-        console.log('[Background] Running scheduled price check alarm');
+        console.log('[Background] Running scheduled price & model check alarm');
         await performBackgroundPriceCheck();
     }
 });
 
-// 5. Notification Click Listener - open sidebar on notification click
+// 5. Notification Click Listener - open sidebar and select model
 browserAPI.notifications?.onClicked.addListener(async (notificationId) => {
-    if (notificationId && notificationId.startsWith('venice-price-alert')) {
+    if (!notificationId) return;
+
+    if (notificationId.startsWith('venice-new-model-')) {
+        const prefix = 'venice-new-model-';
+        const rest = notificationId.slice(prefix.length);
+        const lastDash = rest.lastIndexOf('-');
+        const modelId = lastDash !== -1 ? rest.slice(0, lastDash) : rest;
+
+        if (modelId) {
+            await browserAPI.storage.local.get(['venice_settings_v3']).then(async data => {
+                const s = data.venice_settings_v3 || {};
+                s.defaultModel = modelId;
+                await browserAPI.storage.local.set({ venice_settings_v3: s, pendingModelSelect: modelId });
+            }).catch(() => {});
+        }
+
+        const [tab] = await browserAPI.tabs.query({ active: true, currentWindow: true });
+        await openOrToggleSidebar(tab?.windowId, tab?.id, true);
+
+        browserAPI.runtime.sendMessage({
+            action: 'selectModelDirectly',
+            modelId
+        }).catch(() => {});
+        return;
+    }
+
+    if (notificationId.startsWith('venice-price-alert')) {
         const [tab] = await browserAPI.tabs.query({ active: true, currentWindow: true });
         await openOrToggleSidebar(tab?.windowId, tab?.id, true);
     }
 });
 
 /**
- * Perform background price comparison against Venice API
+ * Perform background price and new model comparison against Venice API
  */
 async function performBackgroundPriceCheck() {
     try {
         const data = await browserAPI.storage.local.get(['venice_settings_v3']);
         const settings = data.venice_settings_v3 || {};
         const apiKey = settings.apiKey;
-        if (!apiKey) return { changes: [], skipped: 'no_key' };
+        if (!apiKey) return { changes: [], newModels: [], skipped: 'no_key' };
 
         const headers = {
             'Authorization': `Bearer ${apiKey}`,
@@ -626,7 +692,7 @@ async function performBackgroundPriceCheck() {
             fetch('https://api.venice.ai/api/v1/models?type=image', { headers }).catch(() => ({ ok: false }))
         ]);
 
-        if (!textResp.ok) return { changes: [], error: textResp.status };
+        if (!textResp.ok) return { changes: [], newModels: [], error: textResp.status };
 
         const textJson = await textResp.json();
         const textModels = textJson.data || [];
@@ -647,7 +713,7 @@ async function performBackgroundPriceCheck() {
             const cacheVal = typeof pricing.cache_input === 'number' ? pricing.cache_input : (pricing.cache_input?.usd ?? null);
             currentPrices[m.id] = {
                 type: 'text',
-                name: spec.name || m.id,
+                name: spec.name || m.name || m.id,
                 input: inputVal,
                 output: outputVal,
                 cache_input: cacheVal,
@@ -662,7 +728,7 @@ async function performBackgroundPriceCheck() {
             const genVal = typeof pricing.generation === 'number' ? pricing.generation : (pricing.generation?.usd ?? pricing.resolutions?.['1K']?.usd ?? null);
             currentPrices[m.id] = {
                 type: 'image',
-                name: spec.name || m.id,
+                name: spec.name || m.name || m.id,
                 generation: genVal,
                 timestamp: Date.now()
             };
@@ -672,18 +738,38 @@ async function performBackgroundPriceCheck() {
         if (Object.keys(lastPrices).length === 0) {
             // First run: save baseline prices without firing notifications
             settings.lastKnownPrices = currentPrices;
+            const discovered = settings.discoveredModels || {};
+            if (Object.keys(discovered).length === 0) {
+                for (const id of Object.keys(currentPrices)) {
+                    discovered[id] = 0;
+                }
+                settings.discoveredModels = discovered;
+                settings.discoveryBaselineInitialized = true;
+            }
             await browserAPI.storage.local.set({ venice_settings_v3: settings });
-            console.log('[Background] Initialized model price baseline (' + Object.keys(currentPrices).length + ' models).');
-            return { changes: [], isInitial: true };
+            console.log('[Background] Initialized model baseline (' + Object.keys(currentPrices).length + ' models).');
+            return { changes: [], newModels: [], isInitial: true };
         }
 
         const favSet = new Set(settings.favoriteModels || []);
         const recSet = new Set(settings.recentModels || []);
         const changes = [];
+        const newModels = [];
 
         for (const [id, curr] of Object.entries(currentPrices)) {
             const prev = lastPrices[id];
-            if (!prev) continue;
+            if (!prev) {
+                // Newly added model!
+                newModels.push({
+                    id,
+                    name: curr.name || id,
+                    type: curr.type,
+                    pricing: curr,
+                    timestamp: Date.now(),
+                    unread: true
+                });
+                continue;
+            }
 
             const fieldChanges = [];
             if (curr.type === 'text') {
@@ -739,13 +825,63 @@ async function performBackgroundPriceCheck() {
             }
         }
 
-        settings.lastKnownPrices = currentPrices;
+        // Handle newly detected models
+        if (newModels.length > 0) {
+            console.log(`[Background] Detected ${newModels.length} new model(s):`, newModels);
+            settings.discoveredModels = settings.discoveredModels || {};
+            for (const m of newModels) {
+                settings.discoveredModels[m.id] = Date.now();
+            }
 
+            const existingNewEvents = settings.newModelEvents || [];
+            settings.newModelEvents = [...newModels, ...existingNewEvents].slice(0, 50);
+
+            if (settings.newModelAlertsEnabled !== false && browserAPI.notifications) {
+                if (newModels.length === 1) {
+                    const single = newModels[0];
+                    const typeStr = single.type === 'text' ? 'ტექსტური მოდელი' : 'გამოსახულების მოდელი';
+                    let priceStr = '';
+                    if (single.type === 'text') {
+                        const parts = [];
+                        if (single.pricing?.input != null) parts.push(`In: $${single.pricing.input}`);
+                        if (single.pricing?.output != null) parts.push(`Out: $${single.pricing.output}`);
+                        priceStr = parts.join(', ') + ' /1M';
+                    } else if (single.pricing?.generation != null) {
+                        priceStr = `$${single.pricing.generation}/img`;
+                    }
+
+                    browserAPI.notifications.create(`venice-new-model-${single.id}-${Date.now()}`, {
+                        type: 'basic',
+                        iconUrl: 'icons/icon-128.png',
+                        title: `✨ ახალი მოდელი: ${single.name}`,
+                        message: `დაემატა ახალი ${typeStr} Venice AI-ში!\n${priceStr ? 'ფასი: ' + priceStr : ''}`,
+                        priority: 2
+                    }, () => {});
+                } else {
+                    const names = newModels.slice(0, 3).map(m => m.name).join(', ');
+                    const extra = newModels.length > 3 ? ` და კიდევ ${newModels.length - 3}` : '';
+                    browserAPI.notifications.create(`venice-new-model-${newModels[0].id}-${Date.now()}`, {
+                        type: 'basic',
+                        iconUrl: 'icons/icon-128.png',
+                        title: `✨ Venice AI: დაემატა ${newModels.length} ახალი მოდელი`,
+                        message: `ახალი მოდელები: ${names}${extra}.\nდააკლიკეთ ასარჩევად.`,
+                        priority: 2
+                    }, () => {});
+                }
+            }
+
+            browserAPI.runtime.sendMessage({
+                action: 'newModelsDetected',
+                newModels
+            }).catch(() => {});
+        }
+
+        // Handle price changes
         if (changes.length > 0) {
+            console.log(`[Background] Detected ${changes.length} price change(s):`, changes);
             const existingEvents = settings.priceChangeEvents || [];
             settings.priceChangeEvents = [...changes, ...existingEvents].slice(0, 50);
 
-            // Notify if enabled
             if (settings.priceAlertsEnabled !== false && browserAPI.notifications) {
                 const favCount = changes.filter(c => c.isFavorite).length;
                 let title = 'Venice AI: მოდელების ფასების ცვლილება';
@@ -763,18 +899,18 @@ async function performBackgroundPriceCheck() {
                 }, () => {});
             }
 
-            // Broadcast to sidebar
             browserAPI.runtime.sendMessage({
                 action: 'priceChangesDetected',
                 changes
             }).catch(() => {});
         }
 
+        settings.lastKnownPrices = currentPrices;
         await browserAPI.storage.local.set({ venice_settings_v3: settings });
-        return { changes, isInitial: false };
+        return { changes, newModels, isInitial: false };
     } catch (err) {
-        console.warn('[Background] Price check error:', err.message);
-        return { changes: [], error: err.message };
+        console.warn('[Background] Price/model check error:', err.message);
+        return { changes: [], newModels: [], error: err.message };
     }
 }
 

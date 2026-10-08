@@ -9,6 +9,7 @@ import { PromptStorage } from '../storage/prompts.js';
 import { modelRegistry } from '../models/registry.js';
 import { freeTTS, FREE_TTS_VOICES } from '../api/free-tts.js';
 import { createIcon } from './icons.js';
+import { t, getLanguage, setLanguage, updateDOMTranslations, subscribeLanguage } from '../i18n/translations.js';
 
 export class SettingsModal {
     constructor({ onSettingsChange, onManagePrompts, onDataImported }) {
@@ -28,52 +29,61 @@ export class SettingsModal {
         this.modalEl.innerHTML = `
             <div class="settings-dialog">
                 <div class="settings-dialog-header">
-                    <span class="settings-dialog-title">Settings</span>
-                    <button class="icon-btn" id="close-settings-btn" title="Close">
+                    <span class="settings-dialog-title" data-i18n="settings.title">${t('settings.title')}</span>
+                    <button class="icon-btn" id="close-settings-btn" title="Close" data-i18n-title="contextMeter.close">
                         ${createIcon('x', 18)}
                     </button>
                 </div>
                 <div class="settings-body">
                     <!-- API Key Section -->
                     <div class="setting-group">
-                        <label for="setting-api-key" class="setting-label">Venice AI API Key</label>
+                        <label for="setting-api-key" class="setting-label" data-i18n="settings.apiKeyLabel">${t('settings.apiKeyLabel')}</label>
                         <div class="setting-input-row">
-                            <input type="password" id="setting-api-key" placeholder="Enter your Venice API Key (sk-...)">
-                            <button class="btn btn-primary btn-sm" id="save-api-key-btn">Save</button>
+                            <input type="password" id="setting-api-key" placeholder="${t('settings.apiKeyPlaceholder')}" data-i18n-placeholder="settings.apiKeyPlaceholder">
+                            <button class="btn btn-primary btn-sm" id="save-api-key-btn" data-i18n="settings.apiKeySave">${t('settings.apiKeySave')}</button>
                         </div>
-                        <span class="setting-hint">Get an API key from <a href="https://venice.ai/settings/api" target="_blank" rel="noopener">venice.ai</a>. Stored securely on your device.</span>
+                        <span class="setting-hint" data-i18n="settings.apiKeyHint" data-i18n-html="true">${t('settings.apiKeyHint')}</span>
+                    </div>
+
+                    <!-- Interface Language Section -->
+                    <div class="setting-group">
+                        <label class="setting-label" data-i18n="settings.language">${t('settings.language')}</label>
+                        <div class="theme-selector-pills lang-selector-pills">
+                            <button type="button" class="theme-pill lang-pill" data-lang="ka" data-i18n="settings.langGeorgian">${t('settings.langGeorgian')}</button>
+                            <button type="button" class="theme-pill lang-pill" data-lang="en" data-i18n="settings.langEnglish">${t('settings.langEnglish')}</button>
+                        </div>
                     </div>
 
                     <!-- Theme Section -->
                     <div class="setting-group">
-                        <label class="setting-label">Appearance Theme</label>
+                        <label class="setting-label" data-i18n="settings.appearanceTheme">${t('settings.appearanceTheme')}</label>
                         <div class="theme-selector-pills">
-                            <button class="theme-pill" data-theme="dark">Dark</button>
-                            <button class="theme-pill" data-theme="light">Light</button>
-                            <button class="theme-pill" data-theme="system">System</button>
+                            <button class="theme-pill" data-theme="dark" data-i18n="settings.dark">${t('settings.dark')}</button>
+                            <button class="theme-pill" data-theme="light" data-i18n="settings.light">${t('settings.light')}</button>
+                            <button class="theme-pill" data-theme="system" data-i18n="settings.systemTheme">${t('settings.systemTheme')}</button>
                         </div>
                     </div>
 
                     <!-- Typography & Font Size Section -->
                     <div class="setting-group typography-group">
                         <div class="setting-label-row">
-                            <label for="setting-font-family" class="setting-label">Font Family (შრიფტი)</label>
-                            <button type="button" id="btn-reset-typography" class="typography-reset-btn" title="Reset to default font & size (საწყისი)">
+                            <label for="setting-font-family" class="setting-label" data-i18n="settings.fontFamily">${t('settings.fontFamily')}</label>
+                            <button type="button" id="btn-reset-typography" class="typography-reset-btn" title="Reset (საწყისი)">
                                 ${createIcon('rotateCcw', 12)}
-                                <span>Reset (საწყისი)</span>
+                                <span data-i18n="settings.resetTypography">${t('settings.resetTypography')}</span>
                             </button>
                         </div>
                         <select id="setting-font-family" class="setting-select">
                             ${FONT_PRESETS.map(f => `<option value="${f.id}">${f.name}</option>`).join('')}
                         </select>
                         <div id="setting-custom-font-row" class="setting-input-row hidden" style="margin-top: 4px;">
-                            <input type="text" id="setting-custom-font" placeholder="Enter font name (e.g. BPG Nino Mtavruli, Cascadia Code, Arial)">
+                            <input type="text" id="setting-custom-font" placeholder="${t('settings.customFontPlaceholder')}" data-i18n-placeholder="settings.customFontPlaceholder">
                         </div>
 
                         <!-- Font Size Slider & Controls -->
                         <div style="margin-top: 8px;">
                             <div class="setting-label-row" style="margin-bottom: 4px;">
-                                <label for="setting-font-size" class="setting-label">Font Size (ტექსტის ზომა)</label>
+                                <label for="setting-font-size" class="setting-label" data-i18n="settings.fontSize">${t('settings.fontSize')}</label>
                                 <span id="font-size-val-badge" class="font-size-badge">14 px</span>
                             </div>
                             <div class="font-size-control-row">
@@ -92,10 +102,10 @@ export class SettingsModal {
                         <!-- Live Typography Preview Box -->
                         <div class="typography-preview-box" id="typography-preview-box">
                             <div class="typography-preview-header">
-                                <span class="typography-preview-label">Live Preview (გადახედვა)</span>
+                                <span class="typography-preview-label" data-i18n="settings.livePreview">${t('settings.livePreview')}</span>
                             </div>
-                            <p class="typography-preview-text" id="preview-text-ka">🇬🇪 ვენისი AI ასისტენტი: უსაფრთხო, სწრაფი და შეუზღუდავი ინტელექტი.</p>
-                            <p class="typography-preview-text" id="preview-text-en">🇺🇸 Venice AI Assistant: Private intelligence directly in Chrome.</p>
+                            <p class="typography-preview-text" id="preview-text-ka">${t('settings.previewKa')}</p>
+                            <p class="typography-preview-text" id="preview-text-en">${t('settings.previewEn')}</p>
                             <div class="typography-preview-code"><code>const client = new VeniceAI({ model: "deepseek-v4-flash" });</code></div>
                         </div>
                     </div>
@@ -104,8 +114,8 @@ export class SettingsModal {
                     <div class="setting-group">
                         <div class="setting-toggle-row">
                             <div class="setting-toggle-info">
-                                <label class="setting-label">Quick Favorites Bar</label>
-                                <span class="setting-hint">Show 1-click model switch bar below header</span>
+                                <label class="setting-label" data-i18n="settings.quickFavs">${t('settings.quickFavs')}</label>
+                                <span class="setting-hint" data-i18n="settings.quickFavsHint">${t('settings.quickFavsHint')}</span>
                             </div>
                             <label class="toggle-switch">
                                 <input type="checkbox" id="setting-show-quick-favs">
@@ -118,8 +128,8 @@ export class SettingsModal {
                     <div class="setting-group">
                         <div class="setting-toggle-row">
                             <div class="setting-toggle-info">
-                                <label class="setting-label">Quick Prompt Buttons</label>
-                                <span class="setting-hint">Show 1-click prompt buttons toolbar above input box</span>
+                                <label class="setting-label" data-i18n="settings.quickPrompts">${t('settings.quickPrompts')}</label>
+                                <span class="setting-hint" data-i18n="settings.quickPromptsHint">${t('settings.quickPromptsHint')}</span>
                             </div>
                             <label class="toggle-switch">
                                 <input type="checkbox" id="setting-show-quick-prompts">
@@ -129,7 +139,7 @@ export class SettingsModal {
                         <div style="margin-top: 8px;">
                             <button class="btn btn-secondary btn-sm" id="btn-open-prompt-manager">
                                 ${createIcon('fileText', 14)}
-                                <span>Manage Custom Prompts</span>
+                                <span data-i18n="settings.managePromptsBtn">${t('settings.managePromptsBtn')}</span>
                             </button>
                         </div>
                     </div>
@@ -138,8 +148,8 @@ export class SettingsModal {
                     <div class="setting-group">
                         <div class="setting-toggle-row">
                             <div class="setting-toggle-info">
-                                <label class="setting-label">Suggested Questions (შემოთავაზებული კითხვები)</label>
-                                <span class="setting-hint">Show 3 smart follow-up questions at the end of assistant responses</span>
+                                <label class="setting-label" data-i18n="settings.suggestedQuestions">${t('settings.suggestedQuestions')}</label>
+                                <span class="setting-hint" data-i18n="settings.suggestedQuestionsHint">${t('settings.suggestedQuestionsHint')}</span>
                             </div>
                             <label class="toggle-switch">
                                 <input type="checkbox" id="setting-show-suggested-questions">
@@ -152,8 +162,8 @@ export class SettingsModal {
                     <div class="setting-group">
                         <div class="setting-toggle-row">
                             <div class="setting-toggle-info">
-                                <label class="setting-label">Model Price Alerts (ფასების მონიტორინგი)</label>
-                                <span class="setting-hint">შეტყობინება Venice AI-ის მოდელების ფასების ცვლილებისას (ფონური შემოწმება ყოველ 12 საათში)</span>
+                                <label class="setting-label" data-i18n="settings.priceAlerts">${t('settings.priceAlerts')}</label>
+                                <span class="setting-hint" data-i18n="settings.priceAlertsHint">${t('settings.priceAlertsHint')}</span>
                             </div>
                             <label class="toggle-switch">
                                 <input type="checkbox" id="setting-price-alerts-enabled">
@@ -162,23 +172,49 @@ export class SettingsModal {
                         </div>
                     </div>
 
+                    <!-- New Model Alerts Section -->
+                    <div class="setting-group">
+                        <div class="setting-toggle-row">
+                            <div class="setting-toggle-info">
+                                <label class="setting-label" data-i18n="settings.newModelAlerts">${t('settings.newModelAlerts')}</label>
+                                <span class="setting-hint" data-i18n="settings.newModelAlertsHint">${t('settings.newModelAlertsHint')}</span>
+                            </div>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="setting-new-model-alerts-enabled">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Background Check Interval Section -->
+                    <div class="setting-group">
+                        <label for="setting-model-check-interval" class="setting-label" data-i18n="settings.checkInterval">${t('settings.checkInterval')}</label>
+                        <select id="setting-model-check-interval" class="setting-select">
+                            <option value="60" data-i18n="settings.checkInterval1h">${t('settings.checkInterval1h')}</option>
+                            <option value="180" data-i18n="settings.checkInterval3h">${t('settings.checkInterval3h')}</option>
+                            <option value="360" data-i18n="settings.checkInterval6h">${t('settings.checkInterval6h')}</option>
+                            <option value="720" data-i18n="settings.checkInterval12h">${t('settings.checkInterval12h')}</option>
+                        </select>
+                        <span class="setting-hint" data-i18n="settings.checkIntervalHint">${t('settings.checkIntervalHint')}</span>
+                    </div>
+
                     <!-- TTS Engine / Provider Section -->
                     <div class="setting-group">
-                        <label for="setting-tts-provider" class="setting-label">TTS Engine (გახმოვანების ძრავი)</label>
+                        <label for="setting-tts-provider" class="setting-label" data-i18n="settings.ttsEngine">${t('settings.ttsEngine')}</label>
                         <select id="setting-tts-provider" class="setting-select">
                             <option value="free-neural">🆓 Free Neural AI (Edge TTS - 100% უფასო, 🇬🇪 ქართული)</option>
                             <option value="venice-cloud">Venice Cloud TTS (Kokoro - ფასიანი/Tokens)</option>
                         </select>
-                        <span class="setting-hint">🆓 Free Neural AI უზრუნველყოფს ქართულ და მრავალენოვან სტუდიურ გახმოვანებას ტოკენების ხარჯვის გარეშე. შენიშვნა: ხმის გენერაციისთვის ტექსტი გადაეგზავნება გარე TTS სერვერს (smart-reader-pro.vercel.app) და ხმის ხარისხის ლოგებში შეიძლება აისახოს.</span>
+                        <span class="setting-hint" data-i18n="settings.ttsEngineHint">${t('settings.ttsEngineHint')}</span>
                     </div>
 
                     <!-- TTS Voice Section -->
                     <div class="setting-group">
                         <div class="setting-label-row">
-                            <label for="setting-tts-voice" class="setting-label">Default Voice (ნაგულისხმევი ხმა)</label>
+                            <label for="setting-tts-voice" class="setting-label" data-i18n="settings.ttsVoice">${t('settings.ttsVoice')}</label>
                             <button type="button" id="btn-test-tts" class="setting-test-voice-btn" title="ტესტირება / Test Voice">
                                 ${createIcon('volume', 13)}
-                                <span id="test-tts-text">ხმის ტესტი</span>
+                                <span id="test-tts-text" data-i18n="settings.testVoice">${t('settings.testVoice')}</span>
                             </button>
                         </div>
                         <select id="setting-tts-voice" class="setting-select">
@@ -212,8 +248,8 @@ export class SettingsModal {
                     <div class="setting-group">
                         <div class="setting-toggle-row">
                             <div class="setting-toggle-info">
-                                <label class="setting-label">Auto-Read Responses (ავტომატური წაკითხვა)</label>
-                                <span class="setting-hint">ასისტენტის პასუხის დასრულებისთანავე ტექსტი ავტომატურად გაჟღერდება TTS ხმით</span>
+                                <label class="setting-label" data-i18n="settings.autoReadTTS">${t('settings.autoReadTTS')}</label>
+                                <span class="setting-hint" data-i18n="settings.autoReadTTSHint">${t('settings.autoReadTTSHint')}</span>
                             </div>
                             <label class="toggle-switch">
                                 <input type="checkbox" id="setting-auto-read-tts">
@@ -224,7 +260,7 @@ export class SettingsModal {
 
                     <!-- Voice Dictation Language Section -->
                     <div class="setting-group">
-                        <label for="setting-voice-lang" class="setting-label">Voice Dictation Language (მიკროფონის ენა)</label>
+                        <label for="setting-voice-lang" class="setting-label" data-i18n="settings.voiceLang">${t('settings.voiceLang')}</label>
                         <select id="setting-voice-lang" class="setting-select">
                             <option value="ka-GE">🇬🇪 ქართული (Georgian - ka-GE)</option>
                             <option value="en-US">🇺🇸 English (US - en-US)</option>
@@ -236,12 +272,12 @@ export class SettingsModal {
                             <option value="fr-FR">🇫🇷 Français (French - fr-FR)</option>
                             <option value="ar-SA">🇸🇦 العربية (Arabic - ar-SA)</option>
                         </select>
-                        <span class="setting-hint">Speech recognition language used when dictating via microphone.</span>
+                        <span class="setting-hint" data-i18n="settings.voiceLangHint">${t('settings.voiceLangHint')}</span>
                     </div>
 
                     <!-- AI Persona Section -->
                     <div class="setting-group">
-                        <label for="setting-ai-persona" class="setting-label">AI Persona / System Role</label>
+                        <label for="setting-ai-persona" class="setting-label" data-i18n="settings.persona">${t('settings.persona')}</label>
                         <select id="setting-ai-persona" class="setting-select">
                             <option value="default">🤖 Default Assistant (Standard balanced response)</option>
                             <option value="coder">💻 Senior Architect & Coder (Production code & architecture)</option>
@@ -249,27 +285,27 @@ export class SettingsModal {
                             <option value="writer">✍️ Executive Editor & Writer (Polished, punchy prose)</option>
                             <option value="translator">🌐 Polyglot Translator (Nuanced, cultural translations)</option>
                         </select>
-                        <span class="setting-hint">Shapes the assistant's core personality and expertise.</span>
+                        <span class="setting-hint" data-i18n="settings.personaHint">${t('settings.personaHint')}</span>
                     </div>
 
                     <!-- System Prompt Section -->
                     <div class="setting-group">
-                        <label for="setting-system-prompt" class="setting-label">Custom System Prompt (Optional)</label>
-                        <textarea id="setting-system-prompt" rows="3" placeholder="Optional instructions for how the assistant should respond..."></textarea>
+                        <label for="setting-system-prompt" class="setting-label" data-i18n="settings.systemPrompt">${t('settings.systemPrompt')}</label>
+                        <textarea id="setting-system-prompt" rows="3" placeholder="${t('settings.systemPromptPlaceholder')}" data-i18n-placeholder="settings.systemPromptPlaceholder"></textarea>
                     </div>
 
                     <!-- Image Generation Section -->
                     <div class="setting-group">
-                        <label class="setting-label">Image Generation Defaults</label>
+                        <label class="setting-label" data-i18n="settings.imageDefaults">${t('settings.imageDefaults')}</label>
                         <div style="margin-bottom: 8px;">
-                            <label for="setting-image-model" class="setting-sublabel" style="display:block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">Default Image Model</label>
+                            <label for="setting-image-model" class="setting-sublabel" data-i18n="settings.defaultImageModel" style="display:block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">${t('settings.defaultImageModel')}</label>
                             <select id="setting-image-model" class="setting-select">
                                 <!-- Populated dynamically with prices -->
                             </select>
                         </div>
                         <div style="display: flex; gap: 8px; margin-bottom: 8px;">
                             <div style="flex: 1;">
-                                <label for="setting-image-aspect" class="setting-sublabel" style="display:block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">Aspect Ratio</label>
+                                <label for="setting-image-aspect" class="setting-sublabel" data-i18n="settings.aspectRatio" style="display:block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">${t('settings.aspectRatio')}</label>
                                 <select id="setting-image-aspect" class="setting-select">
                                     <option value="1:1">1:1 Square</option>
                                     <option value="16:9">16:9 Landscape</option>
@@ -281,7 +317,7 @@ export class SettingsModal {
                                 </select>
                             </div>
                             <div style="flex: 1;">
-                                <label for="setting-image-style" class="setting-sublabel" style="display:block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">Default Style</label>
+                                <label for="setting-image-style" class="setting-sublabel" data-i18n="settings.defaultStyle" style="display:block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">${t('settings.defaultStyle')}</label>
                                 <select id="setting-image-style" class="setting-select">
                                     <option value="none">None (Raw)</option>
                                     <option value="photographic">Photographic</option>
@@ -296,8 +332,8 @@ export class SettingsModal {
                         </div>
                         <div class="setting-toggle-row">
                             <div class="setting-toggle-info">
-                                <label class="setting-label" style="font-size: 13px;">Safe Venice Mode</label>
-                                <span class="setting-hint">Blur sensitive or adult generated imagery</span>
+                                <label class="setting-label" style="font-size: 13px;" data-i18n="settings.safeMode">${t('settings.safeMode')}</label>
+                                <span class="setting-hint" data-i18n="settings.safeModeHint">${t('settings.safeModeHint')}</span>
                             </div>
                             <label class="toggle-switch">
                                 <input type="checkbox" id="setting-image-safemode">
@@ -308,15 +344,15 @@ export class SettingsModal {
 
                     <!-- Data Backup Section -->
                     <div class="setting-group">
-                        <label class="setting-label">Data Management</label>
+                        <label class="setting-label" data-i18n="settings.dataManagement">${t('settings.dataManagement')}</label>
                         <div class="setting-buttons-row">
                             <button class="btn btn-secondary btn-sm" id="export-backup-btn">
                                 ${createIcon('download', 14)}
-                                <span>Export Data (JSON)</span>
+                                <span data-i18n="settings.exportData">${t('settings.exportData')}</span>
                             </button>
                             <button class="btn btn-secondary btn-sm" id="import-backup-btn">
                                 ${createIcon('paperclip', 14)}
-                                <span>Import Data</span>
+                                <span data-i18n="settings.importData">${t('settings.importData')}</span>
                             </button>
                             <input type="file" id="import-backup-input" accept=".json" hidden>
                         </div>
@@ -342,7 +378,8 @@ export class SettingsModal {
         this.autoReadTTSToggle = this.modalEl.querySelector('#setting-auto-read-tts');
         this.voiceLangSelect = this.modalEl.querySelector('#setting-voice-lang');
         this.systemPromptInput = this.modalEl.querySelector('#setting-system-prompt');
-        this.themePills = this.modalEl.querySelectorAll('.theme-pill');
+        this.langPills = this.modalEl.querySelectorAll('.lang-pill');
+        this.themePills = this.modalEl.querySelectorAll('.theme-selector-pills:not(.lang-selector-pills) .theme-pill');
         this.fontFamilySelect = this.modalEl.querySelector('#setting-font-family');
         this.customFontRow = this.modalEl.querySelector('#setting-custom-font-row');
         this.customFontInput = this.modalEl.querySelector('#setting-custom-font');
@@ -355,6 +392,8 @@ export class SettingsModal {
         this.quickPromptsToggle = this.modalEl.querySelector('#setting-show-quick-prompts');
         this.suggestedQuestionsToggle = this.modalEl.querySelector('#setting-show-suggested-questions');
         this.priceAlertsToggle = this.modalEl.querySelector('#setting-price-alerts-enabled');
+        this.newModelAlertsToggle = this.modalEl.querySelector('#setting-new-model-alerts-enabled');
+        this.modelCheckIntervalSelect = this.modalEl.querySelector('#setting-model-check-interval');
         this.openPromptManagerBtn = this.modalEl.querySelector('#btn-open-prompt-manager');
         this.imageModelSelect = this.modalEl.querySelector('#setting-image-model');
         this.imageAspectSelect = this.modalEl.querySelector('#setting-image-aspect');
@@ -371,9 +410,24 @@ export class SettingsModal {
         this.modalEl.querySelector('#save-api-key-btn').onclick = async () => {
             const val = this.apiKeyInput.value.trim();
             await Settings.setApiKey(val);
-            this.showToast('API Key saved successfully!');
+            this.showToast(t('settings.apiKeySaved'));
             if (this.onSettingsChange) this.onSettingsChange();
         };
+
+        this.langPills.forEach(pill => {
+            pill.onclick = async () => {
+                const lang = pill.dataset.lang;
+                await setLanguage(lang);
+                this.updateLangPills(lang);
+                updateDOMTranslations(this.modalEl);
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        });
+
+        subscribeLanguage((lang) => {
+            this.updateLangPills(lang);
+            updateDOMTranslations(this.modalEl);
+        });
 
         this.themePills.forEach(pill => {
             pill.onclick = async () => {
@@ -585,6 +639,27 @@ export class SettingsModal {
             };
         }
 
+        if (this.newModelAlertsToggle) {
+            this.newModelAlertsToggle.onchange = async () => {
+                await Settings.update({ newModelAlertsEnabled: this.newModelAlertsToggle.checked });
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
+        if (this.modelCheckIntervalSelect) {
+            this.modelCheckIntervalSelect.onchange = async () => {
+                const interval = parseInt(this.modelCheckIntervalSelect.value, 10) || 60;
+                await Settings.update({ backgroundCheckIntervalMinutes: interval });
+                if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+                    chrome.runtime.sendMessage({
+                        action: 'updateAlarmInterval',
+                        intervalMinutes: interval
+                    }).catch(() => {});
+                }
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
         if (this.openPromptManagerBtn) {
             this.openPromptManagerBtn.onclick = () => {
                 this.close();
@@ -770,6 +845,12 @@ export class SettingsModal {
         if (this.priceAlertsToggle) {
             this.priceAlertsToggle.checked = settings.priceAlertsEnabled !== false;
         }
+        if (this.newModelAlertsToggle) {
+            this.newModelAlertsToggle.checked = settings.newModelAlertsEnabled !== false;
+        }
+        if (this.modelCheckIntervalSelect) {
+            this.modelCheckIntervalSelect.value = String(settings.backgroundCheckIntervalMinutes || 60);
+        }
 
         // Populate Image Settings
         if (this.imageModelSelect) {
@@ -819,10 +900,23 @@ export class SettingsModal {
         }
 
         this.updateThemePills(settings.theme || 'system');
+        this.updateLangPills(getLanguage());
     }
 
     close() {
         this.modalEl.classList.add('hidden');
+    }
+
+    updateLangPills(activeLang) {
+        if (!this.langPills) return;
+        const langToMatch = activeLang || getLanguage();
+        this.langPills.forEach(pill => {
+            if (pill.dataset.lang === langToMatch) {
+                pill.classList.add('active');
+            } else {
+                pill.classList.remove('active');
+            }
+        });
     }
 
     updateFontSizePills(activeSize) {

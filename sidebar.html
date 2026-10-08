@@ -16,7 +16,7 @@
     <!-- TOP HEADER -->
     <header class="app-header">
       <div class="header-left">
-        <button id="active-model-pill" class="model-pill-btn" title="Click or press Cmd+M to switch model">
+        <button id="active-model-pill" class="model-pill-btn" title="Click or press Cmd+M to switch model" data-i18n-title="header.modelPillTitle">
           <span class="model-pill-icon">🤖</span>
           <span id="active-model-name" class="model-pill-name">DeepSeek V4 Flash</span>
           <span id="active-model-badge" class="model-pill-badge">1M</span>
@@ -25,29 +25,32 @@
       </div>
 
       <div class="header-right">
-        <button id="web-search-toggle" class="header-icon-btn" title="Web Search: Off">
+        <button id="lang-toggle-btn" class="header-icon-btn lang-pill-btn" title="ენის შეცვლა / Switch Language" data-i18n-title="header.langSwitch">
+          <span id="lang-btn-text" class="lang-btn-text">🇬🇪 KA</span>
+        </button>
+        <button id="web-search-toggle" class="header-icon-btn" title="Web Search: Off" data-i18n-title="header.webSearchOff">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>
           </svg>
         </button>
-        <button id="new-chat-btn" class="header-icon-btn" title="New Chat (Ctrl+N)">
+        <button id="new-chat-btn" class="header-icon-btn" title="New Chat (Ctrl+N)" data-i18n-title="header.newChat">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M5 12h14"/><path d="M12 5v14"/>
           </svg>
         </button>
-        <button id="history-btn" class="header-icon-btn" title="Chat History">
+        <button id="history-btn" class="header-icon-btn" title="Chat History" data-i18n-title="header.history">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>
           </svg>
         </button>
-        <button id="export-chat-btn" class="header-icon-btn" title="Export & Share Chat">
+        <button id="export-chat-btn" class="header-icon-btn" title="Export & Share Chat" data-i18n-title="header.export">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
             <line x1="12" y1="15" x2="12" y2="3"></line>
           </svg>
         </button>
-        <button id="settings-btn" class="header-icon-btn" title="Settings">
+        <button id="settings-btn" class="header-icon-btn" title="Settings" data-i18n-title="header.settings">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>
           </svg>
@@ -60,29 +63,29 @@
       <div class="export-dropdown-item" data-format="copy-markdown">
         <span class="export-icon">📋</span>
         <div class="export-info">
-          <span class="export-title">Copy as Markdown</span>
-          <span class="export-sub">Copy entire conversation to clipboard</span>
+          <span class="export-title" data-i18n="export.copyMarkdown">Copy as Markdown</span>
+          <span class="export-sub" data-i18n="export.copyMarkdownSub">Copy entire conversation to clipboard</span>
         </div>
       </div>
       <div class="export-dropdown-item" data-format="download-md">
         <span class="export-icon">📄</span>
         <div class="export-info">
-          <span class="export-title">Export as Markdown (.md)</span>
-          <span class="export-sub">Formatted file with prompts and reasoning</span>
+          <span class="export-title" data-i18n="export.exportMd">Export as Markdown (.md)</span>
+          <span class="export-sub" data-i18n="export.exportMdSub">Formatted file with prompts and reasoning</span>
         </div>
       </div>
       <div class="export-dropdown-item" data-format="download-txt">
         <span class="export-icon">📝</span>
         <div class="export-info">
-          <span class="export-title">Export as Plain Text (.txt)</span>
-          <span class="export-sub">Clean transcript without markup</span>
+          <span class="export-title" data-i18n="export.exportTxt">Export as Plain Text (.txt)</span>
+          <span class="export-sub" data-i18n="export.exportTxtSub">Clean transcript without markup</span>
         </div>
       </div>
       <div class="export-dropdown-item" data-format="download-json">
         <span class="export-icon">💾</span>
         <div class="export-info">
-          <span class="export-title">Export as JSON (.json)</span>
-          <span class="export-sub">Structured archive with metrics</span>
+          <span class="export-title" data-i18n="export.exportJson">Export as JSON (.json)</span>
+          <span class="export-sub" data-i18n="export.exportJsonSub">Structured archive with metrics</span>
         </div>
       </div>
     </div>
@@ -96,20 +99,20 @@
     <div id="price-alert-banner" class="price-alert-banner hidden">
       <div class="price-alert-content">
         <span class="price-alert-icon">🔔</span>
-        <span id="price-alert-text" class="price-alert-text">მოდელების ფასები შეიცვალა</span>
+        <span id="price-alert-text" class="price-alert-text" data-i18n="priceAlert.bannerText">მოდელების ფასები შეიცვალა</span>
       </div>
       <div class="price-alert-actions">
-        <button id="price-alert-view-btn" class="btn btn-xs btn-primary">ნახვა</button>
-        <button id="price-alert-close-btn" class="btn-icon-xs" title="დახურვა">✕</button>
+        <button id="price-alert-view-btn" class="btn btn-xs btn-primary" data-i18n="priceAlert.viewBtn">ნახვა</button>
+        <button id="price-alert-close-btn" class="btn-icon-xs" title="დახურვა" data-i18n-title="priceAlert.closeBtn">✕</button>
       </div>
     </div>
 
     <!-- SETUP NOTICE (shown if API key missing) -->
     <div id="setup-notice-banner" class="setup-banner hidden">
       <div class="setup-text">
-        <span>🔑 <strong>API Key Needed</strong> — Add your Venice AI key to start chatting.</span>
+        <span data-i18n="setupBanner.text" data-i18n-html="true">🔑 <strong>API Key Needed</strong> — Add your Venice AI key to start chatting.</span>
       </div>
-      <button id="setup-notice-btn" class="btn btn-primary btn-xs">Setup</button>
+      <button id="setup-notice-btn" class="btn btn-primary btn-xs" data-i18n="setupBanner.btn">Setup</button>
     </div>
 
     <!-- MAIN CHAT SCROLL AREA -->
@@ -119,25 +122,25 @@
         <div class="empty-brand">
           <img src="icons/icon-48.png" alt="Venice AI" class="brand-logo">
           <h2 class="brand-title">Venice AI Assistant</h2>
-          <p class="brand-subtitle">Private, uncensored intelligence directly in your browser.</p>
+          <p class="brand-subtitle" data-i18n="emptyState.subtitle">Private, uncensored intelligence directly in your browser.</p>
         </div>
 
         <div class="quick-prompts-grid">
           <button class="suggestion-pill" data-action="summarize">
             <span class="pill-icon">⚡</span>
-            <span class="pill-title">Summarize Page / Video</span>
+            <span class="pill-title" data-i18n="emptyState.summarize">Summarize Page / Video</span>
           </button>
           <button class="suggestion-pill" data-action="factcheck">
             <span class="pill-icon">🛡️</span>
-            <span class="pill-title">Fact-Check Claims</span>
+            <span class="pill-title" data-i18n="emptyState.factcheck">Fact-Check Claims</span>
           </button>
           <button class="suggestion-pill" data-action="code">
             <span class="pill-icon">💻</span>
-            <span class="pill-title">Explain Code & Architecture</span>
+            <span class="pill-title" data-i18n="emptyState.code">Explain Code & Architecture</span>
           </button>
           <button class="suggestion-pill" data-action="image">
             <span class="pill-icon">🎨</span>
-            <span class="pill-title">Generate Image (/image)</span>
+            <span class="pill-title" data-i18n="emptyState.image">Generate Image (/image)</span>
           </button>
         </div>
       </div>
@@ -154,14 +157,14 @@
       <div id="tts-audio-player" class="tts-player-bar hidden"></div>
 
       <!-- Context Length Monitor Bar -->
-      <div id="chat-context-meter" class="context-meter" title="Click to view context usage breakdown">
+      <div id="chat-context-meter" class="context-meter" title="Click to view context usage breakdown" data-i18n-title="contextMeter.title">
         <div class="meter-info">
           <span class="meter-icon">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>
             </svg>
           </span>
-          <span class="meter-label">Context:</span>
+          <span class="meter-label" data-i18n="contextMeter.label">Context:</span>
           <span id="meter-used" class="meter-used">0</span>
           <span class="meter-slash">/</span>
           <span id="meter-total" class="meter-total">160k</span>
@@ -175,37 +178,37 @@
       <!-- Context Breakdown Popover -->
       <div id="context-breakdown-popover" class="context-breakdown-popover hidden">
         <div class="breakdown-header">
-          <span class="breakdown-title">Context Window Details</span>
-          <button id="close-breakdown-btn" class="breakdown-close-btn" title="Close">✕</button>
+          <span class="breakdown-title" data-i18n="contextMeter.detailsTitle">Context Window Details</span>
+          <button id="close-breakdown-btn" class="breakdown-close-btn" title="Close" data-i18n-title="contextMeter.close">✕</button>
         </div>
         <div class="breakdown-content">
           <div class="breakdown-row">
-            <span class="breakdown-label">💬 Chat Messages</span>
+            <span class="breakdown-label" data-i18n="contextMeter.chatMessages">💬 Chat Messages</span>
             <span id="bd-messages-tokens" class="breakdown-val">0 tok</span>
           </div>
           <div class="breakdown-row">
-            <span class="breakdown-label">🌐 Web Page Context</span>
+            <span class="breakdown-label" data-i18n="contextMeter.webPage">🌐 Web Page Context</span>
             <span id="bd-page-tokens" class="breakdown-val">0 tok</span>
           </div>
           <div class="breakdown-row">
-            <span class="breakdown-label">📎 Attached Files</span>
+            <span class="breakdown-label" data-i18n="contextMeter.attachedFiles">📎 Attached Files</span>
             <span id="bd-files-tokens" class="breakdown-val">0 tok</span>
           </div>
           <div class="breakdown-row">
-            <span class="breakdown-label">⚙️ System Prompt</span>
+            <span class="breakdown-label" data-i18n="contextMeter.systemPrompt">⚙️ System Prompt</span>
             <span id="bd-system-tokens" class="breakdown-val">0 tok</span>
           </div>
           <div class="breakdown-row">
-            <span class="breakdown-label">✍️ Active Input Draft</span>
+            <span class="breakdown-label" data-i18n="contextMeter.activeInput">✍️ Active Input Draft</span>
             <span id="bd-input-tokens" class="breakdown-val">0 tok</span>
           </div>
           <div class="breakdown-divider"></div>
           <div class="breakdown-row breakdown-total">
-            <span class="breakdown-label">Total Active Context</span>
+            <span class="breakdown-label" data-i18n="contextMeter.totalContext">Total Active Context</span>
             <span id="bd-total-tokens" class="breakdown-val">0 / 160k (0%)</span>
           </div>
           <div class="breakdown-row breakdown-remaining">
-            <span class="breakdown-label">Remaining Space</span>
+            <span class="breakdown-label" data-i18n="contextMeter.remaining">Remaining Space</span>
             <span id="bd-remaining-tokens" class="breakdown-val">160k tok</span>
           </div>
         </div>
@@ -219,22 +222,22 @@
       <!-- Multi-Tab Selector Popover -->
       <div id="multi-tab-popover" class="multi-tab-popover hidden">
         <div class="popover-header">
-          <span class="popover-title">Attach Open Tabs</span>
-          <button id="close-multi-tab-btn" class="popover-close-btn" title="Close">✕</button>
+          <span class="popover-title" data-i18n="multiTab.title">Attach Open Tabs</span>
+          <button id="close-multi-tab-btn" class="popover-close-btn" title="Close" data-i18n-title="contextMeter.close">✕</button>
         </div>
         <div class="multi-tab-list" id="multi-tab-list">
           <!-- Loaded dynamically -->
         </div>
         <div class="popover-footer">
-          <button id="btn-attach-selected-tabs" class="btn btn-primary btn-sm w-full">Attach Selected Tabs</button>
+          <button id="btn-attach-selected-tabs" class="btn btn-primary btn-sm w-full" data-i18n="multiTab.attachBtn">Attach Selected Tabs</button>
         </div>
       </div>
 
       <!-- Slash Commands Quick Menu -->
       <div id="slash-commands-menu" class="slash-menu hidden">
         <div class="slash-menu-header">
-          <span class="slash-menu-title">Commands</span>
-          <button id="close-slash-menu-btn" class="slash-menu-close-btn" title="Close (Esc)">
+          <span class="slash-menu-title" data-i18n="slashMenu.title">Commands</span>
+          <button id="close-slash-menu-btn" class="slash-menu-close-btn" title="Close (Esc)" data-i18n-title="slashMenu.close">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
@@ -243,27 +246,27 @@
         <div class="slash-items-list">
           <div class="slash-item" data-cmd="/summary">
             <span class="slash-tag">/summary</span>
-            <span class="slash-desc">Summarize active webpage or YouTube video</span>
+            <span class="slash-desc" data-i18n="slashMenu.summaryDesc">Summarize active webpage or YouTube video</span>
           </div>
           <div class="slash-item" data-cmd="/image">
             <span class="slash-tag">/image</span>
-            <span class="slash-desc">Generate AI artwork (Choose model, ratio, style)</span>
+            <span class="slash-desc" data-i18n="slashMenu.imageDesc">Generate AI artwork (Choose model, ratio, style)</span>
           </div>
           <div class="slash-item" data-cmd="/factcheck">
             <span class="slash-tag">/factcheck</span>
-            <span class="slash-desc">Fact-check claims and identify biases</span>
+            <span class="slash-desc" data-i18n="slashMenu.factcheckDesc">Fact-check claims and identify biases</span>
           </div>
           <div class="slash-item" data-cmd="/code">
             <span class="slash-tag">/code</span>
-            <span class="slash-desc">Analyze and debug current page code</span>
+            <span class="slash-desc" data-i18n="slashMenu.codeDesc">Analyze and debug current page code</span>
           </div>
           <div class="slash-item" data-cmd="/chain">
             <span class="slash-tag">/chain</span>
-            <span class="slash-desc">Execute multi-step AI reasoning workflows</span>
+            <span class="slash-desc" data-i18n="slashMenu.chainDesc">Execute multi-step AI reasoning workflows</span>
           </div>
           <div class="slash-item" data-cmd="/clear">
             <span class="slash-tag">/clear</span>
-            <span class="slash-desc">Clear current conversation</span>
+            <span class="slash-desc" data-i18n="slashMenu.clearDesc">Clear current conversation</span>
           </div>
         </div>
       </div>
@@ -273,7 +276,7 @@
         <div id="prompt-buttons-container" class="prompt-buttons-container">
           <!-- Rendered dynamically from storage -->
         </div>
-        <button id="manage-prompts-btn" class="prompt-manage-btn" title="Manage Prompts (Add, Edit, Reorder, Import/Export)">
+        <button id="manage-prompts-btn" class="prompt-manage-btn" title="Manage Prompts (Add, Edit, Reorder, Import/Export)" data-i18n-title="promptsToolbar.manageTitle">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
           </svg>
@@ -282,24 +285,24 @@
 
       <!-- Main Input Box -->
       <div class="input-box-container">
-        <button id="attach-btn" class="attach-btn" title="Attach file (PDF, DOCX, TXT, Images)">
+        <button id="attach-btn" class="attach-btn" title="Attach file (PDF, DOCX, TXT, Images)" data-i18n-title="input.attachFile">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
           </svg>
         </button>
-        <button id="screenshot-btn" class="screenshot-btn" title="Capture Tab Screenshot (Cmd+Shift+S)">
+        <button id="screenshot-btn" class="screenshot-btn" title="Capture Tab Screenshot (Cmd+Shift+S)" data-i18n-title="input.screenshot">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
             <circle cx="12" cy="13" r="4"/>
           </svg>
         </button>
-        <button id="image-studio-btn" class="image-studio-btn" title="Venice Image Studio (Choose model, ratio, style)">
+        <button id="image-studio-btn" class="image-studio-btn" title="Venice Image Studio (Choose model, ratio, style)" data-i18n-title="input.imageStudio">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>
           </svg>
         </button>
         <div class="voice-wrapper">
-          <button id="voice-btn" class="voice-btn" title="Voice typing (Right-click to select language)">
+          <button id="voice-btn" class="voice-btn" title="Voice typing (Right-click to select language)" data-i18n-title="input.voiceTyping">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
               <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
@@ -307,13 +310,13 @@
             </svg>
           </button>
           <div id="voice-lang-popover" class="voice-lang-popover hidden">
-            <div class="voice-lang-popover-header">ხმოვანი აკრეფის ენა</div>
+            <div class="voice-lang-popover-header" data-i18n="input.voiceLangTitle">ხმოვანი აკრეფის ენა</div>
             <div class="voice-lang-list" id="voice-lang-list">
               <!-- Rendered dynamically -->
             </div>
           </div>
         </div>
-        <button id="auto-tts-btn" class="auto-tts-btn" title="ავტომატური გახმოვანება (Auto-Read TTS) — გამორთულია">
+        <button id="auto-tts-btn" class="auto-tts-btn" title="ავტომატური გახმოვანება (Auto-Read TTS) — გამორთულია" data-i18n-title="input.autoTTSOff">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
             <line x1="22" x2="16" y1="9" y2="15"/>
@@ -322,15 +325,15 @@
         </button>
         <input type="file" id="file-upload-input" accept=".pdf,.docx,.txt,.md,.json,.csv,.js,.ts,.py,image/*" multiple hidden>
 
-        <textarea id="message-input" placeholder="Ask anything, type / for commands, or drop files..." rows="1"></textarea>
+        <textarea id="message-input" placeholder="Ask anything, type / for commands, or drop files..." data-i18n-placeholder="input.placeholder" rows="1"></textarea>
 
         <div class="input-actions-right">
-          <button id="send-btn" class="send-btn" title="Send message (Enter)">
+          <button id="send-btn" class="send-btn" title="Send message (Enter)" data-i18n-title="input.send">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>
             </svg>
           </button>
-          <button id="stop-btn" class="stop-btn hidden" title="Stop generating">
+          <button id="stop-btn" class="stop-btn hidden" title="Stop generating" data-i18n-title="input.stop">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect width="14" height="14" x="5" y="5" rx="2"/>
             </svg>

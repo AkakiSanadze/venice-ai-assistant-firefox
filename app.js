@@ -15,6 +15,7 @@ import { PriceModal } from './src/ui/price-modal.js';
 import { runPriceCheck } from './src/models/price-monitor.js';
 import { veniceAPI } from './src/api/venice.js';
 import { Settings, Theme } from './src/storage/settings.js';
+import { initI18n, getLanguage, setLanguage, subscribeLanguage, t } from './src/i18n/translations.js';
 
 class VeniceAssistantApp {
     constructor() {
@@ -29,6 +30,35 @@ class VeniceAssistantApp {
     }
 
     async init() {
+        // 0. Initialize Bilingual Internationalization Subsystem
+        await initI18n();
+
+        const langBtn = document.getElementById('lang-toggle-btn');
+        const langText = document.getElementById('lang-btn-text');
+        const updateLangBtn = (lang) => {
+            if (langText) {
+                langText.textContent = lang === 'ka' ? '🇬🇪 KA' : '🇺🇸 EN';
+            }
+            if (langBtn) {
+                langBtn.title = lang === 'ka' ? 'ენის შეცვლა (Switch to English)' : 'Switch Language (ქართულზე გადართვა)';
+            }
+        };
+        updateLangBtn(getLanguage());
+
+        if (langBtn) {
+            langBtn.onclick = async () => {
+                const nextLang = getLanguage() === 'ka' ? 'en' : 'ka';
+                await setLanguage(nextLang);
+                updateLangBtn(nextLang);
+                await this.updatePriceAlertBanner();
+            };
+        }
+
+        subscribeLanguage((lang) => {
+            updateLangBtn(lang);
+            this.updatePriceAlertBanner();
+        });
+
         // 1. Initialize Theme & Typography with dynamic macOS appearance listener
         Theme.init((resolvedTheme, preference) => {
             console.log(`[Theme] System appearance updated: ${preference} -> ${resolvedTheme}`);
@@ -115,6 +145,11 @@ class VeniceAssistantApp {
         this.priceModal = new PriceModal({
             onPriceAlertDismissed: () => {
                 this.updatePriceAlertBanner();
+            },
+            onSelectModel: (modelId) => {
+                if (this.modelModal) {
+                    this.modelModal.selectModel(modelId);
+                }
             }
         });
 
@@ -144,6 +179,18 @@ class VeniceAssistantApp {
         });
 
         await this.chat.init();
+
+        // Check if a model was selected via notification click
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+            chrome.storage.local.get(['pendingModelSelect']).then(({ pendingModelSelect }) => {
+                if (pendingModelSelect) {
+                    chrome.storage.local.remove(['pendingModelSelect']);
+                    if (this.modelModal) {
+                        this.modelModal.selectModel(pendingModelSelect);
+                    }
+                }
+            }).catch(() => {});
+        }
 
         // Initialize Price Monitoring UI & Listeners
         await this.initPriceMonitoring();
@@ -191,23 +238,36 @@ class VeniceAssistantApp {
         const closeBtn = banner.querySelector('#price-alert-close-btn');
 
         if (viewBtn) {
-            viewBtn.onclick = () => {
-                this.priceModal.open();
+            viewBtn.onclick = async () => {
+                const newModelEvents = await Settings.getNewModelEvents();
+                const unreadNew = (newModelEvents || []).filter(e => e.unread);
+                if (unreadNew.length > 0) {
+                    this.priceModal.open('new-models');
+                } else {
+                    this.priceModal.open('all');
+                }
             };
         }
 
         if (closeBtn) {
             closeBtn.onclick = async () => {
                 banner.classList.add('hidden');
-                await Settings.markPriceChangesAsRead();
+                await Promise.all([
+                    Settings.markPriceChangesAsRead(),
+                    Settings.markNewModelsAsRead()
+                ]);
             };
         }
 
-        // Listen for price changes broadcast from background worker
+        // Listen for price changes, new models, and direct selection broadcast from background worker
         if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
             chrome.runtime.onMessage.addListener((msg) => {
-                if (msg.action === 'priceChangesDetected') {
+                if (msg.action === 'priceChangesDetected' || msg.action === 'newModelsDetected') {
                     this.updatePriceAlertBanner();
+                } else if (msg.action === 'selectModelDirectly' && msg.modelId) {
+                    if (this.modelModal) {
+                        this.modelModal.selectModel(msg.modelId);
+                    }
                 }
             });
         }
@@ -219,18 +279,51 @@ class VeniceAssistantApp {
         const banner = document.getElementById('price-alert-banner');
         if (!banner) return;
 
-        const events = await Settings.getPriceChangeEvents();
-        const unread = events.filter(e => e.unread);
+        const [events, newModelEvents] = await Promise.all([
+            Settings.getPriceChangeEvents(),
+            Settings.getNewModelEvents()
+        ]);
+        const unreadPrices = (events || []).filter(e => e.unread);
+        const unreadNew = (newModelEvents || []).filter(e => e.unread);
 
-        if (unread.length > 0) {
+        if (unreadPrices.length > 0 || unreadNew.length > 0) {
             const textEl = banner.querySelector('#price-alert-text');
-            const favCount = unread.filter(e => e.isFavorite).length;
+            const iconEl = banner.querySelector('.price-alert-icon');
+            const isKa = getLanguage() === 'ka';
 
-            if (textEl) {
-                if (favCount > 0) {
-                    textEl.textContent = `⭐ ${favCount} რჩეული (Favorite) მოდელის ფასი შეიცვალა!`;
-                } else {
-                    textEl.textContent = `🔔 ${unread.length} მოდელის ფასი შეიცვალა`;
+            if (unreadNew.length > 0 && unreadPrices.length > 0) {
+                if (iconEl) iconEl.textContent = '✨';
+                if (textEl) {
+                    textEl.textContent = isKa
+                        ? `დაემატა ${unreadNew.length} ახალი მოდელი და ${unreadPrices.length} ფასის ცვლილება`
+                        : `Added ${unreadNew.length} new model(s) & ${unreadPrices.length} price change(s)`;
+                }
+            } else if (unreadNew.length > 0) {
+                if (iconEl) iconEl.textContent = '✨';
+                if (textEl) {
+                    if (unreadNew.length === 1) {
+                        textEl.textContent = isKa
+                            ? `დაემატა ახალი მოდელი: ${unreadNew[0].name}`
+                            : `New model added: ${unreadNew[0].name}`;
+                    } else {
+                        textEl.textContent = isKa
+                            ? `დაემატა ${unreadNew.length} ახალი მოდელი`
+                            : `${unreadNew.length} new models added`;
+                    }
+                }
+            } else {
+                if (iconEl) iconEl.textContent = '🔔';
+                const favCount = unreadPrices.filter(e => e.isFavorite).length;
+                if (textEl) {
+                    if (favCount > 0) {
+                        textEl.textContent = isKa
+                            ? `⭐ ${favCount} რჩეული (Favorite) მოდელის ფასი შეიცვალა!`
+                            : `⭐ ${favCount} starred model price(s) changed!`;
+                    } else {
+                        textEl.textContent = isKa
+                            ? `🔔 ${unreadPrices.length} მოდელის ფასი შეიცვალა`
+                            : `🔔 ${unreadPrices.length} model price(s) changed`;
+                    }
                 }
             }
             banner.classList.remove('hidden');

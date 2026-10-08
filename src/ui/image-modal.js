@@ -9,6 +9,7 @@ import { modelRegistry } from '../models/registry.js';
 import { Settings } from '../storage/settings.js';
 import { veniceAPI } from '../api/venice.js';
 import { createIcon } from './icons.js';
+import { t, getLanguage, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
 
 export const ASPECT_RATIOS = [
     { id: '1:1', label: '1:1', desc: 'Square', icon: '■' },
@@ -71,9 +72,9 @@ export class ImageModal {
                 <div class="image-studio-header">
                     <div class="image-studio-title">
                         <span class="studio-icon">${createIcon('image', 18)}</span>
-                        <h2>Venice Image Studio</h2>
+                        <h2 data-i18n="imageModal.title">${t('imageModal.title')}</h2>
                     </div>
-                    <button class="icon-btn" id="close-image-studio-btn" title="Close (ESC)">
+                    <button class="icon-btn" id="close-image-studio-btn" title="${t('imageModal.close')}" data-i18n-title="imageModal.close">
                         ${createIcon('x', 18)}
                     </button>
                 </div>
@@ -85,12 +86,12 @@ export class ImageModal {
                         <!-- Prompt Input -->
                         <div class="studio-field">
                             <div class="studio-field-header">
-                                <label for="studio-prompt-input" class="studio-label">Prompt</label>
+                                <label for="studio-prompt-input" class="studio-label" data-i18n="imageModal.promptLabel">${t('imageModal.promptLabel')}</label>
                                 <span id="studio-prompt-count" class="studio-char-count">0 chars</span>
                             </div>
-                            <textarea id="studio-prompt-input" rows="3" placeholder="Describe what you want to visualize in rich detail..." required></textarea>
+                            <textarea id="studio-prompt-input" rows="3" placeholder="${t('imageModal.promptPlaceholder')}" data-i18n-placeholder="imageModal.promptPlaceholder" required></textarea>
                             <div class="studio-prompt-quick-tags">
-                                <span class="quick-tag-label">Add style:</span>
+                                <span class="quick-tag-label" data-i18n="imageModal.addStyle">${t('imageModal.addStyle')}</span>
                                 <button type="button" class="quick-tag-btn" data-append=", 8k resolution, ultra detailed photorealistic, dramatic cinematic lighting">8K Photo</button>
                                 <button type="button" class="quick-tag-btn" data-append=", makoto shinkai studio ghibli anime aesthetic, vibrant sky">Anime</button>
                                 <button type="button" class="quick-tag-btn" data-append=", cyberpunk neon glow, volumetric smoke, octane render">Cyberpunk</button>
@@ -101,7 +102,7 @@ export class ImageModal {
                         <!-- Model Selection with Prices -->
                         <div class="studio-field">
                             <div class="studio-field-header">
-                                <label for="studio-model-select" class="studio-label">Generation Model</label>
+                                <label for="studio-model-select" class="studio-label" data-i18n="imageModal.modelLabel">${t('imageModal.modelLabel')}</label>
                                 <span id="studio-model-price-badge" class="studio-price-pill">$0.03 / image</span>
                             </div>
                             <select id="studio-model-select" class="studio-select">
@@ -113,7 +114,7 @@ export class ImageModal {
                         <!-- Aspect Ratio Selector -->
                         <div class="studio-field">
                             <div class="studio-field-header">
-                                <label class="studio-label">Aspect Ratio / Sizing</label>
+                                <label class="studio-label" data-i18n="imageModal.aspectLabel">${t('imageModal.aspectLabel')}</label>
                                 <span id="studio-aspect-hint" class="studio-hint-badge">1024 × 1024</span>
                             </div>
                             <div class="studio-aspect-grid" id="studio-aspect-grid">
@@ -130,7 +131,7 @@ export class ImageModal {
                         <!-- Resolution Tier (Shown for models that support 1K/2K) -->
                         <div class="studio-field hidden" id="studio-resolution-field">
                             <div class="studio-field-header">
-                                <label class="studio-label">Resolution Tier</label>
+                                <label class="studio-label" data-i18n="imageModal.resolutionLabel">${t('imageModal.resolutionLabel')}</label>
                             </div>
                             <div class="studio-res-pills">
                                 <button type="button" class="res-pill active" data-res="1K">1K Standard</button>
@@ -140,7 +141,7 @@ export class ImageModal {
 
                         <!-- Style Preset Selector -->
                         <div class="studio-field">
-                            <label for="studio-style-select" class="studio-label">Style Preset</label>
+                            <label for="studio-style-select" class="studio-label" data-i18n="imageModal.styleLabel">${t('imageModal.styleLabel')}</label>
                             <select id="studio-style-select" class="studio-select">
                                 ${POPULAR_STYLES.map(s => `
                                     <option value="${s.id}" ${s.id === 'Photographic' ? 'selected' : ''}>${s.label}</option>
@@ -152,17 +153,17 @@ export class ImageModal {
                         <div class="studio-collapsible-section">
                             <button type="button" class="studio-accordion-btn" id="studio-advanced-toggle">
                                 <span class="accordion-arrow">${createIcon('chevronRight', 14)}</span>
-                                <span>Advanced Options (Negative Prompt, Safe Mode)</span>
+                                <span data-i18n="imageModal.advanced">${t('imageModal.advanced')}</span>
                             </button>
                             <div class="studio-advanced-content hidden" id="studio-advanced-content">
                                 <div class="studio-field" style="margin-top: 8px;">
-                                    <label for="studio-negative-prompt" class="studio-label">Negative Prompt (What to avoid)</label>
+                                    <label for="studio-negative-prompt" class="studio-label" data-i18n="imageModal.negativeLabel">${t('imageModal.negativeLabel')}</label>
                                     <input type="text" id="studio-negative-prompt" placeholder="e.g. blurry, bad anatomy, deformed limbs, watermark, text" class="studio-input">
                                 </div>
                                 <div class="studio-toggle-row">
                                     <div class="studio-toggle-info">
-                                        <label class="studio-label">Safe Venice (Content Blur)</label>
-                                        <span class="studio-hint">Automatically blur sensitive or adult generated imagery</span>
+                                        <label class="studio-label" data-i18n="imageModal.safeMode">${t('imageModal.safeMode')}</label>
+                                        <span class="studio-hint" data-i18n="imageModal.safeModeHint">${t('imageModal.safeModeHint')}</span>
                                     </div>
                                     <label class="toggle-switch">
                                         <input type="checkbox" id="studio-safemode-toggle">
@@ -179,15 +180,15 @@ export class ImageModal {
                             <!-- Empty / Placeholder State -->
                             <div class="studio-preview-empty" id="studio-preview-empty">
                                 <span class="preview-empty-icon">${createIcon('image', 42)}</span>
-                                <p class="preview-empty-title">Your artwork will appear here</p>
-                                <span class="preview-empty-subtitle">Select your model, ratio, and hit Generate</span>
+                                <p class="preview-empty-title" data-i18n="imageModal.previewEmptyTitle">${t('imageModal.previewEmptyTitle')}</p>
+                                <span class="preview-empty-subtitle" data-i18n="imageModal.previewEmptySub">${t('imageModal.previewEmptySub')}</span>
                             </div>
 
                             <!-- Loading State -->
                             <div class="studio-preview-loading hidden" id="studio-preview-loading">
                                 <div class="studio-loading-spinner"></div>
                                 <span class="loading-main-text" id="studio-loading-text">Generating with Flux 2 Pro...</span>
-                                <span class="loading-sub-text">Privacy-preserving inference via Venice AI</span>
+                                <span class="loading-sub-text" data-i18n="imageModal.previewPrivacySub">${t('imageModal.previewPrivacySub')}</span>
                             </div>
 
                             <!-- Generated Image -->
@@ -196,11 +197,11 @@ export class ImageModal {
                                 <div class="studio-result-actions">
                                     <a id="studio-download-btn" href="#" download="venice-artwork.png" class="btn btn-secondary btn-sm">
                                         ${createIcon('download', 14)}
-                                        <span>Download</span>
+                                        <span data-i18n="imageModal.download">${t('imageModal.download')}</span>
                                     </a>
                                     <button id="studio-insert-chat-btn" class="btn btn-primary btn-sm">
                                         ${createIcon('send', 14)}
-                                        <span>Send to Chat</span>
+                                        <span data-i18n="imageModal.sendToChat">${t('imageModal.sendToChat')}</span>
                                     </button>
                                 </div>
                             </div>
@@ -214,16 +215,16 @@ export class ImageModal {
                 <!-- Footer Actions -->
                 <div class="image-studio-footer">
                     <div class="studio-footer-summary">
-                        <span class="footer-cost-label">Total Cost:</span>
+                        <span class="footer-cost-label" data-i18n="imageModal.totalCost">${t('imageModal.totalCost')}</span>
                         <strong id="studio-total-cost" class="footer-cost-val">$0.03</strong>
                         <span class="footer-sep">•</span>
                         <span id="studio-footer-meta" class="footer-meta-val">Flux 2 Pro (1:1)</span>
                     </div>
                     <div class="studio-footer-buttons">
-                        <button type="button" id="btn-cancel-studio" class="btn btn-secondary">Close</button>
+                        <button type="button" id="btn-cancel-studio" class="btn btn-secondary" data-i18n="imageModal.close">${t('imageModal.close')}</button>
                         <button type="button" id="btn-submit-studio" class="btn btn-primary">
                             ${createIcon('sparkles', 15)}
-                            <span id="studio-btn-text">Generate Image</span>
+                            <span id="studio-btn-text">${t('imageModal.generate')}</span>
                         </button>
                     </div>
                 </div>
@@ -374,6 +375,12 @@ export class ImageModal {
                 this.close();
             }
         });
+
+        subscribeLanguage(() => {
+            updateDOMTranslations(this.modalEl);
+            this.populateModelsDropdown();
+            this.updateCostUI();
+        });
     }
 
     async open(initialPrompt = '') {
@@ -442,9 +449,9 @@ export class ImageModal {
         };
 
         this.modelSelect.innerHTML =
-            renderGroup('⭐ Popular & Balanced ($0.03 - $0.04)', popular) +
-            renderGroup('⚡ Budget & Fast ($0.01)', budget) +
-            renderGroup('👑 High Quality & Pro ($0.05 - $0.18)', highTier);
+            renderGroup(t('imageModal.groupPopular'), popular) +
+            renderGroup(t('imageModal.groupBudget'), budget) +
+            renderGroup(t('imageModal.groupHigh'), highTier);
 
         // If current selection is not in list, fallback
         if (!imageModels.some(m => m.id === this.selectedModelId)) {
@@ -506,7 +513,7 @@ export class ImageModal {
 
         this.totalCostEl.textContent = `$${cost.toFixed(2)}`;
         this.footerMetaEl.textContent = `${name} (${this.selectedAspectRatio})`;
-        this.btnText.textContent = `Generate Image • $${cost.toFixed(2)}`;
+        this.btnText.textContent = `${t('imageModal.generate')} • $${cost.toFixed(2)}`;
     }
 
     showError(msg) {
@@ -522,7 +529,7 @@ export class ImageModal {
     async handleGenerate() {
         const prompt = this.promptInput.value.trim();
         if (!prompt) {
-            this.showError('Please enter a description for the image.');
+            this.showError(getLanguage() === 'ka' ? 'გთხოვთ შეიყვანოთ სურათის აღწერა (პრომპტი).' : 'Please enter a description for the image.');
             this.promptInput.focus();
             return;
         }
@@ -530,7 +537,7 @@ export class ImageModal {
         this.hideError();
         this.isGenerating = true;
         this.submitBtn.disabled = true;
-        this.btnText.textContent = 'Generating...';
+        this.btnText.textContent = t('imageModal.generating');
 
         const model = modelRegistry.getImageModel(this.selectedModelId);
         const modelName = model?.name || this.selectedModelId;
@@ -540,7 +547,7 @@ export class ImageModal {
         this.previewEmpty.classList.add('hidden');
         this.previewResult.classList.add('hidden');
         this.previewLoading.classList.remove('hidden');
-        this.loadingText.textContent = `Generating with ${modelName} ($${estPrice.toFixed(2)})...`;
+        this.loadingText.textContent = `${t('imageModal.generating')} (${modelName} • $${estPrice.toFixed(2)})...`;
 
         try {
             const imageUrl = await veniceAPI.generateImage({

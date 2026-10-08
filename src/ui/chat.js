@@ -16,6 +16,7 @@ import { estimateTokens, calculateCost, formatTokens, formatCost, formatSpeed, f
 import { PromptStorage } from '../storage/prompts.js';
 import { ChainRunner } from '../workflows/chain-runner.js';
 import { ttsPlayer } from './tts-player.js';
+import { t, getLanguage, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
 
 export const SUPPORTED_VOICE_LANGUAGES = [
     { code: 'ka-GE', label: 'KA', name: 'ქართული', flag: '🇬🇪', placeholder: 'გისმენთ... ისაუბრეთ ქართულად' },
@@ -495,6 +496,14 @@ export class ChatController {
             });
         }
 
+        // Subscribe to interface language changes
+        subscribeLanguage(() => {
+            this.renderMessages();
+            this.renderQuickFavorites();
+            this.updateContextBar();
+            this.updateWebSearchUI();
+        });
+
         // Restore last active conversation or start fresh
         await this.restoreActiveOrNewChat();
     }
@@ -596,17 +605,21 @@ export class ChatController {
 
         if (hasPage) {
             const isYTWithoutTranscript = this.pageContext.type === 'youtube' && !this.pageContext.hasTranscript;
+            const openTranscriptTitle = getLanguage() === 'ka' ? 'YouTube სუბტიტრების პანელის გახსნა გვერდზე' : 'Open YouTube transcript panel on page';
+            const openTranscriptText = getLanguage() === 'ka' ? 'სუბტიტრების გახსნა' : 'Open Transcript';
+            const detachTitle = getLanguage() === 'ka' ? 'გვერდის კონტექსტის მოხსნა' : 'Detach page context';
             html += `
                 <div class="context-pill page-pill ${isYTWithoutTranscript ? 'yt-pill-pending' : ''}">
                     <span class="pill-text">${this.escape(this.pageContext.summary)}</span>
-                    ${isYTWithoutTranscript ? `<button class="pill-action-link" id="btn-manual-open-transcript" title="Open YouTube transcript panel on page">Open Transcript</button>` : ''}
-                    <button class="pill-remove-btn" id="remove-page-context" title="Detach page context">
+                    ${isYTWithoutTranscript ? `<button class="pill-action-link" id="btn-manual-open-transcript" title="${openTranscriptTitle}">${openTranscriptText}</button>` : ''}
+                    <button class="pill-remove-btn" id="remove-page-context" title="${detachTitle}">
                         ${createIcon('x', 13)}
                     </button>
                 </div>
             `;
         }
 
+        const removeFileTitle = getLanguage() === 'ka' ? 'ფაილის წაშლა' : 'Remove file';
         for (let i = 0; i < this.attachedFiles.length; i++) {
             const f = this.attachedFiles[i];
             const thumbHtml = (f.type === 'image' && f.dataUrl)
@@ -616,17 +629,19 @@ export class ChatController {
                 <div class="context-pill file-pill">
                     ${thumbHtml}
                     <span class="pill-text">${this.escape(f.summary || f.name)}</span>
-                    <button class="pill-remove-btn" data-file-idx="${i}" title="Remove file">
+                    <button class="pill-remove-btn" data-file-idx="${i}" title="${removeFileTitle}">
                         ${createIcon('x', 13)}
                     </button>
                 </div>
             `;
         }
 
+        const addTabTitle = getLanguage() === 'ka' ? 'სხვა ღია ჩანართის მიმაგრება' : 'Attach another open tab to compare';
+        const addTabText = getLanguage() === 'ka' ? 'ჩანართის დამატება' : 'Add Tab';
         html += `
-            <button class="context-pill add-tab-pill" id="open-tab-picker-btn" title="Attach another open tab to compare">
+            <button class="context-pill add-tab-pill" id="open-tab-picker-btn" title="${addTabTitle}">
                 ${createIcon('plus', 11)}
-                <span>Add Tab</span>
+                <span>${addTabText}</span>
             </button>
         `;
 
@@ -805,14 +820,15 @@ export class ChatController {
             .map(id => modelRegistry.getModel(id))
             .filter(m => m && m.id && m.id !== 'undefined');
 
+        const isKa = getLanguage() === 'ka';
         if (favModels.length === 0) {
             this.quickFavoritesEl.innerHTML = `
-                <div class="quick-fav-label" title="Favorite models">
+                <div class="quick-fav-label" title="${isKa ? 'რჩეული მოდელები' : 'Favorite models'}">
                     <span class="quick-fav-star-icon">⭐</span>
                 </div>
-                <span class="quick-fav-empty-hint">No favorite models</span>
-                <button class="quick-fav-manage-btn" id="manage-favs-btn" title="Manage Starred Models in Model Picker">
-                    + Add
+                <span class="quick-fav-empty-hint">${isKa ? 'რჩეული მოდელები არ არის' : 'No favorite models'}</span>
+                <button class="quick-fav-manage-btn" id="manage-favs-btn" title="${isKa ? 'რჩეული მოდელების მართვა მოდელების მენიუში' : 'Manage Starred Models in Model Picker'}">
+                    ${isKa ? '+ დამატება' : '+ Add'}
                 </button>
             `;
             const manageBtn = this.quickFavoritesEl.querySelector('#manage-favs-btn');
@@ -824,34 +840,37 @@ export class ChatController {
             return;
         }
 
+        const starredLabel = isKa ? 'რჩეული მოდელი' : 'Starred Model';
+        const unstarTitle = isKa ? 'სწრაფი ზოლიდან მოხსნა' : 'Remove from Quick Favorites';
+
         const pillsHtml = favModels.map(m => {
             const isActive = m.id === this.currentModelId;
             const shortName = modelRegistry.getModelShortLabel(m);
             const priceInfo = m.priceFormatted ? ` • ${m.priceFormatted}` : '';
             return `
                 <div class="quick-fav-pill ${isActive ? 'active' : ''}" 
-                     title="Switch to ${m.name} (${m.contextFormatted || ''}${priceInfo}) - ⭐ Starred Model" 
+                     title="Switch to ${m.name} (${m.contextFormatted || ''}${priceInfo}) - ⭐ ${starredLabel}" 
                      data-fav-id="${m.id}">
                     <span class="quick-fav-name">${shortName}</span>
                     ${isActive ? '<span class="quick-fav-active-dot"></span>' : ''}
-                    <button class="quick-fav-unstar-btn" data-unstar-id="${m.id}" title="Remove from Quick Favorites">×</button>
+                    <button class="quick-fav-unstar-btn" data-unstar-id="${m.id}" title="${unstarTitle}">×</button>
                 </div>
             `;
         }).join('');
 
         this.quickFavoritesEl.innerHTML = `
-            <div class="quick-fav-label" title="Quick 1-click switch to your starred models">
+            <div class="quick-fav-label" title="${isKa ? 'სწრაფი 1-კლიკით გადამრთველი თქვენს რჩეულ მოდელებზე' : 'Quick 1-click switch to your starred models'}">
                 <span class="quick-fav-star-icon">⭐</span>
             </div>
             <div class="quick-fav-list">
                 ${pillsHtml}
             </div>
-            <button class="quick-fav-manage-btn" id="manage-favs-btn" title="Manage Starred Models in Model Picker">
+            <button class="quick-fav-manage-btn" id="manage-favs-btn" title="${isKa ? 'რჩეული მოდელების მართვა მოდელების მენიუში' : 'Manage Starred Models in Model Picker'}">
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                     <line x1="12" y1="5" x2="12" y2="19"></line>
                     <line x1="5" y1="12" x2="19" y2="12"></line>
                 </svg>
-                <span>Edit</span>
+                <span>${isKa ? 'მართვა' : 'Edit'}</span>
             </button>
         `;
 
@@ -966,10 +985,10 @@ export class ChatController {
                 <div class="message user-message" data-idx="${index}">
                     <div class="message-content">${imagesHtml}${this.escape(msg.content)}</div>
                     <div class="user-message-actions">
-                        <button class="user-action-btn copy-user-msg-btn" title="Copy prompt" data-user-idx="${index}">
+                        <button class="user-action-btn copy-user-msg-btn" title="${t('chat.copyPrompt')}" data-user-idx="${index}">
                             ${createIcon('copy', 13)}
                         </button>
-                        <button class="user-action-btn edit-user-msg-btn" title="Edit prompt" data-user-idx="${index}">
+                        <button class="user-action-btn edit-user-msg-btn" title="${t('chat.editPrompt')}" data-user-idx="${index}">
                             ${createIcon('edit', 13)}
                         </button>
                     </div>
@@ -987,7 +1006,7 @@ export class ChatController {
             ? `
                 <div class="message-status-indicator">
                     <span class="status-spinner"></span>
-                    <span>${this.escape(msg.statusText || 'Thinking...')}</span>
+                    <span>${this.escape(msg.statusText || t('chat.thinking'))}</span>
                     <span class="status-dots"><span></span><span></span><span></span></span>
                 </div>
               `
@@ -1014,11 +1033,11 @@ export class ChatController {
                         <div class="image-card-btns">
                             <a href="${msg.content}" download="venice-${meta.modelId || 'artwork'}.png" class="btn btn-secondary btn-xs image-download-btn">
                                 ${createIcon('download', 13)}
-                                <span>Download</span>
+                                <span>${t('chat.downloadImage')}</span>
                             </a>
                             <button type="button" class="btn btn-secondary btn-xs btn-modify-image" data-prompt="${this.escape(meta.prompt || '')}" data-model="${meta.modelId || ''}">
                                 ${createIcon('image', 13)}
-                                <span>Studio</span>
+                                <span>${t('chat.openStudio')}</span>
                             </button>
                         </div>
                     </div>
@@ -1028,7 +1047,7 @@ export class ChatController {
             bodyHtml = `
                 <div class="message-status-indicator image-loading-indicator">
                     <span class="status-spinner"></span>
-                    <span>${this.escape(msg.statusText || 'Generating image...')}</span>
+                    <span>${this.escape(msg.statusText || t('chat.imageGenerating'))}</span>
                     <span class="status-dots"><span></span><span></span><span></span></span>
                 </div>
             `;
@@ -1048,7 +1067,7 @@ export class ChatController {
             const durationStr = formatDuration(m.durationMs);
             const ttsCostHtml = (m.ttsCost !== undefined) ? `
                     <span class="metric-separator">•</span>
-                    <span class="metric-item metric-tts-cost ${m.ttsCost === 0 ? 'metric-tts-free' : ''}" title="${m.ttsCost === 0 ? 'Free Neural TTS (100% უფასო - 0 tokens)' : `TTS Voice Generation Cost: $${Number(m.ttsCost).toFixed(5)} USD`}">
+                    <span class="metric-item metric-tts-cost ${m.ttsCost === 0 ? 'metric-tts-free' : ''}" title="${m.ttsCost === 0 ? t('chat.freeNeuralTTS') : `TTS Voice Generation Cost: $${Number(m.ttsCost).toFixed(5)} USD`}">
                         ${createIcon('volume', 12)}
                         <span>${m.ttsCost === 0 ? 'FREE' : formatCost(m.ttsCost)}</span>
                     </span>
@@ -1078,7 +1097,7 @@ export class ChatController {
                 <div class="message-metrics live-metrics">
                     <span class="metric-item metric-streaming">
                         ${createIcon('zap', 12)}
-                        <span class="live-metric-text">Generating...</span>
+                        <span class="live-metric-text">${t('chat.generating')}</span>
                     </span>
                 </div>
             `;
@@ -1105,8 +1124,8 @@ export class ChatController {
             msg.suggestedQuestions &&
             msg.suggestedQuestions.length > 0
         ) {
-            const isGeo = msg.suggestedQuestions.some(q => /[\u10A0-\u10FF]/.test(q));
-            const titleText = isGeo ? 'შემოთავაზებული შეკითხვები' : 'Suggested Questions';
+            const isGeo = msg.suggestedQuestions.some(q => /[\u10A0-\u10FF]/.test(q)) || getLanguage() === 'ka';
+            const titleText = t('chat.suggestedQuestions');
 
             suggestedQuestionsHtml = `
                 <div class="suggested-questions-container" data-parent-idx="${index}">
@@ -1116,7 +1135,7 @@ export class ChatController {
                     </div>
                     <div class="suggested-questions-list">
                         ${msg.suggestedQuestions.map(q => `
-                            <button type="button" class="suggested-q-card" data-question="${this.escape(q)}" title="${isGeo ? 'დააკლიკეთ გასაგზავნად' : 'Click to send'}">
+                            <button type="button" class="suggested-q-card" data-question="${this.escape(q)}" title="${t('chat.clickToSend')}">
                                 <span class="suggested-q-icon">✦</span>
                                 <span class="suggested-q-text">${this.escape(q)}</span>
                                 <span class="suggested-q-arrow">${createIcon('arrowRight', 12)}</span>
@@ -1140,13 +1159,13 @@ export class ChatController {
                 <div class="message-footer">
                     ${metricsHtml}
                     <div class="message-actions">
-                        <button class="action-btn copy-msg-btn" title="Copy response" data-copy-idx="${index}">
+                        <button class="action-btn copy-msg-btn" title="${t('chat.copyResponse')}" data-copy-idx="${index}">
                             ${createIcon('copy', 14)}
                         </button>
-                        <button class="action-btn tts-msg-btn" title="Listen aloud (TTS)" data-tts-idx="${index}">
+                        <button class="action-btn tts-msg-btn" title="${t('chat.listenTTS')}" data-tts-idx="${index}">
                             ${createIcon('volume', 14)}
                         </button>
-                        <button class="action-btn regen-msg-btn" title="Regenerate" data-regen-idx="${index}">
+                        <button class="action-btn regen-msg-btn" title="${t('chat.regenerate')}" data-regen-idx="${index}">
                             ${createIcon('refresh', 14)}
                         </button>
                     </div>

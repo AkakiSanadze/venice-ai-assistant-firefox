@@ -230,8 +230,12 @@ const DEFAULT_SETTINGS = {
     discoveredModels: {},
     seenNewModels: [],
     priceAlertsEnabled: true,
+    newModelAlertsEnabled: true,
+    backgroundCheckIntervalMinutes: 60,
     lastKnownPrices: {},
     priceChangeEvents: [],
+    newModelEvents: [],
+    language: 'ka',
     discoveryBaselineInitialized: false
 };
 
@@ -575,5 +579,54 @@ export const Settings = {
      */
     async clearPriceChangeEvents() {
         return this.update({ priceChangeEvents: [] });
+    },
+
+    /**
+     * Get list of new model events
+     */
+    async getNewModelEvents() {
+        return this.get('newModelEvents', []);
+    },
+
+    /**
+     * Add new model events to log (keeps newest 50 events)
+     */
+    async addNewModelEvents(events = []) {
+        if (!Array.isArray(events) || events.length === 0) return [];
+        const existing = await this.getNewModelEvents();
+        const updated = [...events, ...existing].slice(0, 50);
+        await this.update({ newModelEvents: updated });
+        return updated;
+    },
+
+    /**
+     * Mark all new model events as read
+     */
+    async markNewModelsAsRead() {
+        const existing = await this.getNewModelEvents();
+        const updated = existing.map(e => ({ ...e, unread: false }));
+        await this.update({ newModelEvents: updated });
+        return updated;
+    },
+
+    /**
+     * Clear all new model events
+     */
+    async clearNewModelEvents() {
+        return this.update({ newModelEvents: [] });
+    },
+
+    /**
+     * Get active language
+     */
+    async getLanguage() {
+        return this.get('language', 'ka');
+    },
+
+    /**
+     * Set active language
+     */
+    async setLanguage(lang) {
+        return this.update({ language: lang === 'en' ? 'en' : 'ka' });
     }
 };

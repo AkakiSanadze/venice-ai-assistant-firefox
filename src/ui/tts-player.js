@@ -20,6 +20,7 @@ import { freeTTS, FREE_TTS_VOICES } from '../api/free-tts.js';
 import { Settings } from '../storage/settings.js';
 import { createIcon } from './icons.js';
 import { calculateTTSCost, formatCost } from '../utils/tokens.js';
+import { t, getLanguage, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
 
 function escapeHtml(str) {
     if (!str) return '';
@@ -333,7 +334,7 @@ export class TTSPlayerController {
                             <span class="tts-bar"></span>
                         </div>
                         <div class="tts-text-info">
-                            <span class="tts-status-text" id="tts-status-text">Ready</span>
+                            <span class="tts-status-text" id="tts-status-text" data-i18n="ttsPlayer.ready">${t('ttsPlayer.ready')}</span>
                             <span class="tts-voice-badge" id="tts-voice-badge">Sky</span>
                             <span class="tts-cost-badge hidden" id="tts-cost-badge" title="TTS synthesis cost">
                                 ${createIcon('coins', 11)}
@@ -344,15 +345,15 @@ export class TTSPlayerController {
 
                     <div class="tts-actions-section">
                         <!-- Playback Speed Pill Button -->
-                        <button class="tts-tool-btn tts-speed-btn" id="tts-speed-btn" title="Playback Speed">1.0x</button>
+                        <button class="tts-tool-btn tts-speed-btn" id="tts-speed-btn" title="${t('ttsPlayer.speed')}" data-i18n-title="ttsPlayer.speed">1.0x</button>
                         
                         <!-- Download Audio Button -->
-                        <button class="tts-tool-btn" id="tts-download-btn" title="Download Audio (MP3)">
+                        <button class="tts-tool-btn" id="tts-download-btn" title="${t('ttsPlayer.download')}" data-i18n-title="ttsPlayer.download">
                             ${createIcon('download', 14)}
                         </button>
 
                         <!-- Close / Stop Button -->
-                        <button class="tts-tool-btn tts-close-btn" id="tts-close-btn" title="Close Audio Player">
+                        <button class="tts-tool-btn tts-close-btn" id="tts-close-btn" title="${t('ttsPlayer.close')}" data-i18n-title="ttsPlayer.close">
                             ${createIcon('x', 14)}
                         </button>
                     </div>
@@ -361,25 +362,25 @@ export class TTSPlayerController {
                 <!-- LOADING PROGRESS BAR (Visible while synthesizing) -->
                 <div class="tts-loading-bar hidden" id="tts-loading-bar">
                     <div class="tts-loading-spinner">${createIcon('loader', 13, 'spin-infinite')}</div>
-                    <span class="tts-loading-msg" id="tts-loading-msg">Synthesizing audio...</span>
-                    <button class="tts-cancel-load-btn" id="tts-cancel-load-btn">Cancel</button>
+                    <span class="tts-loading-msg" id="tts-loading-msg" data-i18n="ttsPlayer.synthesizing">${t('ttsPlayer.synthesizing')}</span>
+                    <button class="tts-cancel-load-btn" id="tts-cancel-load-btn" data-i18n="ttsPlayer.cancel">${t('ttsPlayer.cancel')}</button>
                 </div>
 
                 <!-- MAIN CONTROLS ROW: Play/Pause, Skip, Scrubber, Time, Volume -->
                 <div class="tts-controls-row">
                     <!-- Play / Pause -->
-                    <button class="tts-play-pause-btn" id="tts-play-pause-btn" title="Play / Pause">
+                    <button class="tts-play-pause-btn" id="tts-play-pause-btn" title="${t('ttsPlayer.play')}" data-i18n-title="ttsPlayer.play">
                         ${createIcon('play', 16)}
                     </button>
 
                     <!-- Skip Back 10s -->
-                    <button class="tts-skip-btn" id="tts-skip-back-btn" title="Rewind 10 seconds">
+                    <button class="tts-skip-btn" id="tts-skip-back-btn" title="${t('ttsPlayer.rewind10')}" data-i18n-title="ttsPlayer.rewind10">
                         ${createIcon('skipBack', 14)}
                         <span class="skip-label">10</span>
                     </button>
 
                     <!-- Skip Forward 10s -->
-                    <button class="tts-skip-btn" id="tts-skip-fwd-btn" title="Forward 10 seconds">
+                    <button class="tts-skip-btn" id="tts-skip-fwd-btn" title="${t('ttsPlayer.forward10')}" data-i18n-title="ttsPlayer.forward10">
                         ${createIcon('skipForward', 14)}
                         <span class="skip-label">10</span>
                     </button>
@@ -397,10 +398,10 @@ export class TTSPlayerController {
 
                     <!-- Volume / Mute -->
                     <div class="tts-volume-wrap">
-                        <button class="tts-tool-btn" id="tts-mute-btn" title="Mute / Unmute">
+                        <button class="tts-tool-btn" id="tts-mute-btn" title="${t('ttsPlayer.mute')}" data-i18n-title="ttsPlayer.mute">
                             ${createIcon('volume', 14)}
                         </button>
-                        <input type="range" class="tts-volume-slider" id="tts-volume-slider" min="0" max="1" step="0.05" value="1" title="Volume">
+                        <input type="range" class="tts-volume-slider" id="tts-volume-slider" min="0" max="1" step="0.05" value="1" title="${t('ttsPlayer.volume')}" data-i18n-title="ttsPlayer.volume">
                     </div>
                 </div>
             </div>
@@ -435,7 +436,7 @@ export class TTSPlayerController {
         if (!this.costBadgeEl || !this.costValEl) return;
         if (isFree || costUsd === 0) {
             this.costValEl.textContent = 'FREE';
-            this.costBadgeEl.title = `Free Neural TTS (100% უფასო - ${charCount.toLocaleString()} სიმბოლო)`;
+            this.costBadgeEl.title = t('chat.freeNeuralTTS');
             this.costBadgeEl.classList.add('tts-cost-free');
             this.costBadgeEl.classList.remove('hidden');
         } else {
@@ -479,6 +480,12 @@ export class TTSPlayerController {
 
         // Cancel during loading
         this.cancelLoadBtnEl.onclick = () => this.cancelSynthesis();
+
+        subscribeLanguage(() => {
+            if (this.container) {
+                updateDOMTranslations(this.container);
+            }
+        });
     }
 
     /**
@@ -750,7 +757,7 @@ export class TTSPlayerController {
 
         // Click-to-seek binding: clicking any sentence jumps speech directly to it!
         items.forEach(item => {
-            item.el.title = 'Click to listen from here';
+            item.el.title = t('ttsPlayer.seekTitle');
             item.el.onclick = (e) => {
                 e.stopPropagation();
                 if (this.currentAudio && typeof item.startTime === 'number') {
@@ -1011,7 +1018,7 @@ export class TTSPlayerController {
         this.show();
         this.updateVoiceBadge(this.activeVoice);
         this.updateCostBadge(ttsCost, cleanText.length, isFree);
-        this.statusTextEl.textContent = 'Synthesizing...';
+        this.statusTextEl.textContent = t('ttsPlayer.synthesizing');
         this.timeCurrentEl.textContent = '0:00';
         this.timeTotalEl.textContent = '0:00';
         this.scrubberEl.value = 0;
@@ -1138,7 +1145,7 @@ export class TTSPlayerController {
             this.currentAudio.volume = this.volume;
             this.currentAudio.muted = this.isMuted;
 
-            this.statusTextEl.textContent = 'Playing response';
+            this.statusTextEl.textContent = t('ttsPlayer.playing');
 
             this.currentAudio.onloadedmetadata = () => {
                 const dur = this.currentAudio.duration || merged.duration || this.lastTotalDuration;
@@ -1177,7 +1184,7 @@ export class TTSPlayerController {
             }
             console.error('TTS Playback failed:', err);
             this.setLoadingState(false);
-            this.statusTextEl.textContent = 'Playback failed';
+            this.statusTextEl.textContent = t('ttsPlayer.failed');
             alert(`TTS generation failed: ${err.message}`);
             this.stopAndClose();
         }
@@ -1208,7 +1215,7 @@ export class TTSPlayerController {
             this.currentAudio.playbackRate = this.playbackSpeed;
             this.currentAudio.play().then(() => {
                 this.isPlaying = true;
-                this.statusTextEl.textContent = 'Playing response';
+                this.statusTextEl.textContent = t('ttsPlayer.playing');
                 this.updatePlayPauseUI();
                 this.notifyStateChange('playing');
                 this.handleTimeUpdate();
@@ -1465,12 +1472,12 @@ export class TTSPlayerController {
     /**
      * Toggle loading state in player bar
      */
-    setLoadingState(isLoading, message = 'Synthesizing audio...') {
+    setLoadingState(isLoading, message = t('ttsPlayer.synthesizing')) {
         this.isLoading = isLoading;
         if (isLoading) {
             this.loadingBarEl.classList.remove('hidden');
             this.loadingMsgEl.textContent = message;
-            this.statusTextEl.textContent = 'Synthesizing...';
+            this.statusTextEl.textContent = t('ttsPlayer.synthesizing');
         } else {
             this.loadingBarEl.classList.add('hidden');
         }
@@ -1482,7 +1489,7 @@ export class TTSPlayerController {
     handlePlaybackEnded() {
         this.isPlaying = false;
         this.updatePlayPauseUI();
-        this.statusTextEl.textContent = 'Finished';
+        this.statusTextEl.textContent = t('ttsPlayer.finished');
         this.removeActiveHighlight();
         this.notifyStateChange('ended');
     }

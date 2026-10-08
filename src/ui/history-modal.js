@@ -6,6 +6,7 @@
 import { db } from '../storage/db.js';
 import { Settings } from '../storage/settings.js';
 import { createIcon } from './icons.js';
+import { t, subscribeLanguage, updateDOMTranslations, getLanguage } from '../i18n/translations.js';
 
 export class HistoryModal {
     constructor({ onSelectConversation, onNewChat }) {
@@ -15,6 +16,13 @@ export class HistoryModal {
         this.conversations = [];
 
         this.initDOM();
+
+        subscribeLanguage(() => {
+            updateDOMTranslations(this.modalEl);
+            if (!this.modalEl.classList.contains('hidden')) {
+                this.renderList();
+            }
+        });
     }
 
     initDOM() {
@@ -26,14 +34,14 @@ export class HistoryModal {
             <div class="drawer-content">
                 <div class="drawer-header">
                     <div class="drawer-title-row">
-                        <span class="drawer-title">Chat History</span>
-                        <button class="icon-btn" id="close-history-btn" title="Close">
+                        <span class="drawer-title" data-i18n="historyModal.title">${t('historyModal.title')}</span>
+                        <button class="icon-btn" id="close-history-btn" title="Close" data-i18n-title="contextMeter.close">
                             ${createIcon('x', 18)}
                         </button>
                     </div>
                     <div class="history-search-row">
                         <span class="search-icon">${createIcon('search', 14)}</span>
-                        <input type="text" id="history-search-input" placeholder="Search past conversations...">
+                        <input type="text" id="history-search-input" placeholder="${t('historyModal.searchPlaceholder')}" data-i18n-placeholder="historyModal.searchPlaceholder">
                     </div>
                 </div>
                 <div class="history-list" id="history-list-items" role="list">
@@ -42,11 +50,11 @@ export class HistoryModal {
                 <div class="drawer-footer">
                     <button class="btn btn-secondary w-full" id="new-chat-drawer-btn">
                         ${createIcon('plus', 16)}
-                        <span>Start New Chat</span>
+                        <span data-i18n="historyModal.startNewChat">${t('historyModal.startNewChat')}</span>
                     </button>
                     <button class="btn btn-danger-ghost w-full" id="clear-all-history-btn">
                         ${createIcon('trash', 14)}
-                        <span>Clear All History</span>
+                        <span data-i18n="historyModal.clearAllHistory">${t('historyModal.clearAllHistory')}</span>
                     </button>
                 </div>
             </div>
@@ -69,7 +77,7 @@ export class HistoryModal {
         };
 
         this.modalEl.querySelector('#clear-all-history-btn').onclick = async () => {
-            if (confirm('Are you sure you want to delete all chat history?')) {
+            if (confirm(t('historyModal.clearConfirm'))) {
                 await db.clearAllConversations();
                 await Settings.setActiveConversationId('new');
                 this.conversations = [];
@@ -100,15 +108,17 @@ export class HistoryModal {
         if (this.conversations.length === 0) {
             this.listEl.innerHTML = `
                 <div class="history-empty">
-                    <span>No conversations found.</span>
+                    <span>${this.searchInput.value.trim() ? t('historyModal.noResults') : t('historyModal.empty')}</span>
                 </div>
             `;
             return;
         }
 
+        const isKa = getLanguage() === 'ka';
         this.listEl.innerHTML = this.conversations.map(conv => {
             const dateStr = this.formatDate(conv.updatedAt);
             const isPinned = !!conv.isPinned;
+            const msgsText = isKa ? 'შეტყობინება' : 'messages';
 
             return `
                 <div class="history-item ${isPinned ? 'pinned' : ''}" data-id="${conv.id}">
@@ -119,14 +129,14 @@ export class HistoryModal {
                         <div class="history-item-meta">
                             <span>${dateStr}</span>
                             <span>•</span>
-                            <span>${conv.messageCount} messages</span>
+                            <span>${conv.messageCount} ${msgsText}</span>
                         </div>
                     </div>
                     <div class="history-item-actions">
-                        <button class="icon-btn-sm pin-btn ${isPinned ? 'active' : ''}" title="${isPinned ? 'Unpin' : 'Pin to top'}" data-pin-id="${conv.id}">
+                        <button class="icon-btn-sm pin-btn ${isPinned ? 'active' : ''}" title="${isPinned ? (isKa ? 'მოხსნა' : 'Unpin') : (isKa ? 'დამაგრება' : 'Pin to top')}" data-pin-id="${conv.id}">
                             ${createIcon('pin', 14)}
                         </button>
-                        <button class="icon-btn-sm del-btn" title="Delete conversation" data-del-id="${conv.id}">
+                        <button class="icon-btn-sm del-btn" title="${isKa ? 'საუბრის წაშლა' : 'Delete conversation'}" data-del-id="${conv.id}">
                             ${createIcon('trash', 14)}
                         </button>
                     </div>
@@ -148,7 +158,7 @@ export class HistoryModal {
                 }
 
                 if (delBtn) {
-                    if (confirm('Delete this chat?')) {
+                    if (confirm(t('historyModal.deleteConfirm'))) {
                         await db.deleteConversation(id);
                         const activeId = await Settings.getActiveConversationId();
                         if (activeId === id) {
@@ -172,12 +182,13 @@ export class HistoryModal {
 
     formatDate(timestamp) {
         if (!timestamp) return '';
+        const isKa = getLanguage() === 'ka';
         const now = Date.now();
         const diffDays = Math.floor((now - timestamp) / (1000 * 60 * 60 * 24));
-        if (diffDays === 0) return 'Today';
-        if (diffDays === 1) return 'Yesterday';
-        if (diffDays < 7) return `${diffDays}d ago`;
-        return new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        if (diffDays === 0) return isKa ? 'დღეს' : 'Today';
+        if (diffDays === 1) return isKa ? 'გუშინ' : 'Yesterday';
+        if (diffDays < 7) return isKa ? `${diffDays} დღის წინ` : `${diffDays}d ago`;
+        return new Date(timestamp).toLocaleDateString(isKa ? 'ka-GE' : 'en-US', { month: 'short', day: 'numeric' });
     }
 
     escape(str = '') {

@@ -7,6 +7,7 @@
 import { modelRegistry, MODEL_CATEGORIES } from '../models/registry.js';
 import { Settings } from '../storage/settings.js';
 import { createIcon } from './icons.js';
+import { t, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
 
 export class ModelModal {
     constructor({ onModelSelect, onFavoritesChange }) {
@@ -21,6 +22,14 @@ export class ModelModal {
         this.modalEl = null;
 
         this.initDOM();
+
+        subscribeLanguage(() => {
+            updateDOMTranslations(this.modalEl);
+            if (this.isOpen()) {
+                this.renderCategories();
+                this.renderList();
+            }
+        });
     }
 
     initDOM() {
@@ -36,7 +45,7 @@ export class ModelModal {
                 <div class="model-modal-header">
                     <div class="model-search-bar">
                         <span class="search-icon">${createIcon('search', 16)}</span>
-                        <input type="text" id="model-search-input" placeholder="Search 30+ Venice models (e.g. reasoning, coder, opus)..." autocomplete="off" spellcheck="false">
+                        <input type="text" id="model-search-input" placeholder="${t('modelModal.searchPlaceholder')}" data-i18n-placeholder="modelModal.searchPlaceholder" autocomplete="off" spellcheck="false">
                         <kbd class="kbd-hint">ESC</kbd>
                     </div>
                     <div class="model-category-pills" id="model-category-pills">
@@ -48,7 +57,7 @@ export class ModelModal {
                 </div>
                 <div class="model-modal-footer">
                     <div class="modal-footer-tip">
-                        <span>Tip: Press <strong>Cmd+M</strong> / <strong>Ctrl+M</strong> anytime to switch</span>
+                        <span data-i18n="modelModal.footerTip" data-i18n-html="true">${t('modelModal.footerTip')}</span>
                     </div>
                     <div class="modal-footer-stats" id="model-footer-stats">
                         0 models available
@@ -128,12 +137,25 @@ export class ModelModal {
     }
 
     renderCategories() {
+        const catMap = {
+            favorites: t('modelModal.starred'),
+            all: t('modelModal.all'),
+            new: t('modelModal.new'),
+            reasoning: t('modelModal.reasoning'),
+            coding: t('modelModal.coding'),
+            fast: t('modelModal.fast'),
+            vision: t('modelModal.vision'),
+            image: t('modelModal.images'),
+            uncensored: t('modelModal.uncensored')
+        };
+
         this.pillsContainer.innerHTML = MODEL_CATEGORIES.map(cat => {
             const isActive = this.currentCategory === cat.id;
+            const displayName = catMap[cat.id] || cat.name;
             return `
                 <button class="category-pill ${isActive ? 'active' : ''}" data-cat="${cat.id}">
                     <span class="cat-icon">${cat.icon}</span>
-                    <span class="cat-name">${cat.name}</span>
+                    <span class="cat-name">${displayName}</span>
                 </button>
             `;
         }).join('');
@@ -155,7 +177,7 @@ export class ModelModal {
             favorites: this.favorites
         });
 
-        this.footerStats.textContent = `${this.filteredModels.length} models found`;
+        this.footerStats.textContent = t('modelModal.modelsAvailable', { n: this.filteredModels.length });
 
         if (this.filteredModels.length === 0) {
             const emptyMsg = this.currentCategory === 'favorites'

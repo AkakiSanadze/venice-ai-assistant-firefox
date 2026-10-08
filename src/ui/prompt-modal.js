@@ -6,6 +6,7 @@
 
 import { PromptStorage } from '../storage/prompts.js';
 import { createIcon } from './icons.js';
+import { t, getLanguage, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
 
 export class PromptModal {
     constructor({ onPromptsChange }) {
@@ -31,10 +32,10 @@ export class PromptModal {
                 <div class="prompt-dialog-header">
                     <div class="prompt-header-title">
                         <span class="prompt-header-icon">${createIcon('fileText', 18)}</span>
-                        <h2>Prompt Manager</h2>
+                        <h2 data-i18n="promptModal.title">${t('promptModal.title')}</h2>
                         <span id="prompt-count-badge" class="prompt-count-badge">0</span>
                     </div>
-                    <button class="icon-btn" id="close-prompt-modal-btn" title="Close">
+                    <button class="icon-btn" id="close-prompt-modal-btn" title="${t('promptModal.cancel')}" data-i18n-title="promptModal.cancel">
                         ${createIcon('x', 18)}
                     </button>
                 </div>
@@ -42,36 +43,36 @@ export class PromptModal {
                 <div class="prompt-modal-toolbar">
                     <div class="prompt-search-box">
                         <span class="search-icon">${createIcon('search', 14)}</span>
-                        <input type="text" id="prompt-search-input" placeholder="Search prompts by name or content...">
+                        <input type="text" id="prompt-search-input" placeholder="${t('promptModal.searchPlaceholder')}" data-i18n-placeholder="promptModal.searchPlaceholder">
                     </div>
                     <button id="btn-show-add-prompt" class="btn btn-primary btn-sm">
                         ${createIcon('plus', 14)}
-                        <span>New Prompt</span>
+                        <span data-i18n="promptModal.newPrompt">${t('promptModal.newPrompt')}</span>
                     </button>
                 </div>
 
                 <!-- Add / Edit Form (Hidden by default) -->
                 <div id="prompt-form-container" class="prompt-form-container hidden">
                     <div class="prompt-form-header">
-                        <span id="prompt-form-title" class="prompt-form-title">Create New Prompt</span>
-                        <button id="btn-cancel-prompt-form" class="icon-btn-subtle" title="Cancel">
+                        <span id="prompt-form-title" class="prompt-form-title" data-i18n="promptModal.createTitle">${t('promptModal.createTitle')}</span>
+                        <button id="btn-cancel-prompt-form" class="icon-btn-subtle" title="${t('promptModal.cancel')}" data-i18n-title="promptModal.cancel">
                             ${createIcon('x', 14)}
                         </button>
                     </div>
                     <form id="prompt-edit-form" class="prompt-edit-form">
                         <input type="hidden" id="prompt-form-id">
                         <div class="form-row">
-                            <label for="prompt-form-name">Button Label / Short Name</label>
-                            <input type="text" id="prompt-form-name" placeholder="e.g. 1, ესსე, Summary, Code..." required maxlength="25">
-                            <span class="form-hint">Displayed on the 1-click button in the chat interface.</span>
+                            <label for="prompt-form-name" data-i18n="promptModal.labelName">${t('promptModal.labelName')}</label>
+                            <input type="text" id="prompt-form-name" placeholder="${t('promptModal.labelNamePlaceholder')}" data-i18n-placeholder="promptModal.labelNamePlaceholder" required maxlength="25">
+                            <span class="form-hint" data-i18n="promptModal.labelNameHint">${t('promptModal.labelNameHint')}</span>
                         </div>
                         <div class="form-row">
-                            <label for="prompt-form-text">Prompt Instructions</label>
-                            <textarea id="prompt-form-text" rows="4" placeholder="Enter instructions. When on YouTube, transcript will be attached automatically..." required></textarea>
+                            <label for="prompt-form-text" data-i18n="promptModal.labelText">${t('promptModal.labelText')}</label>
+                            <textarea id="prompt-form-text" rows="4" placeholder="${t('promptModal.labelTextPlaceholder')}" data-i18n-placeholder="promptModal.labelTextPlaceholder" required></textarea>
                         </div>
                         <div class="form-actions">
-                            <button type="button" id="btn-form-cancel" class="btn btn-secondary btn-sm">Cancel</button>
-                            <button type="submit" id="btn-form-save" class="btn btn-primary btn-sm">Save Prompt</button>
+                            <button type="button" id="btn-form-cancel" class="btn btn-secondary btn-sm" data-i18n="promptModal.cancel">${t('promptModal.cancel')}</button>
+                            <button type="submit" id="btn-form-save" class="btn btn-primary btn-sm" data-i18n="promptModal.savePrompt">${t('promptModal.savePrompt')}</button>
                         </div>
                     </form>
                 </div>
@@ -86,18 +87,18 @@ export class PromptModal {
                     <div class="footer-left-actions">
                         <button id="btn-export-prompts" class="btn btn-secondary btn-xs" title="Export all prompts to JSON file">
                             ${createIcon('download', 12)}
-                            <span>Export JSON</span>
+                            <span data-i18n="promptModal.exportJson">${t('promptModal.exportJson')}</span>
                         </button>
                         <button id="btn-import-prompts" class="btn btn-secondary btn-xs" title="Import prompts from JSON file">
                             ${createIcon('paperclip', 12)}
-                            <span>Import JSON</span>
+                            <span data-i18n="promptModal.importJson">${t('promptModal.importJson')}</span>
                         </button>
                         <input type="file" id="prompt-import-file" accept=".json" hidden>
                     </div>
                     <div class="footer-right-actions">
-                        <button id="btn-reset-prompts" class="btn btn-ghost btn-xs text-danger" title="Restore the 18 default analysis prompts">
+                        <button id="btn-reset-prompts" class="btn btn-ghost btn-xs text-danger" title="${t('promptModal.resetConfirm')}">
                             ${createIcon('refresh', 12)}
-                            <span>Reset Defaults</span>
+                            <span data-i18n="promptModal.resetDefaults">${t('promptModal.resetDefaults')}</span>
                         </button>
                     </div>
                 </div>
@@ -161,11 +162,16 @@ export class PromptModal {
 
         // Reset to Defaults
         this.modalEl.querySelector('#btn-reset-prompts').onclick = async () => {
-            if (confirm('Are you sure you want to restore the 18 default analysis prompts? This will overwrite current custom changes.')) {
+            if (confirm(t('promptModal.resetConfirm'))) {
                 await PromptStorage.resetDefaults();
                 await this.refresh();
             }
         };
+
+        subscribeLanguage(() => {
+            updateDOMTranslations(this.modalEl);
+            this.renderList();
+        });
     }
 
     async open() {
@@ -208,7 +214,7 @@ export class PromptModal {
         if (filtered.length === 0) {
             listEl.innerHTML = `
                 <div class="prompt-empty-state">
-                    <p>${this.searchQuery ? 'No prompts matching your search.' : 'No prompts saved yet.'}</p>
+                    <p>${this.searchQuery ? t('promptModal.noSearchMatch') : t('promptModal.empty')}</p>
                 </div>
             `;
             return;
@@ -224,10 +230,10 @@ export class PromptModal {
 
             itemEl.innerHTML = `
                 <div class="prompt-item-reorder">
-                    <button class="icon-btn-subtle btn-move-up" title="Move Up" ${isFirst ? 'disabled' : ''}>
+                    <button class="icon-btn-subtle btn-move-up" title="${t('promptModal.moveUp')}" ${isFirst ? 'disabled' : ''}>
                         ${createIcon('arrowUp', 12)}
                     </button>
-                    <button class="icon-btn-subtle btn-move-down" title="Move Down" ${isLast ? 'disabled' : ''}>
+                    <button class="icon-btn-subtle btn-move-down" title="${t('promptModal.moveDown')}" ${isLast ? 'disabled' : ''}>
                         ${createIcon('arrowDown', 12)}
                     </button>
                 </div>
@@ -235,7 +241,7 @@ export class PromptModal {
                 <div class="prompt-item-main">
                     <div class="prompt-item-top">
                         <span class="prompt-pill-badge">${this.escapeHTML(prompt.name)}</span>
-                        <span class="prompt-len-hint">${prompt.text.length} chars</span>
+                        <span class="prompt-len-hint">${prompt.text.length} ${t('promptModal.chars')}</span>
                     </div>
                     <div class="prompt-item-snippet" title="${this.escapeHTML(prompt.text)}">
                         ${this.escapeHTML(prompt.text)}
@@ -243,13 +249,13 @@ export class PromptModal {
                 </div>
 
                 <div class="prompt-item-actions">
-                    <button class="icon-btn-subtle btn-edit" title="Edit Prompt">
+                    <button class="icon-btn-subtle btn-edit" title="${t('promptModal.editTitle')}">
                         ${createIcon('edit', 14)}
                     </button>
-                    <button class="icon-btn-subtle btn-copy" title="Duplicate Prompt">
+                    <button class="icon-btn-subtle btn-copy" title="${t('promptModal.duplicate')}">
                         ${createIcon('copy', 14)}
                     </button>
-                    <button class="icon-btn-subtle btn-delete text-danger" title="Delete Prompt">
+                    <button class="icon-btn-subtle btn-delete text-danger" title="${t('promptModal.delete')}">
                         ${createIcon('trash', 14)}
                     </button>
                 </div>
@@ -276,7 +282,7 @@ export class PromptModal {
             };
 
             itemEl.querySelector('.btn-delete').onclick = async () => {
-                if (confirm(`Are you sure you want to delete prompt "${prompt.name}"?`)) {
+                if (confirm(t('promptModal.deleteConfirm', { name: prompt.name }))) {
                     await PromptStorage.delete(prompt.id);
                     await this.refresh();
                 }
@@ -295,13 +301,13 @@ export class PromptModal {
 
         if (prompt) {
             this.editingPromptId = prompt.id;
-            titleEl.textContent = 'Edit Prompt';
+            titleEl.textContent = t('promptModal.editTitle');
             idInput.value = prompt.id;
             nameInput.value = prompt.name;
             textInput.value = prompt.text;
         } else {
             this.editingPromptId = null;
-            titleEl.textContent = 'Create New Prompt';
+            titleEl.textContent = t('promptModal.createTitle');
             idInput.value = '';
             nameInput.value = '';
             textInput.value = '';
@@ -325,7 +331,7 @@ export class PromptModal {
         const text = textInput.value.trim();
 
         if (!name || !text) {
-            alert('Prompt button label and text cannot be empty.');
+            alert(t('promptModal.validationEmpty'));
             return;
         }
 

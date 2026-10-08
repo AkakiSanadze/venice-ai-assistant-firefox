@@ -1,0 +1,748 @@
+/**
+ * src/i18n/translations.js
+ * Comprehensive Bilingual Internationalization (i18n) Engine
+ * Supports Georgian (ka) and English (en).
+ */
+
+import { Settings } from '../storage/settings.js';
+
+export const TRANSLATIONS = {
+    ka: {
+        header: {
+            modelPillTitle: 'დააჭირეთ ან გამოიყენეთ Cmd+M მოდელის შესაცვლელად',
+            webSearchOn: 'ვებ-ძიება: ჩართულია',
+            webSearchOff: 'ვებ-ძიება: გამორთულია',
+            newChat: 'ახალი ჩათი (Ctrl+N)',
+            history: 'ჩათის ისტორია',
+            export: 'ჩათის ექსპორტი & გაზიარება',
+            settings: 'პარამეტრები',
+            langSwitch: 'ენის შეცვლა (Switch to English)'
+        },
+        export: {
+            copyMarkdown: 'Markdown-ის კოპირება',
+            copyMarkdownSub: 'მთელი საუბრის კოპირება ბუფერში',
+            exportMd: 'Markdown (.md) ექსპორტი',
+            exportMdSub: 'დაფორმატებული ფაილი პრომპტებითა და მსჯელობით',
+            exportTxt: 'ტექსტური (.txt) ექსპორტი',
+            exportTxtSub: 'სუფთა ტექსტი მარკირების გარეშე',
+            exportJson: 'JSON (.json) ექსპორტი',
+            exportJsonSub: 'სტრუქტურირებული არქივი მეტრიკებით'
+        },
+        priceAlert: {
+            bannerText: 'მოდელების ფასები შეიცვალა',
+            viewBtn: 'ნახვა',
+            closeBtn: 'დახურვა',
+            modalTitle: 'მოდელების განახლებები და ფასები (მონიტორინგი)',
+            modalDesc: 'Venice AI-ის ახალი მოდელების აღმოჩენა და ფასების ცვლილებების ისტორია.',
+            tabAll: 'ყველა ცვლილება',
+            tabNewModels: '✨ ახალი მოდელები',
+            tabFavorites: '⭐ რჩეულები',
+            tabDecreased: '📉 გაიაფდა',
+            tabIncreased: '📈 გაძვირდა',
+            markAllRead: 'ყველას მონიშვნა წაკითხულად',
+            clearHistory: 'ისტორიის გასუფთავება',
+            doneBtn: 'დახურვა',
+            noChanges: 'ფასების ცვლილება ჯერ არ დაფიქსირებულა',
+            noNewModels: 'ახალი მოდელები ჯერ არ დამატებულა',
+            prompt: 'პრომპტი',
+            completion: 'გენერაცია',
+            perMillion: '/ 1M tok',
+            free: 'უფასო',
+            clearConfirm: 'ნამდვილად გსურთ ისტორიის წაშლა?',
+            selectModel: 'არჩევა',
+            imageType: '🎨 სურათი',
+            textType: '💬 ტექსტი',
+            starredBadge: '⭐ რჩეული',
+            noChangesSub: 'ბოლო შემოწმებისას მოდელების ფასები უცვლელია.',
+            noNewModelsSub: 'Venice AI-ის კატალოგში ბოლო შემოწმებისას ახალი მოდელი არ დამატებულა.',
+            noFilterResults: 'შერჩეული ფილტრით ცვლილებები ვერ მოიძებნა.'
+        },
+        setupBanner: {
+            text: '🔑 <strong>საჭიროა API გასაღები</strong> — დაამატეთ თქვენი Venice AI გასაღები საუბრის დასაწყებად.',
+            btn: 'გამართვა'
+        },
+        emptyState: {
+            subtitle: 'კონფიდენციალური, შეუზღუდავი ინტელექტი პირდაპირ თქვენს ბრაუზერში.',
+            summarize: 'გვერდის / ვიდეოს შეჯამება',
+            factcheck: 'ფაქტების გადამოწმება',
+            code: 'კოდის & არქიტექტურის ახსნა',
+            image: 'სურათის გენერაცია (/image)'
+        },
+        contextMeter: {
+            label: 'კონტექსტი:',
+            title: 'დააკლიკეთ კონტექსტის დეტალების სანახავად',
+            detailsTitle: 'კონტექსტის ფანჯრის დეტალები',
+            close: 'დახურვა',
+            chatMessages: '💬 ჩათის შეტყობინებები',
+            webPage: '🌐 ვებ-გვერდის კონტექსტი',
+            attachedFiles: '📎 მიმაგრებული ფაილები',
+            systemPrompt: '⚙️ სისტემური ინსტრუქცია',
+            activeInput: '✍️ შეყვანილი ტექსტი',
+            totalContext: 'სულ აქტიური კონტექსტი',
+            remaining: 'დარჩენილი სივრცე'
+        },
+        multiTab: {
+            title: 'ღია ჩანართების მიმაგრება',
+            attachBtn: 'არჩეული ჩანართების მიმაგრება',
+            loading: 'იტვირთება ღია ჩანართები...',
+            empty: 'სხვა ღია ვებ-ჩანართები არ მოიძებნა.'
+        },
+        slashMenu: {
+            title: 'ბრძანებები',
+            close: 'დახურვა (Esc)',
+            summaryDesc: 'აქტიური ვებ-გვერდის ან YouTube ვიდეოს შეჯამება',
+            imageDesc: 'AI ნახატის გენერაცია (მოდელი, პროპორცია, სტილი)',
+            factcheckDesc: 'ფაქტების გადამოწმება და მიკერძოების ანალიზი',
+            codeDesc: 'მიმდინარე გვერდის კოდის ანალიზი და დებაგი',
+            chainDesc: 'მრავალსაფეხურიანი ლოგიკური აზროვნების ჯაჭვები',
+            clearDesc: 'მიმდინარე საუბრის გასუფთავება'
+        },
+        promptsToolbar: {
+            manageTitle: 'პრომპტების მართვა (დამატება, რედაქტირება, ექსპორტი)'
+        },
+        input: {
+            attachFile: 'ფაილის მიმაგრება (PDF, DOCX, TXT, სურათები)',
+            screenshot: 'ეკრანის ანაბეჭდის გადაღება (Cmd+Shift+S)',
+            imageStudio: 'Venice სურათების სტუდია (მოდელი, პროპორცია, სტილი)',
+            voiceTyping: 'ხმოვანი აკრეფა (მარჯვენა კლიკი ენის ასარჩევად)',
+            voiceLangTitle: 'ხმოვანი აკრეფის ენა',
+            autoTTSOn: 'ავტომატური გახმოვანება (Auto-Read TTS) — ჩართულია',
+            autoTTSOff: 'ავტომატური გახმოვანება (Auto-Read TTS) — გამორთულია',
+            placeholder: 'იკითხეთ რაც გსურთ, აკრიფეთ / ბრძანებებისთვის ან ჩააგდეთ ფაილები...',
+            send: 'შეტყობინების გაგზავნა (Enter)',
+            stop: 'გენერირების შეჩერება'
+        },
+        chat: {
+            copyPrompt: 'პრომპტის კოპირება',
+            editPrompt: 'პრომპტის რედაქტირება',
+            copyResponse: 'პასუხის კოპირება',
+            listenTTS: 'მოსმენა (TTS)',
+            regenerate: 'თავიდან გენერაცია',
+            downloadImage: 'ჩამოტვირთვა',
+            openStudio: 'სტუდია',
+            suggestedQuestions: 'შემოთავაზებული შეკითხვები',
+            clickToSend: 'დააკლიკეთ გასაგზავნად',
+            generating: 'გენერირება...',
+            thinking: 'ფიქრობს...',
+            imageGenerating: 'სურათი გენერირდება...',
+            copied: 'დაკოპირდა!',
+            copy: 'კოპირება',
+            toastCopied: 'დაკოპირდა გაცვლის ბუფერში!',
+            toastChatCleared: 'საუბარი გასუფთავდა',
+            toastModelSwitched: 'არჩეულია მოდელი: ',
+            error: 'შეცდომა',
+            freeNeuralTTS: 'Free Neural TTS (100% უფასო - 0 ტოკენი)'
+        },
+        settings: {
+            title: 'პარამეტრები',
+            language: 'ინტერფეისის ენა (Interface Language)',
+            langGeorgian: '🇬🇪 ქართული',
+            langEnglish: '🇺🇸 English',
+            apiKeyLabel: 'Venice AI API გასაღები',
+            apiKeyPlaceholder: 'შეიყვანეთ თქვენი Venice API გასაღები (sk-...)',
+            apiKeySave: 'შენახვა',
+            apiKeyHint: 'მიიღეთ API გასაღები <a href="https://venice.ai/settings/api" target="_blank" rel="noopener">venice.ai</a>-დან. ინახება უსაფრთხოდ თქვენს მოწყობილობაზე.',
+            appearanceTheme: 'გაფორმების თემა',
+            dark: 'მუქი',
+            light: 'ნათელი',
+            systemTheme: 'სისტემური',
+            fontFamily: 'შრიფტი (Font Family)',
+            resetTypography: 'საწყისი (Reset)',
+            customFontPlaceholder: 'შეიყვანეთ შრიფტის სახელი (მაგ. BPG Nino Mtavruli, FiraGO, Cascadia Code)',
+            fontSize: 'ტექსტის ზომა (Font Size)',
+            livePreview: 'გადახედვა (Live Preview)',
+            previewKa: '🇬🇪 ვენისი AI ასისტენტი: უსაფრთხო, სწრაფი და შეუზღუდავი ინტელექტი.',
+            previewEn: '🇺🇸 Venice AI Assistant: Private intelligence directly in Chrome.',
+            quickFavs: 'რჩეული მოდელების პანელი',
+            quickFavsHint: '1-კლიკით მოდელების გადამრთველი ზოლი ჰედერის ქვემოთ',
+            quickPrompts: 'სწრაფი პრომპტების ღილაკები',
+            quickPromptsHint: '1-კლიკით პრომპტების ღილაკების პანელი ტექსტის ველის ზემოთ',
+            managePromptsBtn: 'პრომპტების მართვა',
+            suggestedQuestions: 'შემოთავაზებული შეკითხვები (Suggested Questions)',
+            suggestedQuestionsHint: 'ასისტენტის პასუხის ბოლოს 3 ჭკვიანი გაგრძელების კითხვის ჩვენება',
+            priceAlerts: 'ფასების მონიტორინგი (Price Alerts)',
+            priceAlertsHint: 'შეტყობინება Venice AI-ის მოდელების ფასების ცვლილებისას (გაიაფება / გაძვირება)',
+            newModelAlerts: 'ახალი მოდელების შეტყობინება (New Model Alerts)',
+            newModelAlertsHint: 'შეტყობინება Venice AI-ის კატალოგში ახალი მოდელის დამატებისას',
+            checkInterval: 'შემოწმების ინტერვალი (Check Interval)',
+            checkInterval1h: 'ყოველ 1 საათში (ნაგულისხმევი)',
+            checkInterval3h: 'ყოველ 3 საათში',
+            checkInterval6h: 'ყოველ 6 საათში',
+            checkInterval12h: 'ყოველ 12 საათში',
+            checkIntervalHint: 'ფონური შემოწმება მუშაობს საიდბარის გახსნის გარეშეც.',
+            ttsEngine: 'გახმოვანების ძრავი (TTS Engine)',
+            ttsEngineHint: '🆓 Free Neural AI უზრუნველყოფს ქართულ და მრავალენოვან სტუდიურ გახმოვანებას ტოკენების ხარჯვის გარეშე.',
+            ttsVoice: 'ნაგულისხმევი ხმა (Default Voice)',
+            testVoice: 'ხმის ტესტი',
+            testingVoice: 'იკვრება...',
+            autoReadTTS: 'ავტომატური გახმოვანება (Auto-Read Responses)',
+            autoReadTTSHint: 'ასისტენტის პასუხის დასრულებისთანავე ტექსტი ავტომატურად გაჟღერდება TTS ხმით',
+            voiceLang: 'მიკროფონის ენა (Voice Dictation Language)',
+            voiceLangHint: 'ხმოვანი აკრეფის ამოცნობის ენა მიკროფონით საუბრისას.',
+            persona: 'AI როლი / პერსონა (AI Persona)',
+            personaHint: 'განსაზღვრავს ასისტენტის ძირითად ხასიათსა და ექსპერტიზას.',
+            systemPrompt: 'საკუთარი სისტემური ინსტრუქცია (არასავალდებულო)',
+            systemPromptPlaceholder: 'დამატებითი ინსტრუქციები, თუ როგორ გსურთ ასისტენტის პასუხები...',
+            imageDefaults: 'სურათების გენერაციის პარამეტრები',
+            defaultImageModel: 'ნაგულისხმევი სურათის მოდელი',
+            aspectRatio: 'ასპექტის თანაფარდობა',
+            defaultStyle: 'ნაგულისხმევი სტილი',
+            safeMode: 'Venice უსაფრთხო რეჟიმი',
+            safeModeHint: 'უფროსებისთვის განკუთვნილი ან მგრძნობიარე სურათების დაბინდვა',
+            dataManagement: 'მონაცემების მართვა',
+            exportData: 'მონაცემების ექსპორტი (JSON)',
+            importData: 'მონაცემების იმპორტი',
+            apiKeySaved: 'API გასაღები წარმატებით შეინახა!'
+        },
+        modelModal: {
+            searchPlaceholder: 'მოძებნეთ 30+ Venice მოდელი (მაგ. reasoning, coder, grok)...',
+            footerTip: 'მინიშნება: დააჭირეთ <strong>Cmd+M</strong> / <strong>Ctrl+M</strong> ნებისმიერ დროს',
+            modelsAvailable: '{n} მოდელი ხელმისაწვდომია',
+            starred: '⭐ რჩეულები',
+            all: '🌐 ყველა მოდელი',
+            new: '✨ ახალი',
+            reasoning: '🧠 აზროვნება',
+            coding: '💻 კოდირება',
+            fast: '⚡ სწრაფი & მსუბუქი',
+            vision: '👁️ ხედვა',
+            images: '🎨 სურათები',
+            uncensored: '🔓 შეუზღუდავი'
+        },
+        historyModal: {
+            title: 'ჩათის ისტორია',
+            searchPlaceholder: 'წინა საუბრების ძიება...',
+            startNewChat: 'ახალი საუბრის დაწყება',
+            clearAllHistory: 'მთელი ისტორიის გასუფთავება',
+            clearConfirm: 'ნამდვილად გსურთ მთელი ისტორიის წაშლა?',
+            deleteConfirm: 'წაიშალოს ეს საუბარი?',
+            empty: 'საუბრების ისტორია ცარიელია',
+            noResults: 'საუბარი ვერ მოიძებნა'
+        },
+        promptModal: {
+            title: 'პრომპტების მენეჯერი',
+            searchPlaceholder: 'პრომპტების ძიება სახელით ან შინაარსით...',
+            newPrompt: 'ახალი პრომპტი',
+            createTitle: 'ახალი პრომპტის შექმნა',
+            editTitle: 'პრომპტის რედაქტირება',
+            labelName: 'ღილაკის სახელი / მოკლე სახელი',
+            labelNamePlaceholder: 'მაგ. შეჯამება, კოდი, ესსე, გაანალიზე...',
+            labelNameHint: 'გამოჩნდება 1-კლიკიან ღილაკზე ჩათის ველის ზემოთ.',
+            labelText: 'პრომპტის ინსტრუქცია',
+            labelTextPlaceholder: 'შეიყვანეთ ინსტრუქცია. YouTube-ზე ყოფნისას სუბტიტრები ავტომატურად მიემაგრება...',
+            cancel: 'გაუქმება',
+            savePrompt: 'პრომპტის შენახვა',
+            resetDefaults: 'საწყისი პრომპტების დაბრუნება',
+            resetConfirm: 'ნამდვილად გსურთ საწყისი პრომპტების დაბრუნება?',
+            deleteConfirm: 'წაიშალოს პრომპტი "{name}"?',
+            empty: 'პრომპტები არ მოიძებნა',
+            exportJson: 'JSON ექსპორტი',
+            importJson: 'JSON იმპორტი',
+            chars: 'სიმბოლო',
+            moveUp: 'ზემოთ ატანა',
+            moveDown: 'ქვემოთ ჩამოტანა',
+            duplicate: 'დუბლირება',
+            delete: 'წაშლა',
+            noSearchMatch: 'პრომპტები ვერ მოიძებნა.',
+            validationEmpty: 'ღილაკის სახელი და ტექსტი არ შეიძლება იყოს ცარიელი.',
+            importedSuccess: 'პრომპტები წარმატებით ჩაიტვირთა! სულ: {n}'
+        },
+        imageModal: {
+            title: 'Venice AI სურათების სტუდია',
+            promptLabel: 'სურათის აღწერა (პრომპტი)',
+            promptPlaceholder: 'აღწერეთ სურათი დეტალურად (მაგ. futuristic city at sunset, cyberpunk style, 8k)...',
+            modelLabel: 'AI მოდელი',
+            aspectLabel: 'ასპექტის თანაფარდობა',
+            resolutionLabel: 'რეზოლუცია',
+            styleLabel: 'მხატვრული სტილი',
+            negativeLabel: 'უარყოფითი პრომპტი (რისი თავიდან არიდება გსურთ)',
+            safeMode: 'უსაფრთხო რეჟიმი',
+            generate: 'სურათის გენერაცია',
+            generating: 'სურათი გენერირდება...',
+            addStyle: 'სტილის დამატება:',
+            advanced: 'დამატებითი პარამეტრები (Negative Prompt, Safe Mode)',
+            safeModeHint: 'უფროსებისთვის განკუთვნილი ან მგრძნობიარე სურათების დაბინდვა',
+            previewEmptyTitle: 'თქვენი AI ნახატი აქ გამოჩნდება',
+            previewEmptySub: 'აირჩიეთ მოდელი, პროპორცია და დააჭირეთ გენერაციას',
+            previewPrivacySub: 'კონფიდენციალური გენერაცია Venice AI-ის მეშვეობით',
+            download: 'ჩამოტვირთვა',
+            sendToChat: 'ჩათში გაგზავნა',
+            totalCost: 'ღირებულება:',
+            close: 'დახურვა',
+            groupPopular: '⭐ პოპულარული & დაბალანსებული ($0.03 - $0.04)',
+            groupBudget: '⚡ ბიუჯეტური & სწრაფი ($0.01)',
+            groupHigh: '👑 უმაღლესი ხარისხი & Pro ($0.05 - $0.18)'
+        },
+        workflowModal: {
+            title: 'AI აზროვნების ჯაჭვები',
+            chainsCount: '{n} ჯაჭვი',
+            subtitle: 'მრავალსაფეხურიანი თანმიმდევრული პრომპტების ჯაჭვი, სადაც ყოველი ნაბიჯი ეფუძნება და აუმჯობესებს წინა მსჯელობას.',
+            inputLabel: 'საწყისი ტექსტი / კონტექსტი',
+            activePage: 'აქტიური გვერდი',
+            clipboard: 'ბუფერი',
+            inputPlaceholder: 'ჩაწერეთ ტექსტი, კოდი ან კითხვა ან დააჭირეთ "აქტიური გვერდი"...',
+            runWorkflow: 'ჯაჭვის გაშვება',
+            running: 'ჯაჭვი მიმდინარეობს...',
+            cancel: 'გაუქმება',
+            reading: 'კითხვა...'
+        },
+        ttsPlayer: {
+            ready: 'მზადაა',
+            synthesizing: 'ხმის სინთეზი...',
+            cancel: 'გაუქმება',
+            play: 'დაკვრა',
+            pause: 'დაპაუზება',
+            rewind10: '10 წმ უკან',
+            forward10: '10 წმ წინ',
+            speed: 'სიჩქარე',
+            download: 'ჩამოტვირთვა (MP3)',
+            close: 'დახურვა',
+            playing: 'იკვრება...',
+            failed: 'დაკვრის შეცდომა',
+            finished: 'დასრულდა',
+            mute: 'ხმის გათიშვა / ჩართვა',
+            volume: 'ხმა',
+            seekTitle: 'დააკლიკეთ აქედან მოსასმენად'
+        }
+    },
+    en: {
+        header: {
+            modelPillTitle: 'Click or press Cmd+M to switch model',
+            webSearchOn: 'Web Search: On',
+            webSearchOff: 'Web Search: Off',
+            newChat: 'New Chat (Ctrl+N)',
+            history: 'Chat History',
+            export: 'Export & Share Chat',
+            settings: 'Settings',
+            langSwitch: 'Switch Language (ქართულზე გადართვა)'
+        },
+        export: {
+            copyMarkdown: 'Copy as Markdown',
+            copyMarkdownSub: 'Copy entire conversation to clipboard',
+            exportMd: 'Export as Markdown (.md)',
+            exportMdSub: 'Formatted file with prompts and reasoning',
+            exportTxt: 'Export as Plain Text (.txt)',
+            exportTxtSub: 'Clean transcript without markup',
+            exportJson: 'Export as JSON (.json)',
+            exportJsonSub: 'Structured archive with metrics'
+        },
+        priceAlert: {
+            bannerText: 'Model prices have changed',
+            viewBtn: 'View',
+            closeBtn: 'Close',
+            modalTitle: 'Model Updates & Pricing (Monitoring)',
+            modalDesc: 'Venice AI new models discovery and price change history.',
+            tabAll: 'All Changes',
+            tabNewModels: '✨ New Models',
+            tabFavorites: '⭐ Starred',
+            tabDecreased: '📉 Price Drops',
+            tabIncreased: '📈 Price Increases',
+            markAllRead: 'Mark all as read',
+            clearHistory: 'Clear History',
+            doneBtn: 'Close',
+            noChanges: 'No price changes recorded yet',
+            noNewModels: 'No new models added yet',
+            prompt: 'Prompt',
+            completion: 'Completion',
+            perMillion: '/ 1M tok',
+            free: 'Free',
+            clearConfirm: 'Are you sure you want to clear price and model history?',
+            selectModel: 'Select',
+            imageType: '🎨 Image',
+            textType: '💬 Text',
+            starredBadge: '⭐ Starred',
+            noChangesSub: 'Model prices have remained unchanged since last check.',
+            noNewModelsSub: 'No new models have been added to Venice catalog recently.',
+            noFilterResults: 'No changes found for the selected filter.'
+        },
+        setupBanner: {
+            text: '🔑 <strong>API Key Needed</strong> — Add your Venice AI key to start chatting.',
+            btn: 'Setup'
+        },
+        emptyState: {
+            subtitle: 'Private, uncensored intelligence directly in your browser.',
+            summarize: 'Summarize Page / Video',
+            factcheck: 'Fact-Check Claims',
+            code: 'Explain Code & Architecture',
+            image: 'Generate Image (/image)'
+        },
+        contextMeter: {
+            label: 'Context:',
+            title: 'Click to view context usage breakdown',
+            detailsTitle: 'Context Window Details',
+            close: 'Close',
+            chatMessages: '💬 Chat Messages',
+            webPage: '🌐 Web Page Context',
+            attachedFiles: '📎 Attached Files',
+            systemPrompt: '⚙️ System Prompt',
+            activeInput: '✍️ Active Input Draft',
+            totalContext: 'Total Active Context',
+            remaining: 'Remaining Space'
+        },
+        multiTab: {
+            title: 'Attach Open Tabs',
+            attachBtn: 'Attach Selected Tabs',
+            loading: 'Loading open tabs...',
+            empty: 'No other web tabs open to attach.'
+        },
+        slashMenu: {
+            title: 'Commands',
+            close: 'Close (Esc)',
+            summaryDesc: 'Summarize active webpage or YouTube video',
+            imageDesc: 'Generate AI artwork (Choose model, ratio, style)',
+            factcheckDesc: 'Fact-check claims and identify biases',
+            codeDesc: 'Analyze and debug current page code',
+            chainDesc: 'Execute multi-step AI reasoning workflows',
+            clearDesc: 'Clear current conversation'
+        },
+        promptsToolbar: {
+            manageTitle: 'Manage Prompts (Add, Edit, Reorder, Import/Export)'
+        },
+        input: {
+            attachFile: 'Attach file (PDF, DOCX, TXT, Images)',
+            screenshot: 'Capture Tab Screenshot (Cmd+Shift+S)',
+            imageStudio: 'Venice Image Studio (Choose model, ratio, style)',
+            voiceTyping: 'Voice typing (Right-click to select language)',
+            voiceLangTitle: 'Voice Dictation Language',
+            autoTTSOn: 'Auto-Read TTS — Enabled',
+            autoTTSOff: 'Auto-Read TTS — Disabled',
+            placeholder: 'Ask anything, type / for commands, or drop files...',
+            send: 'Send message (Enter)',
+            stop: 'Stop generating'
+        },
+        chat: {
+            copyPrompt: 'Copy prompt',
+            editPrompt: 'Edit prompt',
+            copyResponse: 'Copy response',
+            listenTTS: 'Listen aloud (TTS)',
+            regenerate: 'Regenerate',
+            downloadImage: 'Download',
+            openStudio: 'Studio',
+            suggestedQuestions: 'Suggested Questions',
+            clickToSend: 'Click to send',
+            generating: 'Generating...',
+            thinking: 'Thinking...',
+            imageGenerating: 'Generating image...',
+            copied: 'Copied!',
+            copy: 'Copy',
+            toastCopied: 'Copied to clipboard!',
+            toastChatCleared: 'Conversation cleared',
+            toastModelSwitched: 'Switched model to: ',
+            error: 'Error',
+            freeNeuralTTS: 'Free Neural TTS (100% Free - 0 tokens)'
+        },
+        settings: {
+            title: 'Settings',
+            language: 'Interface Language (ინტერფეისის ენა)',
+            langGeorgian: '🇬🇪 ქართული',
+            langEnglish: '🇺🇸 English',
+            apiKeyLabel: 'Venice AI API Key',
+            apiKeyPlaceholder: 'Enter your Venice API Key (sk-...)',
+            apiKeySave: 'Save',
+            apiKeyHint: 'Get an API key from <a href="https://venice.ai/settings/api" target="_blank" rel="noopener">venice.ai</a>. Stored securely on your device.',
+            appearanceTheme: 'Appearance Theme',
+            dark: 'Dark',
+            light: 'Light',
+            systemTheme: 'System',
+            fontFamily: 'Font Family (შრიფტი)',
+            resetTypography: 'Reset (საწყისი)',
+            customFontPlaceholder: 'Enter font name (e.g. BPG Nino Mtavruli, Cascadia Code, Arial)',
+            fontSize: 'Font Size (ტექსტის ზომა)',
+            livePreview: 'Live Preview (გადახედვა)',
+            previewKa: '🇬🇪 ვენისი AI ასისტენტი: უსაფრთხო, სწრაფი და შეუზღუდავი ინტელექტი.',
+            previewEn: '🇺🇸 Venice AI Assistant: Private intelligence directly in Chrome.',
+            quickFavs: 'Quick Favorites Bar',
+            quickFavsHint: 'Show 1-click model switch bar below header',
+            quickPrompts: 'Quick Prompt Buttons',
+            quickPromptsHint: 'Show 1-click prompt buttons toolbar above input box',
+            managePromptsBtn: 'Manage Custom Prompts',
+            suggestedQuestions: 'Suggested Questions (შემოთავაზებული კითხვები)',
+            suggestedQuestionsHint: 'Show 3 smart follow-up questions at the end of assistant responses',
+            priceAlerts: 'Model Price Alerts (ფასების მონიტორინგი)',
+            priceAlertsHint: 'Notify when Venice AI model prices change (drops / increases)',
+            newModelAlerts: 'New Model Alerts (ახალი მოდელების შეტყობინება)',
+            newModelAlertsHint: 'Notify when new models are discovered in Venice catalog',
+            checkInterval: 'Background Check Interval (შემოწმების ინტერვალი)',
+            checkInterval1h: 'Every 1 hour (Default)',
+            checkInterval3h: 'Every 3 hours',
+            checkInterval6h: 'Every 6 hours',
+            checkInterval12h: 'Every 12 hours',
+            checkIntervalHint: 'Background check operates even when the sidebar is closed.',
+            ttsEngine: 'TTS Engine (გახმოვანების ძრავი)',
+            ttsEngineHint: '🆓 Free Neural AI provides Georgian and multilingual studio TTS without consuming API tokens.',
+            ttsVoice: 'Default Voice (ნაგულისხმევი ხმა)',
+            testVoice: 'Test Voice',
+            testingVoice: 'Playing...',
+            autoReadTTS: 'Auto-Read Responses (ავტომატური წაკითხვა)',
+            autoReadTTSHint: 'Automatically read aloud assistant responses via TTS when completed',
+            voiceLang: 'Voice Dictation Language (მიკროფონის ენა)',
+            voiceLangHint: 'Speech recognition language used when dictating via microphone.',
+            persona: 'AI Persona / System Role',
+            personaHint: 'Shapes the assistant\'s core personality and expertise.',
+            systemPrompt: 'Custom System Prompt (Optional)',
+            systemPromptPlaceholder: 'Optional instructions for how the assistant should respond...',
+            imageDefaults: 'Image Generation Defaults',
+            defaultImageModel: 'Default Image Model',
+            aspectRatio: 'Aspect Ratio',
+            defaultStyle: 'Default Style',
+            safeMode: 'Safe Venice Mode',
+            safeModeHint: 'Blur sensitive or adult generated imagery',
+            dataManagement: 'Data Management',
+            exportData: 'Export Data (JSON)',
+            importData: 'Import Data',
+            apiKeySaved: 'API Key saved successfully!'
+        },
+        modelModal: {
+            searchPlaceholder: 'Search 30+ Venice models (e.g. reasoning, coder, opus)...',
+            footerTip: 'Tip: Press <strong>Cmd+M</strong> / <strong>Ctrl+M</strong> anytime to switch',
+            modelsAvailable: '{n} models available',
+            starred: '⭐ Starred',
+            all: '🌐 All Models',
+            new: '✨ New',
+            reasoning: '🧠 Reasoning',
+            coding: '💻 Coding',
+            fast: '⚡ Fast & Light',
+            vision: '👁️ Vision',
+            images: '🎨 Images',
+            uncensored: '🔓 Uncensored'
+        },
+        historyModal: {
+            title: 'Chat History',
+            searchPlaceholder: 'Search past conversations...',
+            startNewChat: 'Start New Chat',
+            clearAllHistory: 'Clear All History',
+            clearConfirm: 'Are you sure you want to delete all chat history?',
+            deleteConfirm: 'Delete this conversation?',
+            empty: 'No conversations yet',
+            noResults: 'No conversations match your search'
+        },
+        promptModal: {
+            title: 'Prompt Manager',
+            searchPlaceholder: 'Search prompts by name or content...',
+            newPrompt: 'New Prompt',
+            createTitle: 'Create New Prompt',
+            editTitle: 'Edit Prompt',
+            labelName: 'Button Label / Short Name',
+            labelNamePlaceholder: 'e.g. Summary, Code, Essay, Analyze...',
+            labelNameHint: 'Displayed on the 1-click button in the chat interface.',
+            labelText: 'Prompt Instructions',
+            labelTextPlaceholder: 'Enter instructions. When on YouTube, transcript will be attached automatically...',
+            cancel: 'Cancel',
+            savePrompt: 'Save Prompt',
+            resetDefaults: 'Reset Default Prompts',
+            resetConfirm: 'Reset prompts to default preset?',
+            deleteConfirm: 'Delete prompt "{name}"?',
+            empty: 'No custom prompts found',
+            exportJson: 'Export JSON',
+            importJson: 'Import JSON',
+            chars: 'chars',
+            moveUp: 'Move Up',
+            moveDown: 'Move Down',
+            duplicate: 'Duplicate Prompt',
+            delete: 'Delete Prompt',
+            noSearchMatch: 'No prompts matching your search.',
+            validationEmpty: 'Prompt button label and text cannot be empty.',
+            importedSuccess: 'Successfully imported prompts! Total active prompts: {n}'
+        },
+        imageModal: {
+            title: 'Venice AI Image Studio',
+            promptLabel: 'Image Description (Prompt)',
+            promptPlaceholder: 'Describe what you want to generate in detail (e.g. futuristic city at sunset, cyberpunk style, 8k)...',
+            modelLabel: 'AI Model',
+            aspectLabel: 'Aspect Ratio',
+            resolutionLabel: 'Resolution',
+            styleLabel: 'Artistic Style',
+            negativeLabel: 'Negative Prompt (What to avoid)',
+            safeMode: 'Safe Venice Mode',
+            generate: 'Generate Artwork',
+            generating: 'Generating Artwork...',
+            addStyle: 'Add style:',
+            advanced: 'Advanced Options (Negative Prompt, Safe Mode)',
+            safeModeHint: 'Automatically blur sensitive or adult generated imagery',
+            previewEmptyTitle: 'Your artwork will appear here',
+            previewEmptySub: 'Select your model, ratio, and hit Generate',
+            previewPrivacySub: 'Privacy-preserving inference via Venice AI',
+            download: 'Download',
+            sendToChat: 'Send to Chat',
+            totalCost: 'Total Cost:',
+            close: 'Close',
+            groupPopular: '⭐ Popular & Balanced ($0.03 - $0.04)',
+            groupBudget: '⚡ Budget & Fast ($0.01)',
+            groupHigh: '👑 High Quality & Pro ($0.05 - $0.18)'
+        },
+        workflowModal: {
+            title: 'AI Reasoning Chains',
+            chainsCount: '{n} Chains',
+            subtitle: 'Execute multi-step sequential prompt chains where each step builds upon and refines the previous reasoning.',
+            inputLabel: 'Initial Input / Context',
+            activePage: 'Active Page',
+            clipboard: 'Clipboard',
+            inputPlaceholder: 'Paste code, text, or research topic, or click "Active Page"...',
+            runWorkflow: 'Run Workflow Chain',
+            running: 'Running Workflow...',
+            cancel: 'Cancel',
+            reading: 'Reading...'
+        },
+        ttsPlayer: {
+            ready: 'Ready',
+            synthesizing: 'Synthesizing audio...',
+            cancel: 'Cancel',
+            play: 'Play',
+            pause: 'Pause',
+            rewind10: 'Rewind 10 seconds',
+            forward10: 'Forward 10 seconds',
+            speed: 'Playback Speed',
+            download: 'Download Audio (MP3)',
+            close: 'Close Audio Player',
+            playing: 'Playing response',
+            failed: 'Playback failed',
+            finished: 'Finished',
+            mute: 'Mute / Unmute',
+            volume: 'Volume',
+            seekTitle: 'Click to listen from here'
+        }
+    }
+};
+
+let currentLanguage = 'ka';
+const subscribers = new Set();
+
+/**
+ * Resolve a dot-notated key in translation dictionaries
+ */
+function resolveKey(obj, path) {
+    if (!obj || !path) return undefined;
+    const parts = path.split('.');
+    let curr = obj;
+    for (const part of parts) {
+        if (curr && typeof curr === 'object' && part in curr) {
+            curr = curr[part];
+        } else {
+            return undefined;
+        }
+    }
+    return curr;
+}
+
+/**
+ * Get translated text for a key with parameter interpolation
+ */
+export function t(key, params = {}) {
+    let text = resolveKey(TRANSLATIONS[currentLanguage], key);
+    if (text === undefined) {
+        // Fallback to English
+        text = resolveKey(TRANSLATIONS.en, key);
+    }
+    if (text === undefined) {
+        return key;
+    }
+    if (typeof text === 'string' && Object.keys(params).length > 0) {
+        return text.replace(/\{(\w+)\}/g, (match, p1) => {
+            return params[p1] !== undefined ? params[p1] : match;
+        });
+    }
+    return text;
+}
+
+/**
+ * Get active language ('ka' | 'en')
+ */
+export function getLanguage() {
+    return currentLanguage;
+}
+
+/**
+ * Subscribe to language change events
+ */
+export function subscribeLanguage(callback) {
+    subscribers.add(callback);
+    return () => subscribers.delete(callback);
+}
+
+/**
+ * Set active language, update document language, re-translate DOM, and notify subscribers
+ */
+export async function setLanguage(lang, { persist = true } = {}) {
+    if (lang !== 'ka' && lang !== 'en') {
+        lang = 'ka';
+    }
+    currentLanguage = lang;
+
+    if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.lang = lang;
+        document.documentElement.setAttribute('data-lang', lang);
+    }
+
+    if (persist) {
+        await Settings.update({ language: lang }).catch(() => {});
+    }
+
+    updateDOMTranslations();
+
+    for (const cb of subscribers) {
+        try {
+            cb(lang);
+        } catch (err) {
+            console.error('[i18n] Subscriber error:', err);
+        }
+    }
+
+    return lang;
+}
+
+/**
+ * Translate all DOM elements containing data-i18n, data-i18n-title, or data-i18n-placeholder
+ */
+export function updateDOMTranslations(container = document) {
+    if (!container) return;
+
+    // Inner text / HTML
+    container.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (key) {
+            const val = t(key);
+            if (el.getAttribute('data-i18n-html') === 'true') {
+                el.innerHTML = val;
+            } else {
+                el.textContent = val;
+            }
+        }
+    });
+
+    // Titles / Tooltips
+    container.querySelectorAll('[data-i18n-title]').forEach(el => {
+        const key = el.getAttribute('data-i18n-title');
+        if (key) {
+            el.setAttribute('title', t(key));
+        }
+    });
+
+    // Placeholders
+    container.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+        const key = el.getAttribute('data-i18n-placeholder');
+        if (key) {
+            el.setAttribute('placeholder', t(key));
+        }
+    });
+
+    // ARIA labels
+    container.querySelectorAll('[data-i18n-aria]').forEach(el => {
+        const key = el.getAttribute('data-i18n-aria');
+        if (key) {
+            el.setAttribute('aria-label', t(key));
+        }
+    });
+}
+
+/**
+ * Initialize i18n subsystem
+ */
+export async function initI18n() {
+    let saved = await Settings.get('language', null);
+    if (!saved) {
+        // Auto-detect browser language; default to Georgian 'ka'
+        const navLang = typeof navigator !== 'undefined' ? (navigator.language || '') : '';
+        saved = navLang.toLowerCase().startsWith('en') ? 'en' : 'ka';
+    }
+    await setLanguage(saved, { persist: false });
+    return saved;
+}

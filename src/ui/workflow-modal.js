@@ -6,6 +6,7 @@
 import { DEFAULT_WORKFLOWS } from '../workflows/chain-runner.js';
 import { PageReader } from '../context/page-reader.js';
 import { createIcon } from './icons.js';
+import { t, getLanguage, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
 
 export class WorkflowModal {
     constructor({ onRunWorkflow }) {
@@ -30,17 +31,17 @@ export class WorkflowModal {
                 <div class="workflow-dialog-header">
                     <div class="workflow-header-title">
                         <span class="workflow-header-icon">⛓️</span>
-                        <h2>AI Reasoning Chains</h2>
-                        <span class="workflow-count-badge">${this.workflows.length} Chains</span>
+                        <h2 data-i18n="workflowModal.title">${t('workflowModal.title')}</h2>
+                        <span class="workflow-count-badge" id="workflow-count-badge">${t('workflowModal.chainsCount', { n: this.workflows.length })}</span>
                     </div>
-                    <button class="icon-btn" id="close-workflow-modal-btn" title="Close">
+                    <button class="icon-btn" id="close-workflow-modal-btn" title="${t('workflowModal.cancel')}">
                         ${createIcon('x', 18)}
                     </button>
                 </div>
 
                 <div class="workflow-dialog-body">
-                    <p class="workflow-subtitle">
-                        Execute multi-step sequential prompt chains where each step builds upon and refines the previous reasoning.
+                    <p class="workflow-subtitle" data-i18n="workflowModal.subtitle">
+                        ${t('workflowModal.subtitle')}
                     </p>
 
                     <div class="workflow-list" id="workflow-list-container">
@@ -49,26 +50,26 @@ export class WorkflowModal {
 
                     <div class="workflow-input-section">
                         <div class="workflow-input-header">
-                            <label for="workflow-input-text" class="workflow-input-label">Initial Input / Context</label>
+                            <label for="workflow-input-text" class="workflow-input-label" data-i18n="workflowModal.inputLabel">${t('workflowModal.inputLabel')}</label>
                             <div class="workflow-input-actions">
                                 <button type="button" class="btn btn-secondary btn-xs" id="workflow-insert-page-btn" title="Grab content from active tab">
                                     ${createIcon('fileText', 12)}
-                                    <span>Active Page</span>
+                                    <span data-i18n="workflowModal.activePage">${t('workflowModal.activePage')}</span>
                                 </button>
                                 <button type="button" class="btn btn-secondary btn-xs" id="workflow-insert-clip-btn" title="Paste from clipboard">
                                     ${createIcon('copy', 12)}
-                                    <span>Clipboard</span>
+                                    <span data-i18n="workflowModal.clipboard">${t('workflowModal.clipboard')}</span>
                                 </button>
                             </div>
                         </div>
-                        <textarea id="workflow-input-text" class="workflow-textarea" rows="4" placeholder="Enter target content, code snippet, claim, or topic to run through the reasoning chain..."></textarea>
+                        <textarea id="workflow-input-text" class="workflow-textarea" rows="4" placeholder="${t('workflowModal.inputPlaceholder')}" data-i18n-placeholder="workflowModal.inputPlaceholder"></textarea>
                     </div>
                 </div>
 
                 <div class="workflow-dialog-footer">
-                    <button class="btn btn-secondary" id="workflow-cancel-btn">Cancel</button>
+                    <button class="btn btn-secondary" id="workflow-cancel-btn" data-i18n="workflowModal.cancel">${t('workflowModal.cancel')}</button>
                     <button class="btn btn-primary" id="workflow-run-btn">
-                        <span>Run Chain Workflow</span>
+                        <span data-i18n="workflowModal.runWorkflow">${t('workflowModal.runWorkflow')}</span>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <polygon points="5 3 19 12 5 21 5 3"/>
                         </svg>
@@ -132,11 +133,17 @@ export class WorkflowModal {
             if (e.target === this.modalEl) this.close();
         };
 
+        subscribeLanguage(() => {
+            updateDOMTranslations(this.modalEl);
+            const badge = this.modalEl.querySelector('#workflow-count-badge');
+            if (badge) badge.textContent = t('workflowModal.chainsCount', { n: this.workflows.length });
+        });
+
         if (insertPageBtn) {
             insertPageBtn.onclick = async () => {
                 try {
                     insertPageBtn.disabled = true;
-                    insertPageBtn.textContent = 'Reading...';
+                    insertPageBtn.textContent = t('workflowModal.reading');
                     const pageContext = await PageReader.extractPageContent();
                     if (pageContext && pageContext.content) {
                         inputArea.value = pageContext.content.slice(0, 8000);
@@ -145,7 +152,7 @@ export class WorkflowModal {
                     console.warn('[Workflow] Error grabbing page content:', err);
                 } finally {
                     insertPageBtn.disabled = false;
-                    insertPageBtn.innerHTML = `${createIcon('fileText', 12)} <span>Active Page</span>`;
+                    insertPageBtn.innerHTML = `${createIcon('fileText', 12)} <span data-i18n="workflowModal.activePage">${t('workflowModal.activePage')}</span>`;
                 }
             };
         }

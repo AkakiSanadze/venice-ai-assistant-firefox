@@ -129,6 +129,31 @@ export class PriceMonitor {
 
         return changes;
     }
+
+    /**
+     * Detect genuinely newly introduced models (present in newPrices but absent in oldPrices)
+     */
+    static detectNewModels(oldPrices = {}, newPrices = {}) {
+        const newModels = [];
+        if (!oldPrices || Object.keys(oldPrices).length === 0) {
+            return newModels; // First run, baseline
+        }
+
+        for (const [id, current] of Object.entries(newPrices)) {
+            if (!oldPrices[id]) {
+                newModels.push({
+                    id,
+                    name: current.name || id,
+                    type: current.type,
+                    pricing: current,
+                    timestamp: Date.now(),
+                    unread: true
+                });
+            }
+        }
+
+        return newModels;
+    }
 }
 
 /**
@@ -184,13 +209,64 @@ export async function notifyPriceChanges(changes = [], quiet = false) {
 }
 
 /**
- * Execute a price check against Venice API
+ * Trigger Chrome system desktop notification for newly discovered models
+ */
+export async function notifyNewModels(newModels = [], quiet = false) {
+    if (!newModels || newModels.length === 0) return;
+
+    const enabled = await Settings.get('newModelAlertsEnabled', true);
+    if (!enabled) return;
+
+    let title = '';
+    let body = '';
+    let notificationId = '';
+
+    if (newModels.length === 1) {
+        const m = newModels[0];
+        title = `✨ ახალი მოდელი: ${m.name}`;
+        const typeStr = m.type === 'text' ? 'ტექსტური მოდელი' : 'გამოსახულების მოდელი';
+        let priceStr = '';
+        if (m.type === 'text' && m.pricing) {
+            const parts = [];
+            if (m.pricing.input != null) parts.push(`In: $${m.pricing.input}`);
+            if (m.pricing.output != null) parts.push(`Out: $${m.pricing.output}`);
+            priceStr = parts.join(', ') + ' /1M';
+        } else if (m.pricing?.generation != null) {
+            priceStr = `$${m.pricing.generation}/img`;
+        }
+        body = `დაემატა ახალი ${typeStr} Venice AI-ში!\n${priceStr ? 'ფასი: ' + priceStr : ''}`;
+        notificationId = `venice-new-model-${m.id}-${Date.now()}`;
+    } else {
+        title = `✨ Venice AI: დაემატა ${newModels.length} ახალი მოდელი`;
+        const names = newModels.slice(0, 3).map(m => m.name).join(', ');
+        const extra = newModels.length > 3 ? ` და კიდევ ${newModels.length - 3}` : '';
+        body = `ახალი მოდელები: ${names}${extra}.\nდააკლიკეთ ასარჩევად.`;
+        notificationId = `venice-new-model-${newModels[0].id}-${Date.now()}`;
+    }
+
+    if (!quiet && typeof chrome !== 'undefined' && chrome.notifications && chrome.notifications.create) {
+        chrome.notifications.create(notificationId, {
+            type: 'basic',
+            iconUrl: chrome.runtime.getURL('icons/icon-128.png'),
+            title,
+            message: body,
+            priority: 2
+        }, () => {
+            if (chrome.runtime.lastError) {
+                console.log('[PriceMonitor] Notification notice:', chrome.runtime.lastError.message);
+            }
+        });
+    }
+}
+
+/**
+ * Execute a price and model check against Venice API
  * Compares against stored baseline, logs events, dispatches notifications
  */
 export async function runPriceCheck({ force = false, source = 'manual' } = {}) {
     try {
         const apiKey = await Settings.getApiKey();
-        if (!apiKey) return { changes: [], isInitial: false };
+        if (!apiKey) return { changes: [], newModels: [], isInitial: false };
 
         const headers = {
             'Authorization': `Bearer ${apiKey}`,
@@ -202,7 +278,7 @@ export async function runPriceCheck({ force = false, source = 'manual' } = {}) {
             fetch('https://api.venice.ai/api/v1/models?type=image', { headers }).catch(() => ({ ok: false }))
         ]);
 
-        if (!textResp.ok) return { changes: [], isInitial: false };
+        if (!textResp.ok) return { changes: [], newModels: [], isInitial: false };
 
         const textJson = await textResp.json();
         const textModels = textJson.data || [];
@@ -228,11 +304,27 @@ export async function runPriceCheck({ force = false, source = 'manual' } = {}) {
         if (!lastPrices || Object.keys(lastPrices).length === 0) {
             await Settings.saveLastKnownPrices(currentPrices);
             console.log('[PriceMonitor] Initial price baseline stored (' + Object.keys(currentPrices).length + ' models).');
-            return { changes: [], isInitial: true };
+            return { changes: [], newModels: [], isInitial: true };
         }
 
-        // Detect any real changes
+        // Detect any new models and price changes
         const changes = PriceMonitor.detectChanges(lastPrices, currentPrices, favoriteModels, recentModels);
+        const newModels = PriceMonitor.detectNewModels(lastPrices, currentPrices);
+
+        if (newModels.length > 0) {
+            console.log(`[PriceMonitor] Detected ${newModels.length} new model(s):`, newModels);
+            await Settings.addNewModelEvents(newModels);
+            await notifyNewModels(newModels);
+
+            // Inform sidebar if open
+            if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+                chrome.runtime.sendMessage({
+                    action: 'newModelsDetected',
+                    newModels,
+                    source
+                }).catch(() => {});
+            }
+        }
 
         if (changes.length > 0) {
             console.log(`[PriceMonitor] Detected ${changes.length} price change(s):`, changes);
@@ -252,9 +344,9 @@ export async function runPriceCheck({ force = false, source = 'manual' } = {}) {
         // Update stored prices to current snapshot
         await Settings.saveLastKnownPrices(currentPrices);
 
-        return { changes, isInitial: false };
+        return { changes, newModels, isInitial: false };
     } catch (err) {
         console.warn('[PriceMonitor] Check failed:', err.message);
-        return { changes: [], error: err.message };
+        return { changes: [], newModels: [], error: err.message };
     }
 }
