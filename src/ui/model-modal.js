@@ -6,7 +6,7 @@
 
 import { modelRegistry, MODEL_CATEGORIES } from '../models/registry.js';
 import { Settings } from '../storage/settings.js';
-import { createIcon } from './icons.js';
+import { createIcon, getBrandLogo } from './icons.js';
 import { t, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
 
 export class ModelModal {
@@ -141,6 +141,9 @@ export class ModelModal {
             favorites: t('modelModal.starred'),
             all: t('modelModal.all'),
             new: t('modelModal.new'),
+            private: t('modelModal.private'),
+            tee: t('modelModal.tee'),
+            mistral: t('modelModal.mistral') || 'Mistral',
             reasoning: t('modelModal.reasoning'),
             coding: t('modelModal.coding'),
             fast: t('modelModal.fast'),
@@ -152,9 +155,12 @@ export class ModelModal {
         this.pillsContainer.innerHTML = MODEL_CATEGORIES.map(cat => {
             const isActive = this.currentCategory === cat.id;
             const displayName = catMap[cat.id] || cat.name;
+            const iconHtml = cat.isBrand
+                ? (getBrandLogo(cat.id, 14, 'cat-brand-svg') || '')
+                : cat.icon;
             return `
-                <button class="category-pill ${isActive ? 'active' : ''}" data-cat="${cat.id}">
-                    <span class="cat-icon">${cat.icon}</span>
+                <button class="category-pill ${isActive ? 'active' : ''} ${cat.isBrand ? 'brand-pill' : ''}" data-cat="${cat.id}">
+                    <span class="cat-icon">${iconHtml}</span>
                     <span class="cat-name">${displayName}</span>
                 </button>
             `;
@@ -180,9 +186,14 @@ export class ModelModal {
         this.footerStats.textContent = t('modelModal.modelsAvailable', { n: this.filteredModels.length });
 
         if (this.filteredModels.length === 0) {
-            const emptyMsg = this.currentCategory === 'favorites'
-                ? `⭐ No starred models yet. Click the star icon on any model in the list to pin it to your Quick Favorites bar.`
-                : `No models match your search "${this.searchQuery}"`;
+            let emptyMsg = '';
+            if (this.currentCategory === 'favorites') {
+                emptyMsg = t('modelModal.noStarredMsg');
+            } else if (this.searchQuery && this.searchQuery.trim()) {
+                emptyMsg = t('modelModal.noSearchMatch', { query: this.searchQuery });
+            } else {
+                emptyMsg = t('modelModal.noFilterResults');
+            }
             this.listContainer.innerHTML = `
                 <div class="model-empty-state">
                     <span>${emptyMsg}</span>
@@ -209,14 +220,38 @@ export class ModelModal {
                     </button>
                 </div>
             `;
+        } else if (this.currentCategory === 'private') {
+            headerBanner = `
+                <div class="model-favorites-banner model-privacy-banner">
+                    <span>🔒 <strong>${t('modelModal.privateBannerTitle')}</strong> ${t('modelModal.privateBannerDesc')}</span>
+                </div>
+            `;
+        } else if (this.currentCategory === 'tee') {
+            headerBanner = `
+                <div class="model-favorites-banner model-tee-banner">
+                    <span>🛡️ <strong>${t('modelModal.teeBannerTitle')}</strong> ${t('modelModal.teeBannerDesc')}</span>
+                </div>
+            `;
         }
 
         this.listContainer.innerHTML = headerBanner + this.filteredModels.map((model, idx) => {
             const isSelected = idx === this.selectedIndex;
             const isActive = model.id === this.activeModelId;
             const isStarred = this.favorites.includes(model.id);
+            const family = modelRegistry.getModelFamily(model.id);
+            const brandLogoHtml = getBrandLogo(family, 14, 'card-brand-logo');
 
             let badges = '';
+
+            // Privacy tier badge
+            if (model.isTEE || model.privacyTier === 'tee') {
+                badges += `<span class="model-badge badge-tee" title="${t('privacy.teeTooltip')}">${t('privacy.teeBadge')}</span>`;
+            } else if (model.isPrivate || model.privacyTier === 'private') {
+                badges += `<span class="model-badge badge-private" title="${t('privacy.privateTooltip')}">${t('privacy.privateBadge')}</span>`;
+            } else {
+                badges += `<span class="model-badge badge-anon" title="${t('privacy.anonTooltip')}">${t('privacy.anonBadge')}</span>`;
+            }
+
             if (model.isNew) {
                 badges += `<span class="model-badge new" data-dismiss-new="${model.id}" title="Click to dismiss NEW badge">✨ NEW ✕</span>`;
             }
@@ -260,6 +295,12 @@ export class ModelModal {
                 if (model.isReasoning) {
                     badges += `<span class="model-badge reason">🧠 Think</span>`;
                 }
+                if (model.isCoding) {
+                    badges += `<span class="model-badge coding">💻 Code</span>`;
+                }
+                if (model.isFast) {
+                    badges += `<span class="model-badge fast">⚡ Fast</span>`;
+                }
                 if (model.supportsVision) {
                     badges += `<span class="model-badge vision">👁️ Vision</span>`;
                 }
@@ -272,6 +313,7 @@ export class ModelModal {
                 <div class="model-card ${isSelected ? 'selected' : ''} ${isActive ? 'active-model' : ''}" data-index="${idx}" data-id="${model.id}">
                     <div class="model-card-main">
                         <div class="model-card-title-row">
+                            ${brandLogoHtml ? `<span class="model-brand-icon" title="${model.provider || family}">${brandLogoHtml}</span>` : ''}
                             <span class="model-name">${model.name}</span>
                             ${model.isNew ? `<span class="model-new-tag" data-dismiss-new="${model.id}" title="Click to dismiss NEW badge">NEW ✕</span>` : ''}
                             <span class="model-provider">${model.provider}</span>

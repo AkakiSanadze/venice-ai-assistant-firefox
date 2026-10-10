@@ -11,7 +11,7 @@ import { modelRegistry } from '../models/registry.js';
 import { PageReader } from '../context/page-reader.js';
 import { DocumentReader } from '../context/document-reader.js';
 import { Markdown } from './markdown.js';
-import { createIcon } from './icons.js';
+import { createIcon, getBrandLogo } from './icons.js';
 import { estimateTokens, calculateCost, formatTokens, formatCost, formatSpeed, formatDuration } from '../utils/tokens.js';
 import { PromptStorage } from '../storage/prompts.js';
 import { ChainRunner } from '../workflows/chain-runner.js';
@@ -79,6 +79,7 @@ export class ChatController {
         this.activeModelPill = document.getElementById('active-model-pill');
         this.modelIconEl = this.activeModelPill?.querySelector('.model-pill-icon');
         this.modelNameEl = document.getElementById('active-model-name');
+        this.modelPrivacyEl = document.getElementById('active-model-privacy');
         this.modelBadgeEl = document.getElementById('active-model-badge');
         this.quickFavoritesEl = document.getElementById('quick-favorites-bar');
         this.webSearchBtn = document.getElementById('web-search-toggle');
@@ -480,8 +481,15 @@ export class ChatController {
                 }
             });
             chrome.tabs.onUpdated?.addListener((tabId, changeInfo) => {
-                if (changeInfo.status === 'complete' && !this.pageContextExplicitlyRemoved) {
-                    this.refreshPageContext();
+                const isUrlChange = !!changeInfo.url;
+                const isComplete = changeInfo.status === 'complete';
+                if (isUrlChange || isComplete) {
+                    if (isUrlChange) {
+                        this.pageContextExplicitlyRemoved = false;
+                    }
+                    if (!this.pageContextExplicitlyRemoved) {
+                        this.refreshPageContext();
+                    }
                 }
             });
         }
@@ -572,19 +580,47 @@ export class ChatController {
         await this.startNewChat(false);
     }
 
-    async refreshPageContext() {
+    updateContextBar() {
+        this.renderContextBar();
+    }
+
+    async refreshPageContext(options = {}) {
         try {
-            const context = await PageReader.extractContext();
+            const forceRefresh = !!options.forceRefresh;
+            const showFeedback = !!options.showFeedback;
+            const context = await PageReader.extractContext({ 
+                forceRefresh, 
+                autoOpenTranscript: options.autoOpenTranscript !== false 
+            });
+
             if (context && context.available) {
                 this.pageContext = context;
                 this.renderContextBar();
+                if (showFeedback) {
+                    if (context.type === 'youtube') {
+                        if (context.hasTranscript) {
+                            this.showToast(t('chat.toastTranscriptRefreshed'), 'success');
+                        } else {
+                            this.showToast(t('chat.toastNoTranscript'), 'info');
+                        }
+                    } else {
+                        this.showToast(t('chat.toastPageRefreshed'), 'success');
+                    }
+                }
             } else {
                 this.pageContext = null;
                 this.renderContextBar();
+                if (showFeedback) {
+                    this.showToast(t('chat.toastContextRefreshFailed'), 'warning');
+                }
             }
         } catch (e) {
+            console.warn('[ChatController] refreshPageContext error:', e);
             this.pageContext = null;
             this.renderContextBar();
+            if (options?.showFeedback) {
+                this.showToast(t('chat.toastContextRefreshFailed'), 'warning');
+            }
         }
     }
 
@@ -605,13 +641,17 @@ export class ChatController {
 
         if (hasPage) {
             const isYTWithoutTranscript = this.pageContext.type === 'youtube' && !this.pageContext.hasTranscript;
-            const openTranscriptTitle = getLanguage() === 'ka' ? 'YouTube სუბტიტრების პანელის გახსნა გვერდზე' : 'Open YouTube transcript panel on page';
-            const openTranscriptText = getLanguage() === 'ka' ? 'სუბტიტრების გახსნა' : 'Open Transcript';
+            const openTranscriptTitle = t('chat.openTranscript');
+            const openTranscriptText = t('chat.openTranscript');
+            const refreshTitle = t('chat.refreshPageContext');
             const detachTitle = getLanguage() === 'ka' ? 'გვერდის კონტექსტის მოხსნა' : 'Detach page context';
             html += `
                 <div class="context-pill page-pill ${isYTWithoutTranscript ? 'yt-pill-pending' : ''}">
                     <span class="pill-text">${this.escape(this.pageContext.summary)}</span>
-                    ${isYTWithoutTranscript ? `<button class="pill-action-link" id="btn-manual-open-transcript" title="${openTranscriptTitle}">${openTranscriptText}</button>` : ''}
+                    ${isYTWithoutTranscript ? `<button class="pill-action-link" id="btn-manual-open-transcript" title="${openTranscriptTitle}">📖 ${openTranscriptText}</button>` : ''}
+                    <button class="pill-refresh-btn" id="refresh-page-context" title="${refreshTitle}">
+                        ${createIcon('refresh', 12)}
+                    </button>
                     <button class="pill-remove-btn" id="remove-page-context" title="${detachTitle}">
                         ${createIcon('x', 13)}
                     </button>
@@ -653,18 +693,45 @@ export class ChatController {
             openTabPickerBtn.onclick = () => this.openMultiTabPicker();
         }
 
+        // Bind refresh page context button with spinning animation & feedback
+        const refreshPageBtn = this.contextBar.querySelector('#refresh-page-context');
+        if (refreshPageBtn) {
+            refreshPageBtn.onclick = async () => {
+                refreshPageBtn.classList.add('spinning');
+                refreshPageBtn.disabled = true;
+                try {
+                    await this.refreshPageContext({ forceRefresh: true, showFeedback: true });
+                } finally {
+                    refreshPageBtn?.classList.remove('spinning');
+                    if (refreshPageBtn) refreshPageBtn.disabled = false;
+                }
+            };
+        }
+
         // Bind manual open transcript button
         const openYTBtn = this.contextBar.querySelector('#btn-manual-open-transcript');
         if (openYTBtn) {
             openYTBtn.onclick = async () => {
-                openYTBtn.textContent = 'Opening...';
+                openYTBtn.textContent = `⏳ ${t('chat.openTranscriptLoading')}`;
                 openYTBtn.disabled = true;
-                const fresh = await PageReader.extractContext({ autoOpenTranscript: true });
-                if (fresh && fresh.available) {
-                    this.pageContext = fresh;
-                    this.renderContextBar();
-                } else {
-                    openYTBtn.textContent = 'Retry';
+                try {
+                    const fresh = await PageReader.extractContext({ forceRefresh: true, autoOpenTranscript: true });
+                    if (fresh && fresh.available) {
+                        this.pageContext = fresh;
+                        this.renderContextBar();
+                        if (fresh.hasTranscript) {
+                            this.showToast(t('chat.toastTranscriptLoaded'), 'success');
+                        } else {
+                            this.showToast(t('chat.toastNoTranscript'), 'info');
+                        }
+                    } else {
+                        this.showToast(t('chat.toastNoTranscript'), 'info');
+                        openYTBtn.textContent = `📖 ${t('chat.openTranscript')}`;
+                        openYTBtn.disabled = false;
+                    }
+                } catch (err) {
+                    this.showToast(t('chat.toastNoTranscript'), 'info');
+                    openYTBtn.textContent = `📖 ${t('chat.openTranscript')}`;
                     openYTBtn.disabled = false;
                 }
             };
@@ -785,22 +852,35 @@ export class ChatController {
         }
         this.modelNameEl.textContent = model?.name || 'DeepSeek V4 Flash';
         this.modelBadgeEl.textContent = model?.contextFormatted || '1M';
+        if (this.modelPrivacyEl) {
+            const isTee = model?.isTEE || model?.privacyTier === 'tee';
+            const isPriv = model?.isPrivate || model?.privacyTier === 'private';
+            if (isTee) {
+                this.modelPrivacyEl.textContent = '🛡️';
+                this.modelPrivacyEl.className = 'model-pill-privacy tee';
+                this.modelPrivacyEl.title = t('privacy.teeTooltip') || 'Hardware Enclave (TEE / E2EE) — Cryptographically verified zero-knowledge isolation';
+            } else if (isPriv) {
+                this.modelPrivacyEl.textContent = '🔒';
+                this.modelPrivacyEl.className = 'model-pill-privacy private';
+                this.modelPrivacyEl.title = t('privacy.privateTooltip') || 'Venice Private Cloud — Zero Data Retention & No Logging';
+            } else {
+                this.modelPrivacyEl.textContent = '🎭';
+                this.modelPrivacyEl.className = 'model-pill-privacy anonymized';
+                this.modelPrivacyEl.title = t('privacy.anonTooltip') || 'Anonymized Proxy — Identity masked from provider';
+            }
+        }
         if (this.activeModelPill) {
             const priceInfo = model?.priceFormatted ? ` | ${model.priceFormatted}` : '';
             this.activeModelPill.title = `${model?.name || 'Model'} (${model?.contextFormatted || ''} ctx${priceInfo}) — Click or press Cmd+M to switch model`;
         }
         if (this.modelIconEl) {
             const family = modelRegistry.getModelFamily(this.currentModelId);
-            const iconMap = {
-                deepseek: '🤖',
-                grok: '⚡',
-                qwen: '🐉',
-                llama: '🦙',
-                claude: '🎭',
-                openai: '🔮',
-                google: '✨'
-            };
-            this.modelIconEl.textContent = iconMap[family] || (model?.category === 'reasoning' ? '🧠' : '⚡');
+            const brandSvg = getBrandLogo(family, 15, 'active-model-brand-svg');
+            if (brandSvg) {
+                this.modelIconEl.innerHTML = brandSvg;
+            } else {
+                this.modelIconEl.textContent = model?.category === 'reasoning' ? '🧠' : '⚡';
+            }
         }
     }
 
@@ -847,10 +927,13 @@ export class ChatController {
             const isActive = m.id === this.currentModelId;
             const shortName = modelRegistry.getModelShortLabel(m);
             const priceInfo = m.priceFormatted ? ` • ${m.priceFormatted}` : '';
+            const family = modelRegistry.getModelFamily(m.id);
+            const brandSvg = getBrandLogo(family, 12, 'quick-fav-brand-svg');
             return `
                 <div class="quick-fav-pill ${isActive ? 'active' : ''}" 
                      title="Switch to ${m.name} (${m.contextFormatted || ''}${priceInfo}) - ⭐ ${starredLabel}" 
                      data-fav-id="${m.id}">
+                    ${brandSvg ? `<span class="quick-fav-brand-icon">${brandSvg}</span>` : ''}
                     <span class="quick-fav-name">${shortName}</span>
                     ${isActive ? '<span class="quick-fav-active-dot"></span>' : ''}
                     <button class="quick-fav-unstar-btn" data-unstar-id="${m.id}" title="${unstarTitle}">×</button>

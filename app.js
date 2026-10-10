@@ -252,10 +252,7 @@ class VeniceAssistantApp {
         if (closeBtn) {
             closeBtn.onclick = async () => {
                 banner.classList.add('hidden');
-                await Promise.all([
-                    Settings.markPriceChangesAsRead(),
-                    Settings.markNewModelsAsRead()
-                ]);
+                await Settings.markAllAlertsAsRead();
             };
         }
 
@@ -312,17 +309,17 @@ class VeniceAssistantApp {
                     }
                 }
             } else {
-                if (iconEl) iconEl.textContent = '🔔';
                 const favCount = unreadPrices.filter(e => e.isFavorite).length;
+                if (iconEl) iconEl.textContent = favCount > 0 ? '⭐' : '🔔';
                 if (textEl) {
                     if (favCount > 0) {
                         textEl.textContent = isKa
-                            ? `⭐ ${favCount} რჩეული (Favorite) მოდელის ფასი შეიცვალა!`
-                            : `⭐ ${favCount} starred model price(s) changed!`;
+                            ? `${favCount} რჩეული (Favorite) მოდელის ფასი შეიცვალა!`
+                            : `${favCount} starred model price(s) changed!`;
                     } else {
                         textEl.textContent = isKa
-                            ? `🔔 ${unreadPrices.length} მოდელის ფასი შეიცვალა`
-                            : `🔔 ${unreadPrices.length} model price(s) changed`;
+                            ? `${unreadPrices.length} მოდელის ფასი შეიცვალა`
+                            : `${unreadPrices.length} model price(s) changed`;
                     }
                 }
             }

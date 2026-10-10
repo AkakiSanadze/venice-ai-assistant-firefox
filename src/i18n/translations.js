@@ -130,6 +130,14 @@ export const TRANSLATIONS = {
             toastCopied: 'დაკოპირდა გაცვლის ბუფერში!',
             toastChatCleared: 'საუბარი გასუფთავდა',
             toastModelSwitched: 'არჩეულია მოდელი: ',
+            toastTranscriptLoaded: '✅ ტრანსკრიპტი წარმატებით ჩაიტვირთა!',
+            toastTranscriptRefreshed: '✅ ტრანსკრიპტი წარმატებით განახლდა!',
+            toastNoTranscript: 'ℹ️ ამ ვიდეოს სუბტიტრები არ აქვს — მიმაგრებულია სათაური და აღწერა',
+            toastPageRefreshed: '✅ გვერდის კონტექსტი განახლდა!',
+            toastContextRefreshFailed: 'კონტექსტის განახლება ვერ მოხერხდა',
+            refreshPageContext: 'გვერდის კონტექსტის განახლება',
+            openTranscript: 'სუბტიტრების გახსნა',
+            openTranscriptLoading: 'სუბტიტრების გახსნა...',
             error: 'შეცდომა',
             freeNeuralTTS: 'Free Neural TTS (100% უფასო - 0 ტოკენი)'
         },
@@ -196,17 +204,35 @@ export const TRANSLATIONS = {
         },
         modelModal: {
             searchPlaceholder: 'მოძებნეთ 30+ Venice მოდელი (მაგ. reasoning, coder, grok)...',
-            footerTip: 'მინიშნება: დააჭირეთ <strong>Cmd+M</strong> / <strong>Ctrl+M</strong> ნებისმიერ დროს',
+            footerTip: '<strong>Cmd+M</strong> / <strong>Ctrl+M</strong> მოდელების სწრაფი არჩევა',
             modelsAvailable: '{n} მოდელი ხელმისაწვდომია',
-            starred: '⭐ რჩეულები',
-            all: '🌐 ყველა მოდელი',
-            new: '✨ ახალი',
-            reasoning: '🧠 აზროვნება',
-            coding: '💻 კოდირება',
-            fast: '⚡ სწრაფი & მსუბუქი',
-            vision: '👁️ ხედვა',
-            images: '🎨 სურათები',
-            uncensored: '🔓 შეუზღუდავი'
+            starred: 'რჩეულები',
+            all: 'ყველა მოდელი',
+            new: 'ახალი',
+            private: 'პრივატული',
+            tee: 'TEE / E2EE',
+            privateBannerTitle: 'პრივატული მოდელები (Zero-Log):',
+            privateBannerDesc: 'ინფერენსი სრულდება Venice-ის საკუთარ GPU-ებზე მონაცემთა შენახვის გარეშე (Zero Data Retention). პრომპტები არ იწერება, არ ლოგირდება და არ გამოიყენება დასატრენინგებლად.',
+            teeBannerTitle: 'TEE / E2EE Enclave მოდელები:',
+            teeBannerDesc: 'აპარატურულად იზოლირებული Enclave გარემო (Trusted Execution Environment). კრიპტოგრაფიულად დამოწმებული აპარატურული იზოლაცია, სადაც Venice-ის ოპერატორებსაც კი არ აქვთ წვდომა პრომპტის შიგთავსზე.',
+            mistral: 'Mistral',
+            reasoning: 'აზროვნება',
+            coding: 'კოდირება',
+            fast: 'სწრაფი & მსუბუქი',
+            vision: 'ხედვა',
+            images: 'სურათები',
+            uncensored: 'შეუზღუდავი',
+            noStarredMsg: '⭐ რჩეული მოდელები ჯერ არ გაქვთ. დააჭირეთ ვარსკვლავს მოდელის ბარათზე, რათა დაამატოთ Quick Favorites ზოლში.',
+            noFilterResults: 'შერჩეულ კატეგორიაში მოდელები ვერ მოიძებნა.',
+            noSearchMatch: 'საძიებო სიტყვით "{query}" მოდელები ვერ მოიძებნა.'
+        },
+        privacy: {
+            teeBadge: '🛡️ TEE / E2EE',
+            privateBadge: '🔒 Private',
+            anonBadge: '🎭 Anonymized',
+            teeTooltip: 'Hardware Enclave (TEE / E2EE) — კრიპტოგრაფიულად დამოწმებული აპარატურული იზოლაცია (Zero-Knowledge)',
+            privateTooltip: 'Venice Private Cloud — Zero Data Retention (ლოგების გარეშე)',
+            anonTooltip: 'ანონიმური პროქსი — იდენტობა დაფარულია პროვაიდერისგან'
         },
         historyModal: {
             title: 'ჩათის ისტორია',
@@ -427,6 +453,14 @@ export const TRANSLATIONS = {
             toastCopied: 'Copied to clipboard!',
             toastChatCleared: 'Conversation cleared',
             toastModelSwitched: 'Switched model to: ',
+            toastTranscriptLoaded: '✅ Transcript loaded successfully!',
+            toastTranscriptRefreshed: '✅ Transcript refreshed successfully!',
+            toastNoTranscript: 'ℹ️ This video has no captions — attached title & description',
+            toastPageRefreshed: '✅ Page context refreshed!',
+            toastContextRefreshFailed: 'Failed to refresh page context',
+            refreshPageContext: 'Refresh page context',
+            openTranscript: 'Open Transcript',
+            openTranscriptLoading: 'Opening transcript...',
             error: 'Error',
             freeNeuralTTS: 'Free Neural TTS (100% Free - 0 tokens)'
         },
@@ -493,17 +527,35 @@ export const TRANSLATIONS = {
         },
         modelModal: {
             searchPlaceholder: 'Search 30+ Venice models (e.g. reasoning, coder, opus)...',
-            footerTip: 'Tip: Press <strong>Cmd+M</strong> / <strong>Ctrl+M</strong> anytime to switch',
+            footerTip: '<strong>Cmd+M</strong> / <strong>Ctrl+M</strong> quick switcher',
             modelsAvailable: '{n} models available',
-            starred: '⭐ Starred',
-            all: '🌐 All Models',
-            new: '✨ New',
-            reasoning: '🧠 Reasoning',
-            coding: '💻 Coding',
-            fast: '⚡ Fast & Light',
-            vision: '👁️ Vision',
-            images: '🎨 Images',
-            uncensored: '🔓 Uncensored'
+            starred: 'Starred',
+            all: 'All Models',
+            new: 'New',
+            private: 'Private',
+            tee: 'TEE / E2EE',
+            privateBannerTitle: 'Private Models (Zero-Log):',
+            privateBannerDesc: 'Inference runs on Venice-controlled GPUs with zero data retention. Prompts are never stored, logged, or used for model training.',
+            teeBannerTitle: 'TEE / E2EE Enclave Models:',
+            teeBannerDesc: 'Hardware-isolated Trusted Execution Environments. Cryptographically attested so even Venice operators cannot access prompt data.',
+            mistral: 'Mistral',
+            reasoning: 'Reasoning',
+            coding: 'Coding',
+            fast: 'Fast & Light',
+            vision: 'Vision',
+            images: 'Images',
+            uncensored: 'Uncensored',
+            noStarredMsg: '⭐ No starred models yet. Click the star icon on any model card to pin it to Quick Favorites.',
+            noFilterResults: 'No models found in this category.',
+            noSearchMatch: 'No models match your search "{query}".'
+        },
+        privacy: {
+            teeBadge: '🛡️ TEE / E2EE',
+            privateBadge: '🔒 Private',
+            anonBadge: '🎭 Anonymized',
+            teeTooltip: 'Hardware Enclave (TEE / E2EE) — Cryptographically verified zero-knowledge hardware isolation',
+            privateTooltip: 'Venice Private Cloud — Zero Data Retention & No Logging',
+            anonTooltip: 'Anonymized Proxy — Identity masked from provider'
         },
         historyModal: {
             title: 'Chat History',
@@ -692,8 +744,8 @@ export async function setLanguage(lang, { persist = true } = {}) {
 /**
  * Translate all DOM elements containing data-i18n, data-i18n-title, or data-i18n-placeholder
  */
-export function updateDOMTranslations(container = document) {
-    if (!container) return;
+export function updateDOMTranslations(container = (typeof document !== 'undefined' ? document : null)) {
+    if (!container || !container.querySelectorAll) return;
 
     // Inner text / HTML
     container.querySelectorAll('[data-i18n]').forEach(el => {

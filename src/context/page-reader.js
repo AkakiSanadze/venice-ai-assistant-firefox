@@ -87,7 +87,7 @@ export const PageReader = {
             if (u.hostname.includes('twitter.com') || u.hostname.includes('x.com')) {
                 return 'twitter';
             }
-            if (url.startsWith('chrome://') || url.startsWith('chrome-extension://') || url.startsWith('moz-extension://') || url.startsWith('about:') || url.startsWith('resource:') || url.startsWith('view-source:')) {
+            if (url.startsWith('chrome://') || url.startsWith('chrome-extension://') || url.startsWith('moz-extension://') || url.startsWith('about:') || url.startsWith('resource://') || url.startsWith('view-source:')) {
                 return 'internal';
             }
             return 'webpage';
@@ -99,13 +99,17 @@ export const PageReader = {
     /**
      * Extract text from a browser tab containing a PDF document
      */
-    async extractPdfTab(tab) {
+    async extractPdfTab(tab, options = {}) {
         if (!tab || !tab.url) {
             return { available: false, type: 'pdf', reason: 'Invalid tab' };
         }
 
+        if (options.forceRefresh) {
+            this.pdfCache.delete(tab.url);
+        }
+
         // 1. Cache hit check (0ms return on tab re-activation)
-        if (this.pdfCache.has(tab.url)) {
+        if (!options.forceRefresh && this.pdfCache.has(tab.url)) {
             const cached = this.pdfCache.get(tab.url);
             return {
                 available: true,
@@ -188,9 +192,14 @@ export const PageReader = {
      * Tier 2: Visible DOM transcript scrape (0ms)
      * Tier 3: DOM button click & fast poll (<1.5s)
      */
-    async extractYouTubeTranscript(tabId, url, fallbackTitle = '') {
+    async extractYouTubeTranscript(tabId, url, fallbackTitle = '', options = {}) {
         const videoId = this.getYouTubeVideoId(url);
-        if (videoId && this.transcriptCache.has(videoId)) {
+        if (options.forceRefresh && videoId) {
+            this.transcriptCache.delete(videoId);
+            this.inFlightExtractions.delete(videoId);
+        }
+
+        if (videoId && !options.forceRefresh && this.transcriptCache.has(videoId)) {
             const cached = this.transcriptCache.get(videoId);
             console.log('[PageReader] Instant transcript cache HIT for video:', videoId);
             return {
@@ -208,7 +217,7 @@ export const PageReader = {
         }
 
         // Shared in-flight promise to prevent duplicate concurrent requests
-        if (videoId && this.inFlightExtractions.has(videoId)) {
+        if (videoId && !options.forceRefresh && this.inFlightExtractions.has(videoId)) {
             console.log('[PageReader] Reusing in-flight extraction promise for video:', videoId);
             return await this.inFlightExtractions.get(videoId);
         }
@@ -223,18 +232,30 @@ export const PageReader = {
                             world: 'MAIN',
                             func: async (targetVid) => {
                                 try {
-                                    // 1. Get player response object (supports both Chrome MAIN world and Firefox Gecko window.wrappedJSObject)
+                                    // 1. Get player response object strictly matching targetVid (supports both Chrome MAIN world and Firefox Gecko window.wrappedJSObject)
                                     const win = (typeof window.wrappedJSObject !== 'undefined') ? window.wrappedJSObject : window;
-                                    let playerRes = win.ytInitialPlayerResponse;
+                                    let playerRes = null;
                                     const moviePlayer = document.querySelector('#movie_player') || (win.document ? win.document.querySelector('#movie_player') : null);
                                     if (moviePlayer && typeof moviePlayer.getPlayerResponse === 'function') {
-                                        const liveResp = moviePlayer.getPlayerResponse();
-                                        if (liveResp && (!targetVid || liveResp.videoDetails?.videoId === targetVid)) {
-                                            playerRes = liveResp;
+                                        try {
+                                            const liveResp = moviePlayer.getPlayerResponse();
+                                            if (liveResp && (!targetVid || liveResp.videoDetails?.videoId === targetVid)) {
+                                                playerRes = liveResp;
+                                            }
+                                        } catch (_) {}
+                                    }
+                                    if (!playerRes && win.ytInitialPlayerResponse) {
+                                        if (!targetVid || win.ytInitialPlayerResponse.videoDetails?.videoId === targetVid) {
+                                            playerRes = win.ytInitialPlayerResponse;
                                         }
                                     }
                                     if (!playerRes && win.ytplayermanger && typeof win.ytplayermanger.getCurrentVideo === 'function') {
-                                        playerRes = win.ytplayermanger.getCurrentVideo();
+                                        try {
+                                            const mgrResp = win.ytplayermanger.getCurrentVideo();
+                                            if (mgrResp && (!targetVid || mgrResp.videoDetails?.videoId === targetVid)) {
+                                                playerRes = mgrResp;
+                                            }
+                                        } catch (_) {}
                                     }
 
                                     const videoTitle = playerRes?.videoDetails?.title || document.title || 'YouTube Video';
@@ -251,6 +272,36 @@ export const PageReader = {
                                             const rawText = await resp.text();
 
                                             if (rawText && rawText.length > 20) {
+                                                // Support JSON3 timedtext format if returned
+                                                if (rawText.trim().startsWith('{')) {
+                                                    try {
+                                                        const parsedJson = JSON.parse(rawText);
+                                                        if (parsedJson.events && Array.isArray(parsedJson.events)) {
+                                                            const lines = [];
+                                                            for (const ev of parsedJson.events) {
+                                                                if (ev.segs && Array.isArray(ev.segs)) {
+                                                                    const text = ev.segs.map(s => s.utf8 || '').join('').trim();
+                                                                    if (text) {
+                                                                        const secTotal = Math.floor((ev.tStartMs || 0) / 1000);
+                                                                        const m = Math.floor(secTotal / 60);
+                                                                        const s = secTotal % 60;
+                                                                        lines.push(`[${m}:${s.toString().padStart(2, '0')}] ${text}`);
+                                                                    }
+                                                                }
+                                                            }
+                                                            if (lines.length > 0) {
+                                                                return {
+                                                                    success: true,
+                                                                    transcript: lines.join('\n'),
+                                                                    title: videoTitle,
+                                                                    trackLang: selectedTrack.languageCode || 'unknown'
+                                                                };
+                                                            }
+                                                        }
+                                                    } catch (_) {}
+                                                }
+
+                                                // Parse XML timedtext
                                                 const parser = new DOMParser();
                                                 const xmlDoc = parser.parseFromString(rawText, 'text/xml');
                                                 const textNodes = xmlDoc.querySelectorAll('text, p');
@@ -258,7 +309,7 @@ export const PageReader = {
                                                 if (textNodes.length > 0) {
                                                     const lines = [];
                                                     textNodes.forEach(node => {
-                                                        const start = node.getAttribute('start');
+                                                        const startAttr = node.getAttribute('start') || node.getAttribute('t');
                                                         let txt = node.textContent || '';
                                                         txt = txt
                                                             .replace(/&amp;/g, '&')
@@ -269,8 +320,13 @@ export const PageReader = {
                                                             .trim();
 
                                                         if (txt) {
-                                                            if (start) {
-                                                                const secTotal = Math.floor(parseFloat(start));
+                                                            if (startAttr) {
+                                                                let secTotal = 0;
+                                                                if (node.getAttribute('start')) {
+                                                                    secTotal = Math.floor(parseFloat(startAttr));
+                                                                } else {
+                                                                    secTotal = Math.floor(parseInt(startAttr, 10) / 1000);
+                                                                }
                                                                 const m = Math.floor(secTotal / 60);
                                                                 const s = secTotal % 60;
                                                                 lines.push(`[${m}:${s.toString().padStart(2, '0')}] ${txt}`);
@@ -346,8 +402,17 @@ export const PageReader = {
                                 if (newSegments.length > 0) {
                                     const lines = [];
                                     newSegments.forEach(s => {
-                                        const t = s.textContent.trim();
-                                        if (t) lines.push(t);
+                                        const timeEl = s.querySelector('.segment-timestamp, [class*="timestamp"]') || s.querySelector('.yt-core-attributed-string--link-inherit-color');
+                                        const textEl = s.querySelector('.segment-text, [class*="segment-text"]') || s.querySelector('.yt-core-attributed-string:not(.yt-core-attributed-string--link-inherit-color)') || s;
+                                        const time = timeEl ? timeEl.textContent.trim() : '';
+                                        const text = textEl ? textEl.textContent.trim() : s.textContent.trim();
+                                        if (text) {
+                                            if (time && !text.startsWith(time)) {
+                                                lines.push(`[${time}] ${text}`);
+                                            } else {
+                                                lines.push(text);
+                                            }
+                                        }
                                     });
                                     if (lines.length > 0) return { success: true, transcript: lines.join('\n'), title: document.title };
                                 }
@@ -366,7 +431,7 @@ export const PageReader = {
                                 const panel = document.querySelector('ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-searchable-transcript"]');
                                 if (panel && panel.innerText && panel.innerText.trim().length > 50) {
                                     const cleaned = panel.innerText.split('\n')
-                                        .filter(l => !/^\s*(Transcript|Search transcript|Follow along)\s*$/i.test(l))
+                                        .filter(l => !/^\s*(Transcript|Search transcript|Follow along|სუბტიტრები|ტრანსკრიპტი)\s*$/i.test(l))
                                         .map(l => l.trim())
                                         .filter(Boolean)
                                         .join('\n');
@@ -409,94 +474,161 @@ export const PageReader = {
                     }
                 }
 
-                // Tier 3: Fast UI button click & short poll (<1.5s total)
+                // Tier 3: Async UI description expansion, button click & fast poll (<2.5s total)
                 if (typeof chrome !== 'undefined' && chrome.scripting && chrome.scripting.executeScript) {
                     try {
-                        const clicked = await chrome.scripting.executeScript({
+                        const tier3Results = await chrome.scripting.executeScript({
                             target: { tabId },
                             world: 'MAIN',
-                            func: () => {
-                                try {
-                                    const engBtns = document.querySelectorAll(
-                                        'ytd-video-description-transcript-section-renderer button, button[aria-label*="transcript" i], button[aria-label*="ტრანსკრიპტ" i]'
-                                    );
-                                    for (const btn of engBtns) {
+                            func: async () => {
+                                const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+                                const extractVisibleSegments = () => {
+                                    const newSegs = document.querySelectorAll('transcript-segment-view-model');
+                                    if (newSegs.length > 0) {
+                                        const lines = [];
+                                        newSegs.forEach(s => {
+                                            const timeEl = s.querySelector('.segment-timestamp, [class*="timestamp"]') || s.querySelector('.yt-core-attributed-string--link-inherit-color');
+                                            const textEl = s.querySelector('.segment-text, [class*="segment-text"]') || s.querySelector('.yt-core-attributed-string:not(.yt-core-attributed-string--link-inherit-color)') || s;
+                                            const time = timeEl ? timeEl.textContent.trim() : '';
+                                            const text = textEl ? textEl.textContent.trim() : s.textContent.trim();
+                                            if (text) {
+                                                if (time && !text.startsWith(time)) {
+                                                    lines.push(`[${time}] ${text}`);
+                                                } else {
+                                                    lines.push(text);
+                                                }
+                                            }
+                                        });
+                                        if (lines.length > 0) return lines.join('\n');
+                                    }
+
+                                    const oldSegs = document.querySelectorAll('ytd-transcript-segment-renderer');
+                                    if (oldSegs.length > 0) {
+                                        const lines = [];
+                                        oldSegs.forEach(s => {
+                                            const textEl = s.querySelector('yt-formatted-string.segment-text') || s.querySelector('.segment-text') || s;
+                                            const t = textEl.textContent.trim();
+                                            if (t) lines.push(t);
+                                        });
+                                        if (lines.length > 0) return lines.join('\n');
+                                    }
+
+                                    const panel = document.querySelector('ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-searchable-transcript"]');
+                                    if (panel && panel.innerText && panel.innerText.trim().length > 50) {
+                                        const cleaned = panel.innerText.split('\n')
+                                            .filter(l => !/^\s*(Transcript|Search transcript|Follow along|სუბტიტრები|ტრანსკრიპტი)\s*$/i.test(l))
+                                            .map(l => l.trim())
+                                            .filter(Boolean)
+                                            .join('\n');
+                                        if (cleaned.length > 50) return cleaned;
+                                    }
+                                    return null;
+                                };
+
+                                // Check if already open
+                                let segs = extractVisibleSegments();
+                                if (segs) return { success: true, transcript: segs, title: document.title };
+
+                                // 1. Expand description first so that transcript buttons become rendered and visible
+                                const expandSelectors = [
+                                    '#description-inline-expander #expand',
+                                    'tp-yt-paper-button#expand',
+                                    'ytd-text-inline-expander #expand',
+                                    '#expand.ytd-text-inline-expander',
+                                    'button#expand',
+                                    '[id="expand"]'
+                                ];
+                                for (const sel of expandSelectors) {
+                                    const btn = document.querySelector(sel);
+                                    if (btn && btn.offsetParent !== null) {
+                                        btn.click();
+                                        break;
+                                    }
+                                }
+
+                                await sleep(200);
+
+                                // 2. Find and click transcript button
+                                const transcriptSelectors = [
+                                    'ytd-video-description-transcript-section-renderer button',
+                                    'button[aria-label*="transcript" i]',
+                                    'button[aria-label*="ტრანსკრიპტ" i]',
+                                    'button[aria-label*="სუბტიტრ" i]',
+                                    'button[aria-label*="расшифровка" i]'
+                                ];
+                                let clicked = false;
+                                for (const sel of transcriptSelectors) {
+                                    const btn = document.querySelector(sel);
+                                    if (btn) {
+                                        btn.click();
+                                        clicked = true;
+                                        break;
+                                    }
+                                }
+
+                                if (!clicked) {
+                                    const allButtons = document.querySelectorAll('button, ytd-button-renderer button');
+                                    for (const btn of allButtons) {
                                         const t = (btn.textContent || '').toLowerCase();
                                         const a = (btn.getAttribute('aria-label') || '').toLowerCase();
-                                        if (t.includes('transcript') || t.includes('ტრანსკრიპტ') || a.includes('transcript') || a.includes('ტრანსკრიპტ')) {
+                                        if (
+                                            t.includes('show transcript') ||
+                                            t.includes('transcript') ||
+                                            t.includes('ტრანსკრიპტ') ||
+                                            t.includes('სუბტიტრ') ||
+                                            t.includes('расшифровка') ||
+                                            a.includes('transcript') ||
+                                            a.includes('ტრანსკრიპტ') ||
+                                            a.includes('სუბტიტრ')
+                                        ) {
                                             btn.click();
-                                            return 'clicked_button';
+                                            clicked = true;
+                                            break;
                                         }
                                     }
+                                }
 
-                                    const expandBtn = document.querySelector('tp-yt-paper-button#expand, ytd-text-inline-expander #expand, button#expand');
-                                    if (expandBtn) expandBtn.click();
-
-                                    const allBtns = document.querySelectorAll('button, ytd-button-renderer button');
-                                    for (const btn of allBtns) {
-                                        const t = (btn.textContent || '').toLowerCase();
-                                        if (t.includes('show transcript') || t.includes('transcript') || t.includes('ტრანსკრიპტ')) {
-                                            btn.click();
-                                            return 'clicked_show_transcript';
-                                        }
+                                // 3. Poll for segments up to ~2.5 seconds
+                                for (let i = 0; i < 7; i++) {
+                                    await sleep(350);
+                                    segs = extractVisibleSegments();
+                                    if (segs && segs.length > 30) {
+                                        return { success: true, transcript: segs, title: document.title };
                                     }
-                                } catch (_) {}
+                                }
+
                                 return null;
                             }
                         });
 
-                        if (clicked?.[0]?.result) {
-                            for (let i = 0; i < 3; i++) {
-                                await new Promise(r => setTimeout(r, 400));
-                                const pollRes = await chrome.scripting.executeScript({
-                                    target: { tabId },
-                                    world: 'MAIN',
-                                    func: () => {
-                                        const newSegs = document.querySelectorAll('transcript-segment-view-model');
-                                        if (newSegs.length > 0) {
-                                            return Array.from(newSegs).map(s => s.textContent.trim()).filter(Boolean).join('\n');
-                                        }
-                                        const panel = document.querySelector('ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-searchable-transcript"]');
-                                        if (panel && panel.innerText && panel.innerText.trim().length > 50) {
-                                            return panel.innerText.split('\n')
-                                                .filter(l => !/^\s*(Transcript|Search transcript|Follow along)\s*$/i.test(l))
-                                                .map(l => l.trim())
-                                                .filter(Boolean)
-                                                .join('\n');
-                                        }
-                                        return null;
-                                    }
+                        if (tier3Results?.[0]?.result?.success && tier3Results[0].result.transcript) {
+                            const data = tier3Results[0].result;
+                            const title = data.title || fallbackTitle;
+                            const content = `[YouTube Title]: ${title}\n\n[Transcript]:\n${data.transcript}`;
+                            const tokenEstimate = Math.ceil(content.length / 4);
+                            const result = {
+                                available: true,
+                                tabId,
+                                type: 'youtube',
+                                title,
+                                url,
+                                content,
+                                transcript: data.transcript,
+                                tokenEstimate,
+                                hasTranscript: true,
+                                summary: `📺 YouTube: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
+                            };
+                            if (videoId) {
+                                this.transcriptCache.set(videoId, {
+                                    title,
+                                    content,
+                                    transcript: data.transcript,
+                                    tokenEstimate,
+                                    timestamp: Date.now()
                                 });
-
-                                if (pollRes?.[0]?.result && pollRes[0].result.length > 50) {
-                                    const transcript = pollRes[0].result;
-                                    const title = fallbackTitle || 'YouTube Video';
-                                    const content = `[YouTube Title]: ${title}\n\n[Transcript]:\n${transcript}`;
-                                    const tokenEstimate = Math.ceil(content.length / 4);
-                                    const result = {
-                                        available: true,
-                                        tabId,
-                                        type: 'youtube',
-                                        title,
-                                        url,
-                                        content,
-                                        transcript,
-                                        tokenEstimate,
-                                        hasTranscript: true,
-                                        summary: `📺 YouTube: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
-                                    };
-                                    if (videoId) {
-                                        this.transcriptCache.set(videoId, {
-                                            title,
-                                            content,
-                                            transcript,
-                                            tokenEstimate,
-                                            timestamp: Date.now()
-                                        });
-                                    }
-                                    return result;
-                                }
                             }
+                            console.log('[PageReader] Tier 3 button click poll succeeded for:', videoId);
+                            return result;
                         }
                     } catch (tier3Err) {
                         console.warn('[PageReader] Tier 3 button click poll failed:', tier3Err);
@@ -567,11 +699,11 @@ export const PageReader = {
         }
 
         if (type === 'pdf') {
-            return await this.extractPdfTab(tab);
+            return await this.extractPdfTab(tab, options);
         }
 
         if (type === 'youtube') {
-            return await this.extractYouTubeTranscript(tab.id, tab.url, tab.title);
+            return await this.extractYouTubeTranscript(tab.id, tab.url, tab.title, options);
         }
 
         // Standard web page extraction
@@ -703,14 +835,14 @@ export const PageReader = {
     /**
      * Extract page content from a specific tab by tab object (including PDF and YouTube tabs)
      */
-    async extractTabContent(tab) {
+    async extractTabContent(tab, options = {}) {
         if (!tab || !tab.id) return null;
 
         const type = this.detectPageType(tab.url, tab.title);
 
         // Check if tab is a PDF document
         if (type === 'pdf') {
-            const pdfContext = await this.extractPdfTab(tab);
+            const pdfContext = await this.extractPdfTab(tab, options);
             if (pdfContext && pdfContext.available && pdfContext.content) {
                 return {
                     available: true,
@@ -727,7 +859,7 @@ export const PageReader = {
 
         // Check if tab is a YouTube video
         if (type === 'youtube') {
-            const ytContext = await this.extractYouTubeTranscript(tab.id, tab.url, tab.title);
+            const ytContext = await this.extractYouTubeTranscript(tab.id, tab.url, tab.title, options);
             if (ytContext && ytContext.available && ytContext.content) {
                 return ytContext;
             }

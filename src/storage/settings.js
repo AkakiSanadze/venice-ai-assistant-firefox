@@ -554,12 +554,19 @@ export const Settings = {
     },
 
     /**
-     * Add new price change events to log (keeps newest 50 events)
+     * Add new price change events to log (keeps newest 50 events, deduplicates recent)
      */
     async addPriceChangeEvents(events = []) {
         if (!Array.isArray(events) || events.length === 0) return [];
         const existing = await this.getPriceChangeEvents();
-        const updated = [...events, ...existing].slice(0, 50);
+        const filteredNew = events.filter(newEvent => {
+            return !existing.some(oldEvent => {
+                if (oldEvent.id !== newEvent.id) return false;
+                return Math.abs((oldEvent.timestamp || 0) - (newEvent.timestamp || 0)) < 600000;
+            });
+        });
+        if (filteredNew.length === 0) return existing;
+        const updated = [...filteredNew, ...existing].slice(0, 50);
         await this.update({ priceChangeEvents: updated });
         return updated;
     },
@@ -589,12 +596,15 @@ export const Settings = {
     },
 
     /**
-     * Add new model events to log (keeps newest 50 events)
+     * Add new model events to log (keeps newest 50 events, deduplicates by model id)
      */
     async addNewModelEvents(events = []) {
         if (!Array.isArray(events) || events.length === 0) return [];
         const existing = await this.getNewModelEvents();
-        const updated = [...events, ...existing].slice(0, 50);
+        const existingIds = new Set(existing.map(e => e.id));
+        const filteredNew = events.filter(e => !existingIds.has(e.id));
+        if (filteredNew.length === 0) return existing;
+        const updated = [...filteredNew, ...existing].slice(0, 50);
         await this.update({ newModelEvents: updated });
         return updated;
     },
@@ -614,6 +624,30 @@ export const Settings = {
      */
     async clearNewModelEvents() {
         return this.update({ newModelEvents: [] });
+    },
+
+    /**
+     * Atomically mark both price change and new model events as read
+     */
+    async markAllAlertsAsRead() {
+        const current = await this.getAll();
+        const updatedPrices = (current.priceChangeEvents || []).map(e => ({ ...e, unread: false }));
+        const updatedNewModels = (current.newModelEvents || []).map(e => ({ ...e, unread: false }));
+        await this.update({
+            priceChangeEvents: updatedPrices,
+            newModelEvents: updatedNewModels
+        });
+        return { priceChangeEvents: updatedPrices, newModelEvents: updatedNewModels };
+    },
+
+    /**
+     * Atomically clear all alert events (both price changes and new models)
+     */
+    async clearAllAlertEvents() {
+        return this.update({
+            priceChangeEvents: [],
+            newModelEvents: []
+        });
     },
 
     /**

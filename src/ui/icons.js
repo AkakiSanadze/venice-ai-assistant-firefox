@@ -54,3 +54,77 @@ export function createIcon(name, size = 18, className = '') {
     const cls = className ? `class="${className}"` : '';
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${cls}>${path}</svg>`;
 }
+
+export const BRAND_SVGS = {
+    openai: (size = 16, cls = '') => `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" class="brand-svg brand-openai ${cls}">
+            <path d="M22.28 10.37a5.95 5.95 0 0 0-.52-4.91 6.04 6.04 0 0 0-6.51-2.9 6.07 6.07 0 0 0-4.9-2.56 6.03 6.03 0 0 0-5.74 4.16 6 6 0 0 0-4.04 2.93 6.05 6.05 0 0 0 .74 7.1 5.98 5.98 0 0 0 .51 4.91 6.05 6.05 0 0 0 6.52 2.9 5.98 5.98 0 0 0 4.89 2.56 6.04 6.04 0 0 0 5.75-4.16 6.01 6.01 0 0 0 4.04-2.93 6.05 6.05 0 0 0-.74-7.1zm-8.8 10.97a4.52 4.52 0 0 1-3.34-1.48l.14-.08 5.53-3.19a.78.78 0 0 0 .39-.68v-7.8l2.35 1.36a.07.07 0 0 1 .04.06v6.33a4.55 4.55 0 0 1-5.11 5.48zm-8.5-4.2a4.52 4.52 0 0 1-.61-3.61l.14.09 5.53 3.19a.78.78 0 0 0 .78 0l6.76-3.9v2.72a.08.08 0 0 1-.03.07l-5.48 3.17a4.54 4.54 0 0 1-7.09-1.73zm-2.02-9.4a4.52 4.52 0 0 1 2.73-2.13v6.55a.77.77 0 0 0 .39.68l6.76 3.9-2.35 1.36a.08.08 0 0 1-.07 0L4.43 13.9a4.54 4.54 0 0 1-1.47-6.16zm15.42 4.96-6.76-3.9 2.35-1.36a.08.08 0 0 1 .07 0l5.48 3.16a4.54 4.54 0 0 1-.36 8.17v-6.55a.78.78 0 0 0-.39-.68l-.39.16zm2.74-3.1a4.52 4.52 0 0 1 .61 3.61l-.14-.09-5.53-3.19a.78.78 0 0 0-.78 0l-6.76 3.9V7.4a.08.08 0 0 1 .03-.07l5.48-3.17a4.54 4.54 0 0 1 7.09 1.74zm-10.74 5.34-2.7-1.56 2.7-1.56 2.7 1.56z" fill="#10A37F"/>
+        </svg>
+    `,
+    claude: (size = 16, cls = '') => `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" class="brand-svg brand-claude ${cls}">
+            <path d="M13.2 2.5a1.2 1.2 0 0 0-2.4 0v3.1a6.3 6.3 0 0 1-4.2 4.2H3.5a1.2 1.2 0 0 0 0 2.4h3.1a6.3 6.3 0 0 1 4.2 4.2v3.1a1.2 1.2 0 0 0 2.4 0v-3.1a6.3 6.3 0 0 1 4.2-4.2h3.1a1.2 1.2 0 0 0 0-2.4h-3.1a6.3 6.3 0 0 1-4.2-4.2V2.5z" fill="#D97757"/>
+            <circle cx="12" cy="12" r="2.2" fill="#D97757"/>
+        </svg>
+    `,
+    llama: (size = 16, cls = '') => `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" class="brand-svg brand-llama ${cls}">
+            <path d="M6.88 5.05c-3.1 0-5.38 2.37-5.38 5.67 0 3.73 2.76 7.43 5.56 10.23a22.2 22.2 0 0 0 4.94-4.54 22.2 22.2 0 0 0 4.94 4.54c2.8-2.8 5.56-6.5 5.56-10.23 0-3.3-2.28-5.67-5.38-5.67-2.3 0-4.2 1.4-5.12 3.48A5.7 5.7 0 0 0 6.88 5.05zm0 2.2c1.9 0 3.4 1.7 4.14 4.25-.92 1.24-1.98 2.38-3.1 3.37-1.85-2-3.44-4.7-3.44-7.62 0-1.7 1.05-2.7 2.4-2.7zm10.24 0c1.35 0 2.4 1 2.4 2.7 0 2.92-1.59 5.62-3.44 7.62-1.12-1-2.18-2.13-3.1-3.37.74-2.55 2.24-4.25 4.14-4.25z" fill="#0668E1"/>
+        </svg>
+    `,
+    google: (size = 16, cls = '') => `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" class="brand-svg brand-google ${cls}">
+            <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+            <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+            <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"/>
+            <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335"/>
+        </svg>
+    `,
+    grok: (size = 16, cls = '') => `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" class="brand-svg brand-grok ${cls}">
+            <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" fill="currentColor"/>
+        </svg>
+    `,
+    deepseek: (size = 16, cls = '') => `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" class="brand-svg brand-deepseek ${cls}">
+            <path d="M4 13.5C4 8.25 8.25 4 13.5 4c3.5 0 6.56 1.89 8.2 4.7-.6-.35-1.3-.55-2.05-.55-2.3 0-4.15 1.85-4.15 4.15 0 .7.18 1.37.5 1.95A6.5 6.5 0 0 1 10 18.5c-3.3 0-6-2.7-6-5z" fill="#0066FF"/>
+            <circle cx="8" cy="11.5" r="1.5" fill="#FFFFFF"/>
+            <path d="M16 12.25c0-1.24 1.01-2.25 2.25-2.25s2.25 1.01 2.25 2.25-1.01 2.25-2.25 2.25A2.25 2.25 0 0 1 16 12.25z" fill="#4D94FF"/>
+        </svg>
+    `,
+    qwen: (size = 16, cls = '') => `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" class="brand-svg brand-qwen ${cls}">
+            <path d="M12 2L3 7.5v9L12 22l9-5.5v-9L12 2zm0 3.2l6.2 3.8-6.2 3.8-6.2-3.8L12 5.2zm-7 4.9l6 3.7v6.8l-6-3.7V10.1zm8 10.5v-6.8l6-3.7v6.8l-6 3.7z" fill="#615CED"/>
+        </svg>
+    `,
+    mistral: (size = 16, cls = '') => `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" class="brand-svg brand-mistral ${cls}">
+            <rect x="3" y="4" width="4" height="4" rx="0.5" fill="#FF7000"/>
+            <rect x="17" y="4" width="4" height="4" rx="0.5" fill="#FF7000"/>
+            <rect x="3" y="8" width="8" height="4" rx="0.5" fill="#FF7000"/>
+            <rect x="13" y="8" width="8" height="4" rx="0.5" fill="#FF7000"/>
+            <rect x="3" y="12" width="18" height="4" rx="0.5" fill="#FF7000"/>
+            <rect x="3" y="16" width="6" height="4" rx="0.5" fill="#FF7000"/>
+            <rect x="15" y="16" width="6" height="4" rx="0.5" fill="#FF7000"/>
+        </svg>
+    `,
+    glm: (size = 16, cls = '') => `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" class="brand-svg brand-glm ${cls}">
+            <path d="M12 2L3 7v10l9 5 9-5V7l-9-5zm0 2.24L18.8 8 12 11.76 5.2 8 12 4.24zM5 9.24l6 3.33v6.79l-6-3.33V9.24zm8 10.12v-6.79l6-3.33v6.79l-6 3.33z" fill="#2563EB"/>
+        </svg>
+    `
+};
+
+export function getBrandLogo(brandId, size = 16, className = '') {
+    if (!brandId) return null;
+    const key = brandId.toLowerCase().trim();
+    const generator = BRAND_SVGS[key] || 
+        (key === 'meta' ? BRAND_SVGS.llama : null) ||
+        (key === 'anthropic' ? BRAND_SVGS.claude : null) ||
+        (key === 'xai' ? BRAND_SVGS.grok : null) ||
+        (key === 'alibaba' ? BRAND_SVGS.qwen : null) ||
+        (key === 'zhipu' || key === 'zai' || key === 'zhipu ai' ? BRAND_SVGS.glm : null);
+
+    return generator ? generator(size, className) : null;
+}
+

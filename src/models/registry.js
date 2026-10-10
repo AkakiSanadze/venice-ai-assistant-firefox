@@ -5,16 +5,19 @@
  */
 
 export const MODEL_CATEGORIES = [
-    { id: 'favorites', name: 'Starred', icon: '⭐' },
     { id: 'all', name: 'All Models', icon: '🌐' },
+    { id: 'favorites', name: 'Starred', icon: '⭐' },
     { id: 'new', name: 'New', icon: '✨' },
-    { id: 'grok', name: 'Grok', icon: '⚡' },
-    { id: 'deepseek', name: 'DeepSeek', icon: '🤖' },
-    { id: 'qwen', name: 'Qwen', icon: '🐉' },
-    { id: 'llama', name: 'Llama', icon: '🦙' },
-    { id: 'claude', name: 'Claude', icon: '🎭' },
-    { id: 'openai', name: 'OpenAI', icon: '🔮' },
-    { id: 'google', name: 'Google', icon: '✨' },
+    { id: 'private', name: 'Private', icon: '🔒' },
+    { id: 'tee', name: 'TEE / E2EE', icon: '🛡️' },
+    { id: 'openai', name: 'OpenAI', isBrand: true },
+    { id: 'claude', name: 'Claude', isBrand: true },
+    { id: 'deepseek', name: 'DeepSeek', isBrand: true },
+    { id: 'llama', name: 'Llama', isBrand: true },
+    { id: 'grok', name: 'Grok', isBrand: true },
+    { id: 'qwen', name: 'Qwen', isBrand: true },
+    { id: 'mistral', name: 'Mistral', isBrand: true },
+    { id: 'google', name: 'Google', isBrand: true },
     { id: 'reasoning', name: 'Reasoning', icon: '🧠' },
     { id: 'coding', name: 'Coding', icon: '💻' },
     { id: 'fast', name: 'Fast & Light', icon: '⚡' },
@@ -155,6 +158,33 @@ export const IMAGE_MODEL_SPECS = {
 
 // Fallback model specifications with realistic context limits and pricing
 const MODEL_SPECS = {
+    // Hardware TEE / E2EE Enclave Models (Verified Hardware Enclaves)
+    'e2ee-deepseek-v4-flash': {
+        name: 'DeepSeek V4 Flash (TEE)',
+        provider: 'DeepSeek',
+        category: 'fast',
+        contextLimit: 1000000,
+        pricing: { input: 0.182, output: 0.373, cache_input: 0.038 },
+        isReasoning: true,
+        isTEE: true,
+        privacy: 'private',
+        tags: ['deepseek', 'fast', 'reasoning', 'tee', 'e2ee', '1M-context'],
+        description: 'DeepSeek V4 Flash running in a hardware-isolated Trusted Execution Environment (TEE) with cryptographic attestation.'
+    },
+    'e2ee-glm-5-3-flash': {
+        name: 'GLM 5.3 Flash (TEE)',
+        provider: 'Zhipu AI',
+        category: 'fast',
+        contextLimit: 1000000,
+        pricing: { input: 0.16, output: 0.54, cache_input: 0.038 },
+        isReasoning: true,
+        supportsVision: true,
+        isTEE: true,
+        privacy: 'private',
+        tags: ['zhipu', 'glm', 'fast', 'tee', 'e2ee', 'vision', '1M-context'],
+        description: 'GLM 5.3 Flash running in a hardware-isolated Trusted Execution Environment (TEE) with cryptographic attestation.'
+    },
+
     // Fast & Reasoning Models
     'deepseek-v4-flash': {
         name: 'DeepSeek V4 Flash',
@@ -163,6 +193,7 @@ const MODEL_SPECS = {
         contextLimit: 1000000,
         pricing: { input: 0.138, output: 0.275, cache_input: 0.069 },
         isReasoning: true,
+        privacy: 'private',
         tags: ['deepseek', 'fast', 'reasoning', '1M-context'],
         description: 'Efficiency-optimized 284B MoE (13B active) with 1M context. Tuned for fast inference and strong reasoning.'
     },
@@ -404,32 +435,61 @@ class ModelRegistry {
     }
 
     /**
-     * Determine category based on model ID and metadata
+     * Intelligently detect model provider based on ID, name, and metadata
      */
-    classifyModel(modelId, spec = {}) {
-        const id = modelId.toLowerCase();
-        const name = (spec.name || '').toLowerCase();
-
-        if (id.includes('vl-') || id.includes('vision') || spec.capabilities?.supportsVision) {
-            return 'vision';
+    detectProvider(id = '', name = '', spec = {}) {
+        const idLower = (id || '').toLowerCase();
+        const nameLower = (name || '').toLowerCase();
+        const specProv = (spec.provider || spec.owned_by || '').trim();
+        if (specProv && specProv.toLowerCase() !== 'venice') {
+            return specProv;
         }
-        if (id.includes('coder') || id.includes('codex') || id.includes('code-')) {
+
+        if (idLower.includes('glm') || idLower.includes('zai') || nameLower.includes('glm')) return 'Zhipu AI';
+        if (idLower.includes('qwen') || nameLower.includes('qwen') || idLower.includes('tongyi')) return 'Alibaba';
+        if (idLower.includes('llama') || nameLower.includes('llama') || idLower.includes('meta')) return 'Meta';
+        if (idLower.includes('deepseek') || nameLower.includes('deepseek')) return 'DeepSeek';
+        if (idLower.includes('claude') || nameLower.includes('claude') || idLower.includes('anthropic')) return 'Anthropic';
+        if (idLower.includes('gpt') || idLower.includes('openai') || nameLower.includes('gpt')) return 'OpenAI';
+        if (idLower.includes('gemini') || idLower.includes('gemma') || nameLower.includes('gemini') || nameLower.includes('gemma')) return 'Google';
+        if (idLower.includes('grok') || nameLower.includes('grok') || idLower.includes('xai')) return 'xAI';
+        if (idLower.includes('mistral') || nameLower.includes('mistral') || idLower.includes('codestral') || idLower.includes('pixtral')) return 'Mistral';
+        if (idLower.includes('hermes') || idLower.includes('nous')) return 'Nous Research';
+        if (idLower.includes('kimi') || idLower.includes('moonshot')) return 'Moonshot';
+        if (idLower.includes('flux') || idLower.includes('bfl')) return 'Black Forest Labs';
+        if (idLower.includes('sd35') || idLower.includes('stability')) return 'Stability AI';
+        if (idLower.includes('civitai') || idLower.includes('wai')) return 'Civitai';
+        if (idLower.includes('ideogram')) return 'Ideogram';
+        if (idLower.includes('bytedance') || idLower.includes('seedream')) return 'ByteDance';
+
+        return 'Venice';
+    }
+
+    /**
+     * Determine category based on model ID, metadata, and capability flags
+     */
+    classifyModel(modelId, spec = {}, flags = {}) {
+        const id = modelId.toLowerCase();
+        const desc = (spec.description || '').toLowerCase();
+
+        if (flags.isCoding || id.includes('coder') || id.includes('codex') || id.includes('code-')) {
             return 'coding';
         }
-        if (id.includes('thinking') || id.includes('reason') || spec.isReasoning) {
-            return 'reasoning';
+        if (flags.supportsVision || id.includes('vl-') || id.includes('vision') || spec.capabilities?.supportsVision) {
+            return 'vision';
         }
-        if (id.includes('uncensored') || id.includes('hermes')) {
+        if (flags.isUncensored || id.includes('uncensored') || id.includes('heretic')) {
             return 'uncensored';
         }
-        if (id.includes('flash') || id.includes('fast') || id.includes('3b') || id.includes('4b') || id.includes('gemma')) {
+        if (flags.isReasoning || id.includes('thinking') || id.includes('reason') || desc.includes('reasoning')) {
+            return 'reasoning';
+        }
+        if (flags.isFast) {
             return 'fast';
         }
-        if (id.includes('opus') || id.includes('gpt-5') || id.includes('pro-preview') || id.includes('70b') || id.includes('sonnet')) {
-            return 'flagship';
-        }
 
-        return 'fast';
+        // Default for standard large/general models is reasoning
+        return 'reasoning';
     }
 
     /**
@@ -535,7 +595,7 @@ class ModelRegistry {
                 const spec = item.model_spec || {};
 
                 const name = spec.name || known.name || id;
-                const category = known.category || this.classifyModel(id, spec);
+                const provider = known.provider || this.detectProvider(id, name, spec);
                 const contextLimit = spec.availableContextTokens || known.contextLimit || 128000;
 
                 const rawInput = spec.pricing?.input;
@@ -562,10 +622,53 @@ class ModelRegistry {
 
                 const isNew = this.isModelNew(id, known, spec, item, discoveredMap, seenNewModels);
 
+                const idLower = id.toLowerCase();
+                const nameLower = name.toLowerCase();
+                const descLower = (spec.description || known.description || '').toLowerCase();
+                const traits = Array.isArray(spec.traits) ? spec.traits : (known.tags || []);
+
+                const caps = spec.capabilities || {};
+                const isTEE = !!(caps.supportsTeeAttestation || caps.supportsE2EE || known.isTEE || idLower.startsWith('e2ee-'));
+                const isPrivate = isTEE || spec.privacy === 'private' || known.privacy === 'private' || idLower.includes('heretic') || idLower.includes('abliterated') || idLower.includes('venice-uncensored');
+                const isAnonymized = !isPrivate;
+                const privacyTier = isTEE ? 'tee' : (isPrivate ? 'private' : 'anonymized');
+
+                const isCoding = !!(known.category === 'coding' || spec.capabilities?.isCoding || idLower.includes('coder') || idLower.includes('codex') || idLower.includes('code-') || idLower.includes('-code') || descLower.includes('code') || descLower.includes('coding') || traits.includes('code') || traits.includes('coding'));
+
+                const isReasoning = !!(known.isReasoning || spec.capabilities?.isReasoning || spec.capabilities?.supportsReasoning || idLower.includes('thinking') || idLower.includes('reason') || idLower.includes('think') || idLower.includes('-r1') || idLower.includes('qwq') || idLower.includes('o1') || idLower.includes('o3') || descLower.includes('reasoning') || descLower.includes('chain-of-thought') || traits.includes('reasoning') || idLower.includes('glm-5.3') || idLower.includes('glm-5.2') || idLower.includes('glm-5.1'));
+
+                const supportsVision = !!(spec.capabilities?.supportsVision || known.supportsVision || idLower.includes('vl-') || idLower.includes('vision') || idLower.includes('-vl') || traits.includes('vision'));
+
+                const isUncensored = !!(spec.uncensored || known.isUncensored || idLower.includes('uncensored') || idLower.includes('heretic') || idLower.includes('abliterated') || idLower.includes('hermes') || descLower.includes('uncensored') || traits.includes('uncensored'));
+
+                // Fast / Lightweight: strict criteria (small/budget/low-latency)
+                const isHeavyFlagship = idLower.includes('5.3') || idLower.includes('5.2') || idLower.includes('5.1') || idLower.includes('405b') || idLower.includes('70b') || idLower.includes('opus') || idLower.includes('gpt-5') || inputVal > 0.8;
+
+                const isFast = !isHeavyFlagship && !!(
+                    known.category === 'fast' ||
+                    idLower.includes('flash') ||
+                    idLower.includes('fast') ||
+                    idLower.includes('turbo') ||
+                    idLower.includes('mini') ||
+                    idLower.includes('lite') ||
+                    idLower.includes('-small') ||
+                    idLower.includes('3b') ||
+                    idLower.includes('4b') ||
+                    idLower.includes('7b') ||
+                    idLower.includes('8b') ||
+                    idLower.includes('gemma') ||
+                    traits.includes('fast') ||
+                    traits.includes('fastest') ||
+                    traits.includes('budget') ||
+                    (inputVal <= 0.35 && outputVal <= 1.5)
+                );
+
+                const category = known.category || this.classifyModel(id, spec, { isCoding, isReasoning, supportsVision, isUncensored, isFast });
+
                 enriched.push({
                     id,
                     name,
-                    provider: known.provider || 'Venice',
+                    provider,
                     category,
                     contextLimit,
                     contextFormatted: this.formatContextSize(contextLimit),
@@ -574,9 +677,15 @@ class ModelRegistry {
                     priceInputFormatted,
                     priceOutputFormatted,
                     priceCacheFormatted,
-                    isReasoning: known.isReasoning || id.includes('think'),
-                    isUncensored: known.isUncensored || id.includes('uncensored'),
-                    supportsVision: spec.capabilities?.supportsVision || known.supportsVision || id.includes('vl'),
+                    isReasoning,
+                    isCoding,
+                    isFast,
+                    isUncensored,
+                    supportsVision,
+                    isTEE,
+                    isPrivate,
+                    isAnonymized,
+                    privacyTier,
                     isNew,
                     description: spec.description || known.description || 'High-performance AI model on Venice.',
                     tags: known.tags || (isNew ? [category, 'new'] : [category])
@@ -591,6 +700,17 @@ class ModelRegistry {
                 const cacheVal = pricing.cache_input ?? pricing.cache;
                 const cacheFormatted = cacheVal !== undefined && cacheVal !== null ? this.formatPriceNumber(cacheVal) : '';
 
+                const isCoding = spec.category === 'coding' || (spec.tags && spec.tags.includes('code')) || false;
+                const isReasoning = !!spec.isReasoning || spec.category === 'reasoning';
+                const isFast = spec.category === 'fast' || (spec.tags && spec.tags.includes('fast')) || false;
+                const isUncensored = !!spec.isUncensored;
+                const supportsVision = !!spec.supportsVision;
+
+                const isTEE = !!spec.isTEE || id.toLowerCase().startsWith('e2ee-');
+                const isPrivate = isTEE || spec.privacy === 'private' || !['OpenAI', 'Anthropic', 'Google', 'xAI'].includes(spec.provider);
+                const isAnonymized = !isPrivate;
+                const privacyTier = isTEE ? 'tee' : (isPrivate ? 'private' : 'anonymized');
+
                 enriched.push({
                     id,
                     name: spec.name,
@@ -603,9 +723,15 @@ class ModelRegistry {
                     priceInputFormatted: inFormatted,
                     priceOutputFormatted: outFormatted,
                     priceCacheFormatted: cacheFormatted,
-                    isReasoning: !!spec.isReasoning,
-                    isUncensored: !!spec.isUncensored,
-                    supportsVision: !!spec.supportsVision,
+                    isReasoning,
+                    isCoding,
+                    isFast,
+                    isUncensored,
+                    supportsVision,
+                    isTEE,
+                    isPrivate,
+                    isAnonymized,
+                    privacyTier,
                     isNew: !!spec.isNew,
                     description: spec.description,
                     tags: spec.tags
@@ -628,6 +754,10 @@ class ModelRegistry {
                 const priceUsd = pricing.generation?.usd ?? pricing.resolutions?.['1K']?.usd ?? known.priceUsd ?? 0.03;
                 const isNew = this.isModelNew(id, known, spec, item, discoveredMap, seenNewModels);
 
+                const isPrivate = spec.privacy === 'private' || known.privacy === 'private' || (item.owned_by === 'venice.ai' && spec.privacy !== 'anonymized');
+                const isAnonymized = !isPrivate;
+                const privacyTier = isPrivate ? 'private' : 'anonymized';
+
                 enrichedImages.push({
                     id,
                     name: spec.name || known.name || id,
@@ -643,6 +773,10 @@ class ModelRegistry {
                     supportsAspect: !!(constraints.aspectRatios || known.aspectRatios),
                     supportsDimensions: !constraints.aspectRatios,
                     uncensored: !!(spec.uncensored || known.uncensored),
+                    isTEE: false,
+                    isPrivate,
+                    isAnonymized,
+                    privacyTier,
                     isNew,
                     description: spec.description || known.description || 'Venice AI image generation model.',
                     traits: spec.traits || known.traits || (isNew ? ['new'] : [])
@@ -652,6 +786,10 @@ class ModelRegistry {
             // Use fallback image model specs
             for (const [id, spec] of Object.entries(IMAGE_MODEL_SPECS)) {
                 const price = spec.priceUsd ?? (spec.pricing?.generation?.usd ?? 0.03);
+                const isPrivate = spec.privacy === 'private' || ['Venice', 'Civitai', 'Stability AI', 'Tongyi'].includes(spec.provider);
+                const isAnonymized = !isPrivate;
+                const privacyTier = isPrivate ? 'private' : 'anonymized';
+
                 enrichedImages.push({
                     id,
                     name: spec.name,
@@ -667,6 +805,10 @@ class ModelRegistry {
                     supportsAspect: !!spec.aspectRatios,
                     supportsDimensions: !spec.aspectRatios,
                     uncensored: !!spec.uncensored,
+                    isTEE: false,
+                    isPrivate,
+                    isAnonymized,
+                    privacyTier,
                     isNew: !!spec.isNew,
                     description: spec.description,
                     traits: spec.traits || []
@@ -676,6 +818,16 @@ class ModelRegistry {
 
         this.imageModels = enrichedImages;
         return enriched;
+    }
+
+    /**
+     * Get list of all available text models
+     */
+    getModels() {
+        if (!this.models || this.models.length === 0) {
+            this.processModels([], []);
+        }
+        return [...this.models];
     }
 
     /**
@@ -767,10 +919,19 @@ class ModelRegistry {
             const cacheVal = pricing.cache_input ?? pricing.cache;
             const cacheFormatted = cacheVal !== undefined && cacheVal !== null ? this.formatPriceNumber(cacheVal) : '';
 
+            const isTEE = !!spec.isTEE || id.toLowerCase().startsWith('e2ee-');
+            const isPrivate = isTEE || spec.privacy === 'private' || !['OpenAI', 'Anthropic', 'Google', 'xAI'].includes(spec.provider);
+            const isAnonymized = !isPrivate;
+            const privacyTier = isTEE ? 'tee' : (isPrivate ? 'private' : 'anonymized');
+
             return {
                 id,
                 ...spec,
                 isNew: !!spec.isNew,
+                isTEE,
+                isPrivate,
+                isAnonymized,
+                privacyTier,
                 contextLimit: ctx,
                 contextFormatted: spec.contextFormatted || this.formatContextSize(ctx),
                 pricing,
@@ -829,11 +990,13 @@ class ModelRegistry {
 
         if (id.includes('grok') || name.includes('grok') || provider.includes('xai')) return 'grok';
         if (id.includes('deepseek') || name.includes('deepseek') || provider.includes('deepseek')) return 'deepseek';
-        if (id.includes('qwen') || name.includes('qwen') || provider.includes('alibaba')) return 'qwen';
+        if (id.includes('qwen') || name.includes('qwen') || provider.includes('alibaba') || provider.includes('tongyi')) return 'qwen';
         if (id.includes('llama') || name.includes('llama') || provider.includes('meta')) return 'llama';
         if (id.includes('claude') || name.includes('claude') || provider.includes('anthropic')) return 'claude';
         if (id.includes('gpt') || id.includes('openai') || name.includes('gpt') || provider.includes('openai')) return 'openai';
         if (id.includes('gemini') || id.includes('gemma') || name.includes('gemini') || provider.includes('google')) return 'google';
+        if (id.includes('mistral') || name.includes('mistral') || provider.includes('mistral') || id.includes('codestral') || id.includes('pixtral')) return 'mistral';
+        if (id.includes('glm') || id.includes('zai') || name.includes('glm') || provider.includes('zhipu')) return 'glm';
         return 'all';
     }
 
@@ -841,7 +1004,22 @@ class ModelRegistry {
      * Filter models by category and search query
      */
     filterModels({ category = 'all', query = '', favorites = [] } = {}) {
+        if (!this.models || this.models.length === 0) {
+            this.processModels([], []);
+        }
         let list = [...this.models];
+
+        const brandMatchers = {
+            openai: m => m.id.toLowerCase().includes('gpt') || m.id.toLowerCase().includes('openai') || m.name.toLowerCase().includes('gpt') || (m.provider || '').toLowerCase().includes('openai'),
+            claude: m => m.id.toLowerCase().includes('claude') || m.name.toLowerCase().includes('claude') || (m.provider || '').toLowerCase().includes('anthropic'),
+            deepseek: m => m.id.toLowerCase().includes('deepseek') || m.name.toLowerCase().includes('deepseek') || (m.provider || '').toLowerCase().includes('deepseek'),
+            llama: m => m.id.toLowerCase().includes('llama') || m.name.toLowerCase().includes('llama') || (m.provider || '').toLowerCase().includes('meta'),
+            grok: m => m.id.toLowerCase().includes('grok') || m.name.toLowerCase().includes('grok') || (m.provider || '').toLowerCase().includes('xai'),
+            qwen: m => m.id.toLowerCase().includes('qwen') || m.name.toLowerCase().includes('qwen') || (m.provider || '').toLowerCase().includes('alibaba') || (m.provider || '').toLowerCase().includes('tongyi'),
+            mistral: m => m.id.toLowerCase().includes('mistral') || m.name.toLowerCase().includes('mistral') || (m.provider || '').toLowerCase().includes('mistral') || id.toLowerCase().includes('codestral') || id.toLowerCase().includes('pixtral'),
+            google: m => m.id.toLowerCase().includes('gemini') || m.id.toLowerCase().includes('gemma') || m.name.toLowerCase().includes('gemini') || (m.provider || '').toLowerCase().includes('google'),
+            glm: m => m.id.toLowerCase().includes('glm') || m.id.toLowerCase().includes('zai') || m.name.toLowerCase().includes('glm') || (m.provider || '').toLowerCase().includes('zhipu')
+        };
 
         if (category === 'new') {
             const allModels = [...this.models, ...this.getImageModels()];
@@ -850,6 +1028,24 @@ class ModelRegistry {
                 if (!m || seen.has(m.id)) return false;
                 seen.add(m.id);
                 return m.isNew === true;
+            });
+        } else if (category === 'private') {
+            // Return all zero-log private models (both standard Venice private cloud and hardware enclave TEE)
+            const allCandidates = [...this.models, ...this.getImageModels()];
+            const seen = new Set();
+            list = allCandidates.filter(m => {
+                if (!m || seen.has(m.id)) return false;
+                seen.add(m.id);
+                return m.isPrivate === true || m.privacyTier === 'private' || m.privacyTier === 'tee';
+            });
+        } else if (category === 'tee') {
+            // Return hardware-isolated enclave models only
+            const allCandidates = [...this.models, ...this.getImageModels()];
+            const seen = new Set();
+            list = allCandidates.filter(m => {
+                if (!m || seen.has(m.id)) return false;
+                seen.add(m.id);
+                return m.isTEE === true || m.privacyTier === 'tee';
             });
         } else if (category === 'image') {
             list = this.getImageModels();
@@ -862,50 +1058,26 @@ class ModelRegistry {
                 .map(id => this.getModel(id))
                 .filter(Boolean);
             list = [...foundInModels, ...remaining];
-        } else if (category === 'grok') {
-            list = list.filter(m => 
-                m.id.toLowerCase().includes('grok') || 
-                m.name.toLowerCase().includes('grok') ||
-                m.provider.toLowerCase().includes('xai')
-            );
-        } else if (category === 'deepseek') {
-            list = list.filter(m => 
-                m.id.toLowerCase().includes('deepseek') || 
-                m.name.toLowerCase().includes('deepseek') ||
-                m.provider.toLowerCase().includes('deepseek')
-            );
-        } else if (category === 'qwen') {
-            list = list.filter(m => 
-                m.id.toLowerCase().includes('qwen') || 
-                m.name.toLowerCase().includes('qwen') ||
-                m.provider.toLowerCase().includes('alibaba')
-            );
-        } else if (category === 'llama') {
-            list = list.filter(m => 
-                m.id.toLowerCase().includes('llama') || 
-                m.name.toLowerCase().includes('llama') ||
-                m.provider.toLowerCase().includes('meta')
-            );
-        } else if (category === 'claude') {
-            list = list.filter(m => 
-                m.id.toLowerCase().includes('claude') || 
-                m.name.toLowerCase().includes('claude') ||
-                m.provider.toLowerCase().includes('anthropic')
-            );
-        } else if (category === 'openai') {
-            list = list.filter(m => 
-                m.id.toLowerCase().includes('gpt') || 
-                m.id.toLowerCase().includes('openai') || 
-                m.name.toLowerCase().includes('gpt') ||
-                m.provider.toLowerCase().includes('openai')
-            );
-        } else if (category === 'google') {
-            list = list.filter(m => 
-                m.id.toLowerCase().includes('gemini') || 
-                m.id.toLowerCase().includes('gemma') || 
-                m.name.toLowerCase().includes('gemini') ||
-                m.provider.toLowerCase().includes('google')
-            );
+        } else if (brandMatchers[category]) {
+            // When filtering by brand, include all models (text and image) belonging to this provider
+            const allCandidates = [...this.models, ...this.getImageModels()];
+            const seen = new Set();
+            const matcher = brandMatchers[category];
+            list = allCandidates.filter(m => {
+                if (!m || seen.has(m.id)) return false;
+                seen.add(m.id);
+                return matcher(m);
+            });
+        } else if (category === 'reasoning') {
+            list = list.filter(m => m.isReasoning || m.category === 'reasoning' || (m.tags && m.tags.includes('reasoning')));
+        } else if (category === 'coding') {
+            list = list.filter(m => m.isCoding || m.category === 'coding' || m.id.toLowerCase().includes('coder') || (m.tags && m.tags.includes('coding')));
+        } else if (category === 'fast') {
+            list = list.filter(m => m.isFast || (m.category === 'fast' && !m.id.toLowerCase().includes('5.3') && !m.id.toLowerCase().includes('5.2')) || (m.tags && m.tags.includes('fast')));
+        } else if (category === 'vision') {
+            list = list.filter(m => m.supportsVision || m.category === 'vision' || (m.tags && m.tags.includes('vision')));
+        } else if (category === 'uncensored') {
+            list = list.filter(m => m.isUncensored || m.category === 'uncensored' || (m.tags && m.tags.includes('uncensored')));
         } else if (category !== 'all') {
             list = list.filter(m => m.category === category);
         }

@@ -113,10 +113,7 @@ export class PriceModal {
 
         if (markReadBtn) {
             markReadBtn.addEventListener('click', async () => {
-                await Promise.all([
-                    Settings.markPriceChangesAsRead(),
-                    Settings.markNewModelsAsRead()
-                ]);
+                await Settings.markAllAlertsAsRead();
                 await this.refresh();
                 if (this.onPriceAlertDismissed) this.onPriceAlertDismissed();
             });
@@ -125,10 +122,7 @@ export class PriceModal {
         if (clearBtn) {
             clearBtn.addEventListener('click', async () => {
                 if (confirm(t('priceAlert.clearConfirm'))) {
-                    await Promise.all([
-                        Settings.clearPriceChangeEvents(),
-                        Settings.clearNewModelEvents()
-                    ]);
+                    await Settings.clearAllAlertEvents();
                     await this.refresh();
                     if (this.onPriceAlertDismissed) this.onPriceAlertDismissed();
                 }
@@ -167,10 +161,7 @@ export class PriceModal {
 
     close() {
         this.modalEl.classList.add('hidden');
-        Promise.all([
-            Settings.markPriceChangesAsRead(),
-            Settings.markNewModelsAsRead()
-        ]).then(() => {
+        Settings.markAllAlertsAsRead().then(() => {
             if (this.onPriceAlertDismissed) this.onPriceAlertDismissed();
         });
     }
