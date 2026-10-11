@@ -9,10 +9,13 @@ import { Settings } from '../storage/settings.js';
 export const TRANSLATIONS = {
     ka: {
         header: {
-            modelPillTitle: 'დააჭირეთ ან გამოიყენეთ Cmd+M მოდელის შესაცვლელად',
+            modelPillTitle: 'დააჭირეთ ან გამოიყენეთ Alt+M მოდელის შესაცვლელად',
             webSearchOn: 'ვებ-ძიება: ჩართულია',
             webSearchOff: 'ვებ-ძიება: გამორთულია',
-            newChat: 'ახალი ჩათი (Ctrl+N)',
+            newChat: 'ახალი ჩათი (Alt+N)',
+            incognitoNewChat: 'ახალი ინკოგნიტო ჩატი',
+            exitIncognito: 'ინკოგნიტოდან გამოსვლა',
+            incognitoActiveTitle: 'ინკოგნიტო რეჟიმი აქტიურია — დააჭირეთ ჩვეულებრივ რეჟიმში დასაბრუნებლად',
             history: 'ჩათის ისტორია',
             export: 'ჩათის ექსპორტი & გაზიარება',
             settings: 'პარამეტრები',
@@ -26,7 +29,10 @@ export const TRANSLATIONS = {
             exportTxt: 'ტექსტური (.txt) ექსპორტი',
             exportTxtSub: 'სუფთა ტექსტი მარკირების გარეშე',
             exportJson: 'JSON (.json) ექსპორტი',
-            exportJsonSub: 'სტრუქტურირებული არქივი მეტრიკებით'
+            exportJsonSub: 'სტრუქტურირებული არქივი მეტრიკებით',
+            saveToHistory: '💾 ისტორიაში შენახვა',
+            saveToHistorySub: 'ინკოგნიტო ჩატის გადატანა ჩვეულებრივ ისტორიაში',
+            savedToast: 'ჩატი წარმატებით შეინახა ისტორიაში!'
         },
         priceAlert: {
             bannerText: 'მოდელების ფასები შეიცვალა',
@@ -66,7 +72,9 @@ export const TRANSLATIONS = {
             summarize: 'გვერდის / ვიდეოს შეჯამება',
             factcheck: 'ფაქტების გადამოწმება',
             code: 'კოდის & არქიტექტურის ახსნა',
-            image: 'სურათის გენერაცია (/image)'
+            image: 'სურათის გენერაცია (/image)',
+            incognitoTitle: 'ინკოგნიტო ჩატი',
+            incognitoSubtitle: 'შეტყობინებები არ ინახება ისტორიაში. დროებითი, სუფთა და უსაფრთხო სესია.'
         },
         contextMeter: {
             label: 'კონტექსტი:',
@@ -95,20 +103,22 @@ export const TRANSLATIONS = {
             factcheckDesc: 'ფაქტების გადამოწმება და მიკერძოების ანალიზი',
             codeDesc: 'მიმდინარე გვერდის კოდის ანალიზი და დებაგი',
             chainDesc: 'მრავალსაფეხურიანი ლოგიკური აზროვნების ჯაჭვები',
-            clearDesc: 'მიმდინარე საუბრის გასუფთავება'
+            clearDesc: 'მიმდინარე საუბრის გასუფთავება',
+            incognitoDesc: 'ახალი ინკოგნიტო ჩატის დაწყება (არ ინახება ისტორიაში)'
         },
         promptsToolbar: {
             manageTitle: 'პრომპტების მართვა (დამატება, რედაქტირება, ექსპორტი)'
         },
         input: {
             attachFile: 'ფაილის მიმაგრება (PDF, DOCX, TXT, სურათები)',
-            screenshot: 'ეკრანის ანაბეჭდის გადაღება (Cmd+Shift+S)',
+            screenshot: 'ეკრანის ანაბეჭდის გადაღება (Alt+S)',
             imageStudio: 'Venice სურათების სტუდია (მოდელი, პროპორცია, სტილი)',
             voiceTyping: 'ხმოვანი აკრეფა (მარჯვენა კლიკი ენის ასარჩევად)',
             voiceLangTitle: 'ხმოვანი აკრეფის ენა',
             autoTTSOn: 'ავტომატური გახმოვანება (Auto-Read TTS) — ჩართულია',
             autoTTSOff: 'ავტომატური გახმოვანება (Auto-Read TTS) — გამორთულია',
             placeholder: 'იკითხეთ რაც გსურთ, აკრიფეთ / ბრძანებებისთვის ან ჩააგდეთ ფაილები...',
+            incognitoPlaceholder: '🕶️ [ინკოგნიტო ჩატი] დასვით კითხვა (არ ინახება ისტორიაში)...',
             send: 'შეტყობინების გაგზავნა (Enter)',
             stop: 'გენერირების შეჩერება'
         },
@@ -154,13 +164,30 @@ export const TRANSLATIONS = {
             dark: 'მუქი',
             light: 'ნათელი',
             systemTheme: 'სისტემური',
+            sepia: 'სეპია (თბილი)',
+            oled: 'Midnight OLED',
+            nord: 'Nord Ice',
+            forest: 'Forest Sage',
+            themeChangedToast: 'თემა შეიცვალა:',
+            themeHint: 'სწრაფი გადართვა: Alt/Option + T',
             fontFamily: 'შრიფტი (Font Family)',
             resetTypography: 'საწყისი (Reset)',
             customFontPlaceholder: 'შეიყვანეთ შრიფტის სახელი (მაგ. BPG Nino Mtavruli, FiraGO, Cascadia Code)',
             fontSize: 'ტექსტის ზომა (Font Size)',
             livePreview: 'გადახედვა (Live Preview)',
             previewKa: '🇬🇪 ვენისი AI ასისტენტი: უსაფრთხო, სწრაფი და შეუზღუდავი ინტელექტი.',
-            previewEn: '🇺🇸 Venice AI Assistant: Private intelligence directly in Chrome.',
+            previewEn: '🇺🇸 Venice AI Assistant: Private intelligence directly in Firefox.',
+            shortcutsTitle: 'ცხელი კლავიშები (Keyboard Shortcuts)',
+            sidebarShortcutLabel: 'საიდბარის გახსნა / დახურვა',
+            sidebarShortcutHint: 'გლობალური კომბინაცია ნებისმიერ ჩანართზე საიდბარის გამოსაძახებად',
+            changeShortcutBtn: 'შორთქათის შეცვლა (Firefox)',
+            inAppShortcutsTitle: 'საიდბარის შიდა შორთქათები',
+            inAppNewChat: 'ახალი საუბარი (New Chat)',
+            inAppIncognitoChat: 'ინკოგნიტო საუბარი (Zero-trace)',
+            inAppModelSelect: 'მოდელის არჩევა (Model Switcher)',
+            inAppScreenshot: 'ეკრანის ანაბეჭდის გადაღება',
+            inAppCopy: 'ბოლო პასუხის კოპირება',
+            inAppTheme: 'თემის გადართვა (Cycle Theme)',
             quickFavs: 'რჩეული მოდელების პანელი',
             quickFavsHint: '1-კლიკით მოდელების გადამრთველი ზოლი ჰედერის ქვემოთ',
             quickPrompts: 'სწრაფი პრომპტების ღილაკები',
@@ -197,6 +224,9 @@ export const TRANSLATIONS = {
             defaultStyle: 'ნაგულისხმევი სტილი',
             safeMode: 'Venice უსაფრთხო რეჟიმი',
             safeModeHint: 'უფროსებისთვის განკუთვნილი ან მგრძნობიარე სურათების დაბინდვა',
+            incognitoShortcutLabel: 'ინკოგნიტო ჩატის შორთქათი',
+            incognitoShortcutHint: 'რეკომენდებულია Alt/Option+Shift+N (Firefox/ბრაუზერის კონფლიქტის თავიდან ასაცილებლად)',
+            shortcutSaved: 'შორთქათი შენახულია',
             dataManagement: 'მონაცემების მართვა',
             exportData: 'მონაცემების ექსპორტი (JSON)',
             importData: 'მონაცემების იმპორტი',
@@ -204,7 +234,7 @@ export const TRANSLATIONS = {
         },
         modelModal: {
             searchPlaceholder: 'მოძებნეთ 30+ Venice მოდელი (მაგ. reasoning, coder, grok)...',
-            footerTip: '<strong>Cmd+M</strong> / <strong>Ctrl+M</strong> მოდელების სწრაფი არჩევა',
+            footerTip: '<strong>Alt+M</strong> (Option+M) მოდელების სწრაფი არჩევა',
             modelsAvailable: '{n} მოდელი ხელმისაწვდომია',
             starred: 'რჩეულები',
             all: 'ყველა მოდელი',
@@ -328,14 +358,42 @@ export const TRANSLATIONS = {
             mute: 'ხმის გათიშვა / ჩართვა',
             volume: 'ხმა',
             seekTitle: 'დააკლიკეთ აქედან მოსასმენად'
+        },
+        prompts: {
+            summarize: 'გთხოვთ, მოკლედ და სტრუქტურირებულად შეაჯამოთ ამ ვიდეოს / გვერდის მთავარი იდეები, ძირითადი მიგნებები და საკვანძო დასკვნები. პასუხი აუცილებლად და სრულად ქართულ ენაზე მომაწოდეთ (მიუხედავად იმისა, რა ენაზეა თავად მასალა).',
+            factcheck: 'გააანალიზეთ ამ გვერდზე / ვიდეოში გაჟღერებული ძირითადი მტკიცებულებები და არგუმენტები. რამდენად არის ისინი ფაქტობრივად გამყარებული? გამოავლინეთ დაუსაბუთებელი მოსაზრებები ან შესაძლო მიკერძოება. პასუხი სრულად ქართულ ენაზე მომაწოდეთ.',
+            code: 'გააანალიზეთ ამ გვერდზე მოცემული კოდი: ახსენით მისი არქიტექტურა, იპოვეთ შესაძლო ხარვეზები (ბაგები) ან ოპტიმიზაციის შესაძლებლობები და განმარტეთ მისი მუშაობის პრინციპი ქართულ ენაზე.',
+            slashSummary: 'მოამზადეთ თანდართული შინაარსის სტრუქტურირებული შეჯამება მთავარი მიგნებებითა და დასკვნებით. პასუხი სრულად ქართულ ენაზე წარმოადგინეთ.',
+            slashFactcheck: 'გადაამოწმეთ და კრიტიკულად შეაფასეთ ამ შინაარსში მოყვანილი არგუმენტები და ფაქტები. გამოავლინეთ მიკერძოება და დაუდასტურებელი განცხადებები ქართულ ენაზე.',
+            slashCode: 'გააანალიზეთ კოდი: ახსენით არქიტექტურა, დააფიქსირეთ პოტენციური ხარვეზები და შემოგვთავაზეთ სუფთა რეფაქტორინგი ქართულ ენაზე.',
+            contextSummarize: 'გთხოვთ, გარკვევით და სტრუქტურირებულად შეაჯამოთ მონიშნული ტექსტი ქართულ ენაზე:\n\n',
+            contextExplain: 'გთხოვთ, დეტალურად განმარტოთ ეს კონცეფცია/კოდი ქართულ ენაზე:\n\n',
+            contextTranslate: 'გთხოვთ, თარგმნოთ ეს ტექსტი ქართულ ენაზე (ან განმარტოთ, თუ უკვე ქართულადაა):\n\n',
+            contextFactcheck: 'გთხოვთ, კრიტიკულად გადაამოწმოთ და შეაფასოთ შემდეგი ფაქტობრივი მტკიცებულებები ქართულ ენაზე:\n\n',
+            defaultAnalyzeContext: 'გააანალიზეთ და შეაჯამეთ თანდართული მასალა ქართულ ენაზე.'
+        },
+        status: {
+            analyzingVideo: '📺 ვიდეოს ანალიზი & ტრანსკრიპტის ამოღება...',
+            analyzingPage: 'გვერდის შინაარსის ანალიზი...',
+            thinking: 'ფიქრობს...',
+            newChatTitle: 'ახალი საუბარი'
+        },
+        contextMenus: {
+            summarize: 'Venice AI: მონიშნულის შეჯამება',
+            explain: 'Venice AI: კოდის / ცნების ახსნა',
+            translate: 'Venice AI: მონიშნულის თარგმნა',
+            factcheck: 'Venice AI: ფაქტების გადამოწმება'
         }
     },
     en: {
         header: {
-            modelPillTitle: 'Click or press Cmd+M to switch model',
+            modelPillTitle: 'Click or press Alt+M to switch model',
             webSearchOn: 'Web Search: On',
             webSearchOff: 'Web Search: Off',
-            newChat: 'New Chat (Ctrl+N)',
+            newChat: 'New Chat (Alt+N)',
+            incognitoNewChat: 'New Incognito Chat',
+            exitIncognito: 'Exit Incognito',
+            incognitoActiveTitle: 'Incognito Mode Active — Click to return to normal chat',
             history: 'Chat History',
             export: 'Export & Share Chat',
             settings: 'Settings',
@@ -349,7 +407,10 @@ export const TRANSLATIONS = {
             exportTxt: 'Export as Plain Text (.txt)',
             exportTxtSub: 'Clean transcript without markup',
             exportJson: 'Export as JSON (.json)',
-            exportJsonSub: 'Structured archive with metrics'
+            exportJsonSub: 'Structured archive with metrics',
+            saveToHistory: '💾 Save to History',
+            saveToHistorySub: 'Permanently save this incognito conversation to history',
+            savedToast: 'Conversation saved to history successfully!'
         },
         priceAlert: {
             bannerText: 'Model prices have changed',
@@ -389,7 +450,9 @@ export const TRANSLATIONS = {
             summarize: 'Summarize Page / Video',
             factcheck: 'Fact-Check Claims',
             code: 'Explain Code & Architecture',
-            image: 'Generate Image (/image)'
+            image: 'Generate Image (/image)',
+            incognitoTitle: 'Incognito Chat',
+            incognitoSubtitle: 'Messages are not saved to history. Ephemeral, zero-trace session.'
         },
         contextMeter: {
             label: 'Context:',
@@ -418,20 +481,22 @@ export const TRANSLATIONS = {
             factcheckDesc: 'Fact-check claims and identify biases',
             codeDesc: 'Analyze and debug current page code',
             chainDesc: 'Execute multi-step AI reasoning workflows',
-            clearDesc: 'Clear current conversation'
+            clearDesc: 'Clear current conversation',
+            incognitoDesc: 'Start ephemeral incognito chat (zero-trace)'
         },
         promptsToolbar: {
             manageTitle: 'Manage Prompts (Add, Edit, Reorder, Import/Export)'
         },
         input: {
             attachFile: 'Attach file (PDF, DOCX, TXT, Images)',
-            screenshot: 'Capture Tab Screenshot (Cmd+Shift+S)',
+            screenshot: 'Capture Tab Screenshot (Alt+S)',
             imageStudio: 'Venice Image Studio (Choose model, ratio, style)',
             voiceTyping: 'Voice typing (Right-click to select language)',
             voiceLangTitle: 'Voice Dictation Language',
             autoTTSOn: 'Auto-Read TTS — Enabled',
             autoTTSOff: 'Auto-Read TTS — Disabled',
             placeholder: 'Ask anything, type / for commands, or drop files...',
+            incognitoPlaceholder: '🕶️ [Incognito Mode] Ask anything (not saved to history)...',
             send: 'Send message (Enter)',
             stop: 'Stop generating'
         },
@@ -477,13 +542,30 @@ export const TRANSLATIONS = {
             dark: 'Dark',
             light: 'Light',
             systemTheme: 'System',
+            sepia: 'Sepia (Warm)',
+            oled: 'Midnight OLED',
+            nord: 'Nord Ice',
+            forest: 'Forest Sage',
+            themeChangedToast: 'Theme changed to:',
+            themeHint: 'Quick switch: Alt/Option + T',
             fontFamily: 'Font Family (შრიფტი)',
             resetTypography: 'Reset (საწყისი)',
             customFontPlaceholder: 'Enter font name (e.g. BPG Nino Mtavruli, Cascadia Code, Arial)',
             fontSize: 'Font Size (ტექსტის ზომა)',
             livePreview: 'Live Preview (გადახედვა)',
             previewKa: '🇬🇪 ვენისი AI ასისტენტი: უსაფრთხო, სწრაფი და შეუზღუდავი ინტელექტი.',
-            previewEn: '🇺🇸 Venice AI Assistant: Private intelligence directly in Chrome.',
+            previewEn: '🇺🇸 Venice AI Assistant: Private intelligence directly in Firefox.',
+            shortcutsTitle: 'Keyboard Shortcuts',
+            sidebarShortcutLabel: 'Toggle Assistant Sidebar',
+            sidebarShortcutHint: 'Global browser shortcut to open/close Venice AI on any tab',
+            changeShortcutBtn: 'Change in Firefox',
+            inAppShortcutsTitle: 'In-App Shortcuts',
+            inAppNewChat: 'New Chat',
+            inAppIncognitoChat: 'Incognito Chat (Zero-trace)',
+            inAppModelSelect: 'Model Selector',
+            inAppScreenshot: 'Capture Screenshot',
+            inAppCopy: 'Copy Last Response',
+            inAppTheme: 'Cycle Appearance Theme',
             quickFavs: 'Quick Favorites Bar',
             quickFavsHint: 'Show 1-click model switch bar below header',
             quickPrompts: 'Quick Prompt Buttons',
@@ -520,6 +602,9 @@ export const TRANSLATIONS = {
             defaultStyle: 'Default Style',
             safeMode: 'Safe Venice Mode',
             safeModeHint: 'Blur sensitive or adult generated imagery',
+            incognitoShortcutLabel: 'Incognito Chat Shortcut',
+            incognitoShortcutHint: 'Recommended Alt/Option+Shift+N (avoids native browser private window conflict)',
+            shortcutSaved: 'Shortcut saved',
             dataManagement: 'Data Management',
             exportData: 'Export Data (JSON)',
             importData: 'Import Data',
@@ -527,7 +612,7 @@ export const TRANSLATIONS = {
         },
         modelModal: {
             searchPlaceholder: 'Search 30+ Venice models (e.g. reasoning, coder, opus)...',
-            footerTip: '<strong>Cmd+M</strong> / <strong>Ctrl+M</strong> quick switcher',
+            footerTip: '<strong>Alt+M</strong> (Option+M) quick switcher',
             modelsAvailable: '{n} models available',
             starred: 'Starred',
             all: 'All Models',
@@ -651,6 +736,31 @@ export const TRANSLATIONS = {
             mute: 'Mute / Unmute',
             volume: 'Volume',
             seekTitle: 'Click to listen from here'
+        },
+        prompts: {
+            summarize: 'Please summarize the main ideas, key insights, and takeaways of this video / page.',
+            factcheck: 'Analyze the claims made on this page. Are they factually supported? Flag any unsupported assertions or biases.',
+            code: 'Explain the code on this page, identify any bugs or optimizations, and explain how it works.',
+            slashSummary: 'Provide a structured summary of the attached content with key takeaways and conclusions.',
+            slashFactcheck: 'Fact-check and critically evaluate the arguments and claims in this content.',
+            slashCode: 'Analyze the code: explain architecture, catch potential edge cases, and propose clean refactorings.',
+            contextSummarize: 'Please summarize the following selection clearly:\n\n',
+            contextExplain: 'Please explain this concept/code in detail:\n\n',
+            contextTranslate: 'Please translate this text into English (or explain if already English):\n\n',
+            contextFactcheck: 'Please critically fact-check the following claims:\n\n',
+            defaultAnalyzeContext: 'Analyze and summarize the attached content.'
+        },
+        status: {
+            analyzingVideo: '📺 Analyzing video & fetching transcript...',
+            analyzingPage: 'Analyzing page content...',
+            thinking: 'Thinking...',
+            newChatTitle: 'Conversation'
+        },
+        contextMenus: {
+            summarize: 'Venice AI: Summarize selection',
+            explain: 'Venice AI: Explain code / concept',
+            translate: 'Venice AI: Translate selection',
+            factcheck: 'Venice AI: Fact-check selection'
         }
     }
 };

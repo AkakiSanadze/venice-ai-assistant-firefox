@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Venice AI Assistant",
-  "version": "4.9.1",
+  "version": "4.9.4",
   "description": "AI Assistant sidebar powered by Venice AI for Firefox",
   "browser_specific_settings": {
     "gecko": {
@@ -66,8 +66,8 @@
   "commands": {
     "_execute_sidebar_action": {
       "suggested_key": {
-        "default": "Ctrl+Shift+Y",
-        "mac": "Command+Shift+Y"
+        "default": "Ctrl+Shift+K",
+        "mac": "Command+Shift+K"
       },
       "description": "Toggle Venice AI sidebar"
     }

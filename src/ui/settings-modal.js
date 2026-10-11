@@ -3,7 +3,7 @@
  * Clean Settings Modal for Venice AI Assistant.
  */
 
-import { Settings, Theme, FONT_PRESETS, applyTypography } from '../storage/settings.js';
+import { Settings, Theme, THEME_DEFINITIONS, FONT_PRESETS, applyTypography } from '../storage/settings.js';
 import { db } from '../storage/db.js';
 import { PromptStorage } from '../storage/prompts.js';
 import { modelRegistry } from '../models/registry.js';
@@ -57,10 +57,19 @@ export class SettingsModal {
                     <!-- Theme Section -->
                     <div class="setting-group">
                         <label class="setting-label" data-i18n="settings.appearanceTheme">${t('settings.appearanceTheme')}</label>
-                        <div class="theme-selector-pills">
-                            <button class="theme-pill" data-theme="dark" data-i18n="settings.dark">${t('settings.dark')}</button>
-                            <button class="theme-pill" data-theme="light" data-i18n="settings.light">${t('settings.light')}</button>
-                            <button class="theme-pill" data-theme="system" data-i18n="settings.systemTheme">${t('settings.systemTheme')}</button>
+                        <div class="theme-selector-grid">
+                            ${THEME_DEFINITIONS.map(th => `
+                                <button type="button" class="theme-card" data-theme="${th.id}" title="${t(th.nameKey)}">
+                                    <span class="theme-swatch" style="background: ${th.bg};">
+                                        <span class="theme-swatch-dot" style="background: ${th.accent};"></span>
+                                    </span>
+                                    <span class="theme-card-name" data-i18n="${th.nameKey}">${t(th.nameKey)}</span>
+                                </button>
+                            `).join('')}
+                        </div>
+                        <div class="theme-shortcut-hint">
+                            <span class="theme-shortcut-kbd">Alt/Option + T</span>
+                            <span data-i18n="settings.themeHint">${t('settings.themeHint')}</span>
                         </div>
                     </div>
 
@@ -107,6 +116,69 @@ export class SettingsModal {
                             <p class="typography-preview-text" id="preview-text-ka">${t('settings.previewKa')}</p>
                             <p class="typography-preview-text" id="preview-text-en">${t('settings.previewEn')}</p>
                             <div class="typography-preview-code"><code>const client = new VeniceAI({ model: "deepseek-v4-flash" });</code></div>
+                        </div>
+                    </div>
+
+                    <!-- Keyboard Shortcuts Section -->
+                    <div class="setting-group shortcuts-setting-group">
+                        <div class="setting-label-row">
+                            <label class="setting-label" data-i18n="settings.shortcutsTitle">${t('settings.shortcutsTitle')}</label>
+                            <button type="button" id="btn-configure-shortcuts" class="setting-test-voice-btn" title="Open Chrome Shortcuts Settings">
+                                ${createIcon('externalLink', 12)}
+                                <span data-i18n="settings.changeShortcutBtn">${t('settings.changeShortcutBtn')}</span>
+                            </button>
+                        </div>
+                        <div class="shortcut-banner-card">
+                            <div class="shortcut-banner-info">
+                                <span class="shortcut-banner-title" data-i18n="settings.sidebarShortcutLabel">${t('settings.sidebarShortcutLabel')}</span>
+                                <span class="shortcut-banner-desc" data-i18n="settings.sidebarShortcutHint">${t('settings.sidebarShortcutHint')}</span>
+                            </div>
+                            <div class="shortcut-banner-action">
+                                <kbd id="active-sidebar-shortcut" class="shortcut-kbd-badge">⌘+Shift+K</kbd>
+                            </div>
+                        </div>
+
+                        <!-- In-App Shortcuts Reference -->
+                        <div class="inapp-shortcuts-list">
+                            <div class="inapp-shortcut-item">
+                                <span class="inapp-shortcut-desc" data-i18n="settings.inAppNewChat">${t('settings.inAppNewChat')}</span>
+                                <div class="inapp-shortcut-keys"><kbd class="shortcut-kbd">Alt/Option</kbd> + <kbd class="shortcut-kbd">N</kbd></div>
+                            </div>
+                            <div class="inapp-shortcut-item">
+                                <span class="inapp-shortcut-desc" data-i18n="settings.inAppIncognitoChat">${t('settings.inAppIncognitoChat')}</span>
+                                <div class="inapp-shortcut-keys"><kbd class="shortcut-kbd">Alt/Option</kbd> + <kbd class="shortcut-kbd">Shift</kbd> + <kbd class="shortcut-kbd">N</kbd></div>
+                            </div>
+                            <div class="inapp-shortcut-item">
+                                <span class="inapp-shortcut-desc" data-i18n="settings.inAppModelSelect">${t('settings.inAppModelSelect')}</span>
+                                <div class="inapp-shortcut-keys"><kbd class="shortcut-kbd">Alt/Option</kbd> + <kbd class="shortcut-kbd">M</kbd></div>
+                            </div>
+                            <div class="inapp-shortcut-item">
+                                <span class="inapp-shortcut-desc" data-i18n="settings.inAppScreenshot">${t('settings.inAppScreenshot')}</span>
+                                <div class="inapp-shortcut-keys"><kbd class="shortcut-kbd">Alt/Option</kbd> + <kbd class="shortcut-kbd">S</kbd></div>
+                            </div>
+                            <div class="inapp-shortcut-item">
+                                <span class="inapp-shortcut-desc" data-i18n="settings.inAppCopy">${t('settings.inAppCopy')}</span>
+                                <div class="inapp-shortcut-keys"><kbd class="shortcut-kbd">Alt/Option</kbd> + <kbd class="shortcut-kbd">C</kbd></div>
+                            </div>
+                            <div class="inapp-shortcut-item">
+                                <span class="inapp-shortcut-desc" data-i18n="settings.inAppTheme">${t('settings.inAppTheme')}</span>
+                                <div class="inapp-shortcut-keys"><kbd class="shortcut-kbd">Alt/Option</kbd> + <kbd class="shortcut-kbd">T</kbd></div>
+                            </div>
+                        </div>
+
+                        <!-- Incognito Mode Shortcut Setting -->
+                        <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-color);">
+                            <div style="margin-bottom: 6px;">
+                                <label for="setting-incognito-shortcut" class="setting-sublabel" data-i18n="settings.incognitoShortcutLabel" style="display:block; font-size: 12px; font-weight: 500; color: var(--text-primary); margin-bottom: 4px;">${t('settings.incognitoShortcutLabel')}</label>
+                                <select id="setting-incognito-shortcut" class="setting-select" style="width: 100%;">
+                                    <option value="alt-shift-n">Alt/Option + Shift + N (Default / Brave Safe)</option>
+                                    <option value="cmd-shift-n">Cmd/Ctrl + Shift + N (Standard Browser Incognito)</option>
+                                    <option value="alt-i">Alt/Option + I</option>
+                                    <option value="cmd-alt-n">Cmd/Ctrl + Alt/Option + N</option>
+                                    <option value="none">Disabled (გამორთული)</option>
+                                </select>
+                            </div>
+                            <span class="setting-hint" data-i18n="settings.incognitoShortcutHint">${t('settings.incognitoShortcutHint')}</span>
                         </div>
                     </div>
 
@@ -379,7 +451,8 @@ export class SettingsModal {
         this.voiceLangSelect = this.modalEl.querySelector('#setting-voice-lang');
         this.systemPromptInput = this.modalEl.querySelector('#setting-system-prompt');
         this.langPills = this.modalEl.querySelectorAll('.lang-pill');
-        this.themePills = this.modalEl.querySelectorAll('.theme-selector-pills:not(.lang-selector-pills) .theme-pill');
+        this.themeCards = this.modalEl.querySelectorAll('.theme-card');
+        this.themePills = this.themeCards;
         this.fontFamilySelect = this.modalEl.querySelector('#setting-font-family');
         this.customFontRow = this.modalEl.querySelector('#setting-custom-font-row');
         this.customFontInput = this.modalEl.querySelector('#setting-custom-font');
@@ -399,6 +472,9 @@ export class SettingsModal {
         this.imageAspectSelect = this.modalEl.querySelector('#setting-image-aspect');
         this.imageStyleSelect = this.modalEl.querySelector('#setting-image-style');
         this.imageSafeModeToggle = this.modalEl.querySelector('#setting-image-safemode');
+        this.incognitoShortcutSelect = this.modalEl.querySelector('#setting-incognito-shortcut');
+        this.activeSidebarShortcutEl = this.modalEl.querySelector('#active-sidebar-shortcut');
+        this.configureShortcutsBtn = this.modalEl.querySelector('#btn-configure-shortcuts');
         this.importInput = this.modalEl.querySelector('#import-backup-input');
 
         this.modalEl.addEventListener('click', (e) => {
@@ -406,6 +482,26 @@ export class SettingsModal {
         });
 
         this.modalEl.querySelector('#close-settings-btn').onclick = () => this.close();
+
+        if (this.configureShortcutsBtn) {
+            this.configureShortcutsBtn.onclick = () => {
+                const isFirefox = typeof browser !== 'undefined' || (navigator.userAgent && navigator.userAgent.includes('Firefox'));
+                const targetUrl = isFirefox ? 'about:addons' : 'chrome://extensions/shortcuts';
+                if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
+                    chrome.tabs.create({ url: targetUrl }).catch(() => {
+                        window.open(targetUrl, '_blank');
+                    });
+                } else {
+                    window.open(targetUrl, '_blank');
+                }
+            };
+        }
+
+        window.addEventListener('focus', () => {
+            if (this.modalEl && !this.modalEl.classList.contains('hidden')) {
+                this.updateShortcutsUI();
+            }
+        });
 
         this.modalEl.querySelector('#save-api-key-btn').onclick = async () => {
             const val = this.apiKeyInput.value.trim();
@@ -429,12 +525,16 @@ export class SettingsModal {
             updateDOMTranslations(this.modalEl);
         });
 
-        this.themePills.forEach(pill => {
-            pill.onclick = async () => {
-                const theme = pill.dataset.theme;
+        Theme.subscribe((resolved, preference) => {
+            this.updateThemeCards(preference);
+        });
+
+        this.themeCards.forEach(card => {
+            card.onclick = async () => {
+                const theme = card.dataset.theme;
                 await Settings.update({ theme, themeExplicitlySet: true });
                 Theme.apply(theme);
-                this.updateThemePills(theme);
+                this.updateThemeCards(theme);
                 if (this.onSettingsChange) this.onSettingsChange();
             };
         });
@@ -691,6 +791,14 @@ export class SettingsModal {
             };
         }
 
+        if (this.incognitoShortcutSelect) {
+            this.incognitoShortcutSelect.onchange = async () => {
+                await Settings.update({ incognitoShortcut: this.incognitoShortcutSelect.value });
+                this.showToast(t('settings.shortcutSaved') || 'Shortcut saved');
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
         // Export data
         this.modalEl.querySelector('#export-backup-btn').onclick = async () => {
             try {
@@ -877,6 +985,10 @@ export class SettingsModal {
             this.imageSafeModeToggle.checked = Boolean(settings.imageSafeMode);
         }
 
+        if (this.incognitoShortcutSelect) {
+            this.incognitoShortcutSelect.value = settings.incognitoShortcut || 'alt-shift-n';
+        }
+
         // Populate Typography Settings
         const currentFont = settings.fontFamily || 'system';
         const currentCustomFont = settings.customFontFamily || '';
@@ -901,10 +1013,38 @@ export class SettingsModal {
 
         this.updateThemePills(settings.theme || 'system');
         this.updateLangPills(getLanguage());
+        await this.updateShortcutsUI();
     }
 
     close() {
         this.modalEl.classList.add('hidden');
+    }
+
+    async updateShortcutsUI() {
+        if (!this.activeSidebarShortcutEl) return;
+        const isMac = (navigator.platform && navigator.platform.toUpperCase().indexOf('MAC') >= 0) ||
+                      (navigator.userAgent && navigator.userAgent.toUpperCase().indexOf('MAC') >= 0);
+        const defaultLabel = isMac ? '⌘+Shift+K' : 'Ctrl+Shift+K';
+
+        if (typeof chrome !== 'undefined' && chrome.commands && chrome.commands.getAll) {
+            try {
+                const commands = await new Promise((resolve) => {
+                    chrome.commands.getAll((cmds) => resolve(cmds || []));
+                });
+                const actionCmd = commands.find(c => c.name === '_execute_sidebar_action' || c.name === '_execute_action');
+                if (actionCmd && actionCmd.shortcut) {
+                    let shortcutText = actionCmd.shortcut;
+                    if (isMac) {
+                        shortcutText = shortcutText.replace(/Command/gi, '⌘');
+                    }
+                    this.activeSidebarShortcutEl.textContent = shortcutText;
+                    return;
+                }
+            } catch (e) {
+                console.debug('Failed to query chrome.commands:', e);
+            }
+        }
+        this.activeSidebarShortcutEl.textContent = defaultLabel;
     }
 
     updateLangPills(activeLang) {
@@ -930,15 +1070,21 @@ export class SettingsModal {
         });
     }
 
-    updateThemePills(activeTheme) {
+    updateThemeCards(activeTheme) {
         const themeToMatch = activeTheme || Theme.getPreference();
-        this.themePills.forEach(pill => {
-            if (pill.dataset.theme === themeToMatch) {
-                pill.classList.add('active');
-            } else {
-                pill.classList.remove('active');
-            }
-        });
+        if (this.themeCards) {
+            this.themeCards.forEach(card => {
+                if (card.dataset.theme === themeToMatch) {
+                    card.classList.add('active');
+                } else {
+                    card.classList.remove('active');
+                }
+            });
+        }
+    }
+
+    updateThemePills(activeTheme) {
+        return this.updateThemeCards(activeTheme);
     }
 
     showToast(msg) {

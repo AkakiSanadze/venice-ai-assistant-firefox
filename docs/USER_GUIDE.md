@@ -14,7 +14,7 @@ Follow these simple steps to get your assistant up and running:
 4. **Load Unpacked**: Click the **Load unpacked** button that appears in the top left. Select the Venice AI Assistant folder from your computer.
 5. **Pin the Extension**: Click the puzzle piece icon (🧩) in the top right of Chrome, find the Venice AI Assistant, and click the pin icon (📌) so it's always visible.
 6. **Add Your API Key**: 
-   - Click the Venice icon or press `Ctrl+Shift+Y` (Windows) or `Cmd+Shift+Y` (Mac) to open the sidebar.
+   - Click the Venice icon or press `Ctrl+Shift+K` (Windows) or `Cmd+Shift+K` (Mac) to open the sidebar.
    - Click the **Settings** gear icon (⚙️).
    - Paste your Venice API Key (you can get this from your account on the Venice AI website) into the box and click Save.
 
@@ -48,7 +48,7 @@ Let's take a tour of your new assistant's interface!
 * **The Goal**: You found a 30-minute YouTube video or lengthy article, and you want actionable insights immediately.
 * **How to do it**:
   1. Open the YouTube video or article in your browser.
-  2. Open the Venice sidebar (`Ctrl+Shift+Y` or `Cmd+Shift+Y`).
+  2. Open the Venice sidebar (`Ctrl+Shift+K` or `Cmd+Shift+K`).
   3. Ensure the **Page Context (📄)** button is enabled.
   4. Click the **`Summarize`** or **`Key Points`** quick prompt pill.
   5. The AI automatically grabs the transcript/content and generates your summary with zero typing!

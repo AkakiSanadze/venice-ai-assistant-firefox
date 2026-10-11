@@ -55,34 +55,55 @@ browserAPI.runtime.onInstalled.addListener(() => {
     }
 
     // Register Right-Click Selection Context Menus
-    if (browserAPI.contextMenus) {
-        browserAPI.contextMenus.removeAll(() => {
-            browserAPI.contextMenus.create({
-                id: 'venice-summarize',
-                title: 'Venice AI: Summarize selection',
-                contexts: ['selection']
-            });
-            browserAPI.contextMenus.create({
-                id: 'venice-explain',
-                title: 'Venice AI: Explain code / concept',
-                contexts: ['selection']
-            });
-            browserAPI.contextMenus.create({
-                id: 'venice-translate',
-                title: 'Venice AI: Translate selection',
-                contexts: ['selection']
-            });
-            browserAPI.contextMenus.create({
-                id: 'venice-factcheck',
-                title: 'Venice AI: Fact-check selection',
-                contexts: ['selection']
-            });
-        });
-    }
+    setupContextMenus();
 
     // Schedule background price & new model monitoring alarm
     setupMonitoringAlarm();
 });
+
+// Register or refresh Right-Click Selection Context Menus with i18n
+async function setupContextMenus() {
+    if (!browserAPI.contextMenus) return;
+    try {
+        const data = await browserAPI.storage.local.get(['venice_settings_v3']).catch(() => ({}));
+        const lang = data?.venice_settings_v3?.language || 'ka';
+        const isKa = lang === 'ka';
+
+        browserAPI.contextMenus.removeAll(() => {
+            browserAPI.contextMenus.create({
+                id: 'venice-summarize',
+                title: isKa ? 'Venice AI: მონიშნულის შეჯამება' : 'Venice AI: Summarize selection',
+                contexts: ['selection']
+            });
+            browserAPI.contextMenus.create({
+                id: 'venice-explain',
+                title: isKa ? 'Venice AI: კოდის / ცნების ახსნა' : 'Venice AI: Explain code / concept',
+                contexts: ['selection']
+            });
+            browserAPI.contextMenus.create({
+                id: 'venice-translate',
+                title: isKa ? 'Venice AI: მონიშნულის თარგმნა' : 'Venice AI: Translate selection',
+                contexts: ['selection']
+            });
+            browserAPI.contextMenus.create({
+                id: 'venice-factcheck',
+                title: isKa ? 'Venice AI: ფაქტების გადამოწმება' : 'Venice AI: Fact-check selection',
+                contexts: ['selection']
+            });
+        });
+    } catch (e) {
+        console.warn('[Background] setupContextMenus error:', e);
+    }
+}
+
+// Listen for language setting changes to update context menus dynamically
+if (browserAPI.storage?.onChanged) {
+    browserAPI.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes.venice_settings_v3?.newValue?.language !== changes.venice_settings_v3?.oldValue?.language) {
+            setupContextMenus();
+        }
+    });
+}
 
 // Setup monitoring alarm dynamically based on user settings
 async function setupMonitoringAlarm() {
@@ -123,20 +144,41 @@ browserAPI.contextMenus?.onClicked.addListener(async (info, tab) => {
     // Open sidebar
     await openOrToggleSidebar(tab?.windowId, tab?.id, true);
 
+    const data = await browserAPI.storage.local.get(['venice_settings_v3']).catch(() => ({}));
+    const lang = data?.venice_settings_v3?.language || 'ka';
+    const isKa = lang === 'ka';
+
     let promptPrefix = '';
-    switch (info.menuItemId) {
-        case 'venice-summarize':
-            promptPrefix = 'Please summarize the following selection clearly:\n\n';
-            break;
-        case 'venice-explain':
-            promptPrefix = 'Please explain this concept/code in detail:\n\n';
-            break;
-        case 'venice-translate':
-            promptPrefix = 'Please translate this text into English (or explain if already English):\n\n';
-            break;
-        case 'venice-factcheck':
-            promptPrefix = 'Please critically fact-check the following claims:\n\n';
-            break;
+    if (isKa) {
+        switch (info.menuItemId) {
+            case 'venice-summarize':
+                promptPrefix = 'გთხოვთ, გარკვევით და სტრუქტურირებულად შეაჯამოთ მონიშნული ტექსტი ქართულ ენაზე:\n\n';
+                break;
+            case 'venice-explain':
+                promptPrefix = 'გთხოვთ, დეტალურად განმარტოთ ეს კონცეფცია/კოდი ქართულ ენაზე:\n\n';
+                break;
+            case 'venice-translate':
+                promptPrefix = 'გთხოვთ, თარგმნოთ ეს ტექსტი ქართულ ენაზე (ან განმარტოთ, თუ უკვე ქართულადაა):\n\n';
+                break;
+            case 'venice-factcheck':
+                promptPrefix = 'გთხოვთ, კრიტიკულად გადაამოწმოთ და შეაფასოთ შემდეგი ფაქტობრივი მტკიცებულებები ქართულ ენაზე:\n\n';
+                break;
+        }
+    } else {
+        switch (info.menuItemId) {
+            case 'venice-summarize':
+                promptPrefix = 'Please summarize the following selection clearly:\n\n';
+                break;
+            case 'venice-explain':
+                promptPrefix = 'Please explain this concept/code in detail:\n\n';
+                break;
+            case 'venice-translate':
+                promptPrefix = 'Please translate this text into English (or explain if already English):\n\n';
+                break;
+            case 'venice-factcheck':
+                promptPrefix = 'Please critically fact-check the following claims:\n\n';
+                break;
+        }
     }
 
     const prompt = `${promptPrefix}"${info.selectionText}"`;
@@ -145,6 +187,7 @@ browserAPI.contextMenus?.onClicked.addListener(async (info, tab) => {
         pendingContextAction: {
             prompt,
             action: info.menuItemId,
+            selectionText: info.selectionText,
             timestamp: Date.now()
         }
     });
@@ -155,7 +198,7 @@ browserAPI.action?.onClicked.addListener(async (tab) => {
     await openOrToggleSidebar(tab?.windowId, tab?.id, false);
 });
 
-// 2. Keyboard Shortcut Listener (Ctrl+Shift+Y / Cmd+Shift+Y)
+// 2. Keyboard Shortcut Listener (Ctrl+Shift+K / Cmd+Shift+K)
 browserAPI.commands?.onCommand.addListener(async (command) => {
     if (command === '_execute_sidebar_action' || command === '_execute_action') {
         const [tab] = await browserAPI.tabs.query({ active: true, currentWindow: true });

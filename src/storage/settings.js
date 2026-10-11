@@ -108,6 +108,18 @@ export function applyTypography({ fontFamily = 'system', customFontFamily = '', 
     document.documentElement.style.setProperty('--font-sans', resolvedFamily);
 }
 
+export const THEME_DEFINITIONS = [
+    { id: 'system', nameKey: 'settings.systemTheme', bg: 'linear-gradient(135deg, #171923 50%, #ffffff 50%)', accent: '#5b68df', isSystem: true },
+    { id: 'dark', nameKey: 'settings.dark', bg: '#0f1117', accent: '#5b68df' },
+    { id: 'light', nameKey: 'settings.light', bg: '#f8fafc', accent: '#5b68df' },
+    { id: 'sepia', nameKey: 'settings.sepia', bg: '#fbf5e8', accent: '#c25e24' },
+    { id: 'oled', nameKey: 'settings.oled', bg: '#000000', accent: '#6366f1' },
+    { id: 'nord', nameKey: 'settings.nord', bg: '#242933', accent: '#88c0d0' },
+    { id: 'forest', nameKey: 'settings.forest', bg: '#0d1612', accent: '#10b981' }
+];
+
+export const VALID_THEMES = ['system', 'dark', 'light', 'sepia', 'oled', 'nord', 'forest'];
+
 /**
  * Unified Theme Manager
  * Controls active theme, reacts to macOS system appearance changes dynamically,
@@ -123,11 +135,24 @@ export const Theme = {
         if (preference === 'system') {
             return this._mediaQuery && this._mediaQuery.matches ? 'dark' : 'light';
         }
-        return preference === 'light' ? 'light' : 'dark';
+        const validThemes = ['dark', 'light', 'sepia', 'oled', 'nord', 'forest'];
+        return validThemes.includes(preference) ? preference : 'dark';
     },
 
     getPreference() {
         return this._currentPreference;
+    },
+
+    getAllThemes() {
+        return THEME_DEFINITIONS;
+    },
+
+    cycleNext() {
+        const order = ['system', 'dark', 'light', 'sepia', 'oled', 'nord', 'forest'];
+        const currentIndex = order.indexOf(this._currentPreference);
+        const nextIndex = (currentIndex + 1) % order.length;
+        const nextTheme = order[nextIndex];
+        return nextTheme;
     },
 
     apply(themePreference = 'system') {
@@ -236,7 +261,8 @@ const DEFAULT_SETTINGS = {
     priceChangeEvents: [],
     newModelEvents: [],
     language: 'ka',
-    discoveryBaselineInitialized: false
+    discoveryBaselineInitialized: false,
+    incognitoShortcut: 'alt-shift-n'
 };
 
 export const Settings = {

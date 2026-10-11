@@ -3,7 +3,7 @@
  * Workflow selector and configuration modal for multi-step AI reasoning chains.
  */
 
-import { DEFAULT_WORKFLOWS } from '../workflows/chain-runner.js';
+import { DEFAULT_WORKFLOWS, getWorkflows } from '../workflows/chain-runner.js';
 import { PageReader } from '../context/page-reader.js';
 import { createIcon } from './icons.js';
 import { t, getLanguage, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
@@ -12,7 +12,7 @@ export class WorkflowModal {
     constructor({ onRunWorkflow }) {
         this.onRunWorkflow = onRunWorkflow;
         this.modalEl = null;
-        this.workflows = DEFAULT_WORKFLOWS;
+        this.workflows = getWorkflows();
         this.selectedWorkflowId = this.workflows[0]?.id || 'deep-research';
 
         this.initDOM();
@@ -83,6 +83,7 @@ export class WorkflowModal {
     }
 
     renderWorkflowList() {
+        this.workflows = getWorkflows();
         const container = this.modalEl.querySelector('#workflow-list-container');
         if (!container) return;
 
@@ -101,7 +102,7 @@ export class WorkflowModal {
                         ${wf.steps.map((step, idx) => `
                             <div class="workflow-step-pill">
                                 <span class="step-num">${idx + 1}</span>
-                                <span class="step-text">${this.escape(step.title.replace(/^Phase \d+:\s*/, ''))}</span>
+                                <span class="step-text">${this.escape(step.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, ''))}</span>
                             </div>
                         `).join('')}
                     </div>
@@ -135,6 +136,8 @@ export class WorkflowModal {
 
         subscribeLanguage(() => {
             updateDOMTranslations(this.modalEl);
+            this.workflows = getWorkflows();
+            this.renderWorkflowList();
             const badge = this.modalEl.querySelector('#workflow-count-badge');
             if (badge) badge.textContent = t('workflowModal.chainsCount', { n: this.workflows.length });
         });
@@ -144,9 +147,9 @@ export class WorkflowModal {
                 try {
                     insertPageBtn.disabled = true;
                     insertPageBtn.textContent = t('workflowModal.reading');
-                    const pageContext = await PageReader.extractPageContent();
+                    const pageContext = await PageReader.extractContext({ autoOpenTranscript: true });
                     if (pageContext && pageContext.content) {
-                        inputArea.value = pageContext.content.slice(0, 8000);
+                        inputArea.value = pageContext.content.slice(0, 40000);
                     }
                 } catch (err) {
                     console.warn('[Workflow] Error grabbing page content:', err);
@@ -172,12 +175,9 @@ export class WorkflowModal {
 
         if (runBtn) {
             runBtn.onclick = () => {
-                const selected = this.workflows.find(w => w.id === this.selectedWorkflowId);
+                const currentWorkflows = getWorkflows();
+                const selected = currentWorkflows.find(w => w.id === this.selectedWorkflowId) || this.workflows[0];
                 const inputVal = inputArea.value.trim();
-                if (!inputVal) {
-                    inputArea.focus();
-                    return;
-                }
                 this.close();
                 if (this.onRunWorkflow && selected) {
                     this.onRunWorkflow(selected, inputVal);
@@ -194,8 +194,12 @@ export class WorkflowModal {
 
     open(prefillInput = '') {
         const inputArea = this.modalEl.querySelector('#workflow-input-text');
-        if (inputArea && prefillInput) {
-            inputArea.value = prefillInput;
+        // Clean slash command triggers like "/" or "/chain"
+        if (typeof prefillInput === 'string') {
+            prefillInput = prefillInput.replace(/^\/(chain|workflow)?\s*/i, '').trim();
+        }
+        if (inputArea) {
+            inputArea.value = prefillInput || '';
         }
         this.renderWorkflowList();
         this.modalEl.classList.remove('hidden');

@@ -88,9 +88,11 @@ export class ModelModal {
             this.handleKeyDown(e);
         });
 
-        // Global shortcut Cmd+M / Ctrl+M
+        // Shortcut Alt+M / Option+M (with Cmd/Ctrl+M fallback)
         window.addEventListener('keydown', (e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'm') {
+            const isAltM = e.altKey && e.key.toLowerCase() === 'm';
+            const isMetaCtrlM = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'm';
+            if (isAltM || isMetaCtrlM) {
                 e.preventDefault();
                 this.toggle();
             } else if (e.key === 'Escape' && this.isOpen()) {

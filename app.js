@@ -121,6 +121,7 @@ class VeniceAssistantApp {
                 await this.chat.loadVoiceLanguage();
                 await this.chat.syncAutoTTSFromSettings();
                 await this.chat.syncSuggestedQuestionsFromSettings();
+                await this.chat.syncIncognitoSettings();
                 veniceAPI.fetchModels(true);
             },
             onManagePrompts: () => {

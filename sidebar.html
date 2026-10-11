@@ -16,7 +16,7 @@
     <!-- TOP HEADER -->
     <header class="app-header">
       <div class="header-left">
-        <button id="active-model-pill" class="model-pill-btn" title="Click or press Cmd+M to switch model" data-i18n-title="header.modelPillTitle">
+        <button id="active-model-pill" class="model-pill-btn" title="Click or press Alt+M to switch model" data-i18n-title="header.modelPillTitle">
           <span class="model-pill-icon">🤖</span>
           <span id="active-model-name" class="model-pill-name">DeepSeek V4 Flash</span>
           <span id="active-model-privacy" class="model-pill-privacy private" title="Venice Private Cloud (Zero-Log)">🔒</span>
@@ -87,6 +87,30 @@
         <div class="export-info">
           <span class="export-title" data-i18n="export.exportJson">Export as JSON (.json)</span>
           <span class="export-sub" data-i18n="export.exportJsonSub">Structured archive with metrics</span>
+        </div>
+      </div>
+      <div id="save-to-history-item" class="export-dropdown-item incognito-only hidden" data-format="save-history">
+        <span class="export-icon">💾</span>
+        <div class="export-info">
+          <span class="export-title" data-i18n="export.saveToHistory">Save to History</span>
+          <span class="export-sub" data-i18n="export.saveToHistorySub">Permanently save this incognito conversation</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- NEW CHAT DROPDOWN MENU (Normal & Incognito) -->
+    <div id="new-chat-menu" class="new-chat-menu hidden">
+      <div class="new-chat-menu-item" id="menu-new-normal-chat">
+        <span class="menu-icon">➕</span>
+        <div class="menu-info">
+          <span class="menu-title" data-i18n="header.newChat">New Chat (Alt+N)</span>
+        </div>
+      </div>
+      <div class="new-chat-menu-item" id="menu-new-incognito-chat">
+        <span class="menu-icon">🕶️</span>
+        <div class="menu-info">
+          <span class="menu-title" id="menu-incognito-title" data-i18n="header.incognitoNewChat">New Incognito Chat</span>
+          <span class="menu-sub" id="menu-incognito-sub">Alt+Shift+N (Zero-trace)</span>
         </div>
       </div>
     </div>
@@ -265,6 +289,10 @@
             <span class="slash-tag">/chain</span>
             <span class="slash-desc" data-i18n="slashMenu.chainDesc">Execute multi-step AI reasoning workflows</span>
           </div>
+          <div class="slash-item" data-cmd="/incognito">
+            <span class="slash-tag">/incognito</span>
+            <span class="slash-desc" data-i18n="slashMenu.incognitoDesc">Start ephemeral incognito chat (zero-trace)</span>
+          </div>
           <div class="slash-item" data-cmd="/clear">
             <span class="slash-tag">/clear</span>
             <span class="slash-desc" data-i18n="slashMenu.clearDesc">Clear current conversation</span>
@@ -291,7 +319,7 @@
             <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
           </svg>
         </button>
-        <button id="screenshot-btn" class="screenshot-btn" title="Capture Tab Screenshot (Cmd+Shift+S)" data-i18n-title="input.screenshot">
+        <button id="screenshot-btn" class="screenshot-btn" title="Capture Tab Screenshot (Alt+S)" data-i18n-title="input.screenshot">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
             <circle cx="12" cy="13" r="4"/>

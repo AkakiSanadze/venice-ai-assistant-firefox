@@ -144,7 +144,7 @@ sequenceDiagram
 ## 5. Extension Lifecycle
 
 1.  **Installation/Update:** `manifest.json` is parsed. Service worker (`background.js`) is registered. Content scripts are injected into existing matching tabs.
-2.  **Activation:** User clicks the extension icon or uses the shortcut (`Ctrl+Shift+Y` / `Cmd+Shift+Y`).
+2.  **Activation:** User clicks the extension icon or uses the shortcut (`Ctrl+Shift+K` / `Cmd+Shift+K`).
 3.  **Initialization:** `sidebar.html` loads. `sidebar.js` initializes the `App` class, loads settings and history from `storage.js`, and establishes connection with the Web Worker (`markdown-worker.js`).
 4.  **Execution:** User interacts with the UI. Messages are passed between the Sidebar, Content Scripts, and Service Worker as needed. API calls are made to Venice AI.
 5.  **Suspension:** The Service Worker (`background.js`) goes idle after a period of inactivity to conserve resources, waking up when new messages are received. The Side Panel state is preserved as long as it remains open.

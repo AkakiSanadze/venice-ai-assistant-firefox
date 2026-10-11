@@ -6,7 +6,7 @@
 
 import { veniceAPI } from '../api/venice.js';
 import { db } from '../storage/db.js';
-import { Settings } from '../storage/settings.js';
+import { Settings, Theme } from '../storage/settings.js';
 import { modelRegistry } from '../models/registry.js';
 import { PageReader } from '../context/page-reader.js';
 import { DocumentReader } from '../context/document-reader.js';
@@ -14,7 +14,7 @@ import { Markdown } from './markdown.js';
 import { createIcon, getBrandLogo } from './icons.js';
 import { estimateTokens, calculateCost, formatTokens, formatCost, formatSpeed, formatDuration } from '../utils/tokens.js';
 import { PromptStorage } from '../storage/prompts.js';
-import { ChainRunner } from '../workflows/chain-runner.js';
+import { ChainRunner, getWorkflows } from '../workflows/chain-runner.js';
 import { ttsPlayer } from './tts-player.js';
 import { t, getLanguage, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
 
@@ -53,6 +53,8 @@ export class ChatController {
         this.recognition = null;
         this.isRecordingVoice = false;
         this.chainRunner = new ChainRunner(veniceAPI);
+        this.isIncognito = false;
+        this.incognitoShortcut = 'alt-shift-n';
 
         this.cacheDOM();
         this.bindEvents();
@@ -84,8 +86,14 @@ export class ChatController {
         this.quickFavoritesEl = document.getElementById('quick-favorites-bar');
         this.webSearchBtn = document.getElementById('web-search-toggle');
         this.newChatBtn = document.getElementById('new-chat-btn');
+        this.newChatMenu = document.getElementById('new-chat-menu');
+        this.menuNewNormalChat = document.getElementById('menu-new-normal-chat');
+        this.menuNewIncognitoChat = document.getElementById('menu-new-incognito-chat');
+        this.menuIncognitoTitle = document.getElementById('menu-incognito-title');
+        this.menuIncognitoSub = document.getElementById('menu-incognito-sub');
         this.exportChatBtn = document.getElementById('export-chat-btn');
         this.exportDropdown = document.getElementById('export-dropdown');
+        this.saveToHistoryItem = document.getElementById('save-to-history-item');
         this.historyBtn = document.getElementById('history-btn');
         this.settingsBtn = document.getElementById('settings-btn');
         this.slashMenu = document.getElementById('slash-commands-menu');
@@ -130,7 +138,68 @@ export class ChatController {
         };
 
         // Header buttons
-        this.newChatBtn.onclick = () => this.startNewChat();
+        this.newChatBtn.onclick = () => {
+            if (this.newChatMenu && !this.newChatMenu.classList.contains('hidden')) {
+                this.newChatMenu.classList.add('hidden');
+            }
+            if (this.isIncognito) {
+                this.exitIncognitoChat();
+            } else {
+                this.startNewChat();
+            }
+        };
+
+        // Right-click contextmenu on New Chat -> reveals mini dropdown menu (0px interface space)
+        this.newChatBtn.oncontextmenu = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.toggleNewChatMenu();
+        };
+
+        // Long press on New Chat -> reveals mini dropdown menu
+        let newChatPressTimer = null;
+        this.newChatBtn.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            newChatPressTimer = setTimeout(() => {
+                this.toggleNewChatMenu();
+                newChatPressTimer = null;
+            }, 450);
+        });
+        const cancelNewChatPress = () => {
+            if (newChatPressTimer) {
+                clearTimeout(newChatPressTimer);
+                newChatPressTimer = null;
+            }
+        };
+        this.newChatBtn.addEventListener('mouseup', cancelNewChatPress);
+        this.newChatBtn.addEventListener('mouseleave', cancelNewChatPress);
+
+        if (this.menuNewNormalChat) {
+            this.menuNewNormalChat.onclick = () => {
+                this.newChatMenu?.classList.add('hidden');
+                if (this.isIncognito) {
+                    this.exitIncognitoChat();
+                } else {
+                    this.startNewChat();
+                }
+            };
+        }
+
+        if (this.menuNewIncognitoChat) {
+            this.menuNewIncognitoChat.onclick = () => {
+                this.newChatMenu?.classList.add('hidden');
+                this.startIncognitoChat();
+            };
+        }
+
+        document.addEventListener('click', (e) => {
+            if (this.newChatMenu && !this.newChatMenu.classList.contains('hidden')) {
+                if (!this.newChatMenu.contains(e.target) && e.target !== this.newChatBtn && !this.newChatBtn.contains(e.target)) {
+                    this.newChatMenu.classList.add('hidden');
+                }
+            }
+        });
+
         this.historyBtn.onclick = () => {
             if (this.onHistoryClick) this.onHistoryClick();
         };
@@ -229,52 +298,73 @@ export class ChatController {
         document.addEventListener('keydown', (e) => {
             const isMetaOrCtrl = e.metaKey || e.ctrlKey;
 
-            // Cmd/Ctrl + N: New Chat
-            if (isMetaOrCtrl && e.key.toLowerCase() === 'n') {
+            const isAlt = e.altKey;
+            const keyLower = e.key.toLowerCase();
+
+            // Incognito Mode Shortcut (customizable, defaults to Alt/Option + Shift + N)
+            if (this.matchesIncognitoShortcut(e)) {
                 e.preventDefault();
-                this.startNewChat();
+                this.startIncognitoChat();
                 return;
             }
 
-            // Cmd/Ctrl + M: Toggle Model Selector
-            if (isMetaOrCtrl && e.key.toLowerCase() === 'm') {
+            // Alt/Option + N (or Cmd/Ctrl + N fallback): New Chat
+            if ((isAlt && !e.shiftKey && keyLower === 'n') || (isMetaOrCtrl && !e.shiftKey && !e.altKey && keyLower === 'n')) {
+                e.preventDefault();
+                if (this.isIncognito) {
+                    this.exitIncognitoChat();
+                } else {
+                    this.startNewChat();
+                }
+                return;
+            }
+
+            // Alt/Option + M (or Cmd/Ctrl + M fallback): Toggle Model Selector
+            if ((isAlt && keyLower === 'm') || (isMetaOrCtrl && keyLower === 'm')) {
                 e.preventDefault();
                 if (this.onModelClick) this.onModelClick(this.currentModelId);
                 return;
             }
 
-            // Cmd/Ctrl + Shift + S: Capture Tab Screenshot
-            if (isMetaOrCtrl && e.shiftKey && e.key.toLowerCase() === 's') {
+            // Alt/Option + S (or Cmd/Ctrl + Shift + S fallback): Capture Tab Screenshot
+            if ((isAlt && keyLower === 's') || (isMetaOrCtrl && e.shiftKey && keyLower === 's')) {
                 e.preventDefault();
                 this.captureTabScreenshot();
                 return;
             }
 
-            // Cmd/Ctrl + Shift + C: Copy last assistant response
-            if (isMetaOrCtrl && e.shiftKey && e.key.toLowerCase() === 'c') {
+            // Alt/Option + C (or Cmd/Ctrl + Shift + C fallback): Copy last assistant response
+            if ((isAlt && keyLower === 'c') || (isMetaOrCtrl && e.shiftKey && keyLower === 'c')) {
                 e.preventDefault();
                 this.copyLastResponse();
                 return;
             }
 
-            // Cmd/Ctrl + Shift + + or =: Increase Font Size
-            if (isMetaOrCtrl && e.shiftKey && (e.key === '+' || e.key === '=')) {
+            // Zoom font shortcuts: Alt/Option + (+/=) or Cmd/Ctrl + Shift + (+/=)
+            if (((isAlt || isMetaOrCtrl) && (e.key === '+' || e.key === '='))) {
                 e.preventDefault();
                 this.adjustFontSize(1);
                 return;
             }
 
-            // Cmd/Ctrl + Shift + - or _: Decrease Font Size
-            if (isMetaOrCtrl && e.shiftKey && (e.key === '-' || e.key === '_')) {
+            // Decrease font size: Alt/Option + (-/_) or Cmd/Ctrl + Shift + (-/_)
+            if (((isAlt || isMetaOrCtrl) && (e.key === '-' || e.key === '_'))) {
                 e.preventDefault();
                 this.adjustFontSize(-1);
                 return;
             }
 
-            // Cmd/Ctrl + Shift + 0 or ): Reset Font Size
-            if (isMetaOrCtrl && e.shiftKey && (e.key === '0' || e.key === ')')) {
+            // Reset font size: Alt/Option + 0 or Cmd/Ctrl + Shift + 0
+            if (((isAlt || isMetaOrCtrl) && (e.key === '0' || e.key === ')'))) {
                 e.preventDefault();
                 this.resetFontSize();
+                return;
+            }
+
+            // Alt/Option + T (or Cmd/Ctrl + Shift + T fallback): Cycle Appearance Theme
+            if ((isAlt && keyLower === 't') || (isMetaOrCtrl && e.shiftKey && keyLower === 't')) {
+                e.preventDefault();
+                this.cycleTheme();
                 return;
             }
 
@@ -282,6 +372,9 @@ export class ChatController {
             if (e.key === 'Escape') {
                 if (this.isGenerating || this.isProcessing) {
                     this.stopGeneration();
+                }
+                if (this.newChatMenu && !this.newChatMenu.classList.contains('hidden')) {
+                    this.newChatMenu.classList.add('hidden');
                 }
                 if (this.exportDropdown && !this.exportDropdown.classList.contains('hidden')) {
                     this.exportDropdown.classList.add('hidden');
@@ -312,6 +405,13 @@ export class ChatController {
         if (this.exportChatBtn && this.exportDropdown) {
             this.exportChatBtn.onclick = (e) => {
                 e.stopPropagation();
+                if (this.saveToHistoryItem) {
+                    if (this.isIncognito) {
+                        this.saveToHistoryItem.classList.remove('hidden');
+                    } else {
+                        this.saveToHistoryItem.classList.add('hidden');
+                    }
+                }
                 this.exportDropdown.classList.toggle('hidden');
             };
 
@@ -412,7 +512,7 @@ export class ChatController {
                 const action = pill.dataset.action;
                 if (action === 'summarize') {
                     this.pageContextExplicitlyRemoved = false;
-                    this.messageInput.value = 'Please summarize the main ideas, key insights, and takeaways of this video / page.';
+                    this.messageInput.value = t('prompts.summarize');
                     this.handleSend();
                 } else if (action === 'image') {
                     if (this.onOpenImageStudio) {
@@ -422,10 +522,10 @@ export class ChatController {
                         this.messageInput.focus();
                     }
                 } else if (action === 'code') {
-                    this.messageInput.value = 'Explain the code on this page, identify any bugs or optimizations, and explain how it works.';
+                    this.messageInput.value = t('prompts.code');
                     this.handleSend();
                 } else if (action === 'factcheck') {
-                    this.messageInput.value = 'Analyze the claims made on this page. Are they factually supported? Flag any unsupported assertions or biases.';
+                    this.messageInput.value = t('prompts.factcheck');
                     this.handleSend();
                 }
             };
@@ -444,14 +544,16 @@ export class ChatController {
             });
         }
 
-        // Auto-save active conversation on sidebar close / page unload
+        // Auto-save active conversation on sidebar close / page unload (skipped in incognito)
         window.addEventListener('pagehide', () => {
             if (this.currentConversation && this.currentConversation.messages && this.currentConversation.messages.length > 0) {
                 const lastMsg = this.currentConversation.messages[this.currentConversation.messages.length - 1];
                 if (lastMsg && lastMsg.statusText) {
                     delete lastMsg.statusText;
                 }
-                db.saveConversation(this.currentConversation).catch(() => {});
+                if (!this.isIncognito) {
+                    db.saveConversation(this.currentConversation).catch(() => {});
+                }
             }
         });
     }
@@ -460,6 +562,8 @@ export class ChatController {
         const settings = await Settings.getAll();
         this.currentModelId = (settings.defaultModel && settings.defaultModel !== 'undefined' && settings.defaultModel !== 'null') ? settings.defaultModel : 'deepseek-v4-flash';
         this.webSearchEnabled = !!settings.webSearchEnabled;
+        this.incognitoShortcut = settings.incognitoShortcut || 'alt-shift-n';
+        this.updateNewChatMenuLabels();
         this.updateWebSearchUI();
         this.updateModelUI();
         this.renderQuickFavorites();
@@ -498,8 +602,17 @@ export class ChatController {
         this.checkPendingContextAction();
         if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
             chrome.storage.onChanged.addListener((changes, area) => {
-                if (area === 'local' && changes.pendingContextAction?.newValue) {
-                    this.handleContextAction(changes.pendingContextAction.newValue);
+                if (area === 'local') {
+                    if (changes.pendingContextAction?.newValue) {
+                        this.handleContextAction(changes.pendingContextAction.newValue);
+                    }
+                    if (changes.venice_settings_v3?.newValue) {
+                        const newSettings = changes.venice_settings_v3.newValue;
+                        if (newSettings.incognitoShortcut) {
+                            this.incognitoShortcut = newSettings.incognitoShortcut;
+                            this.updateNewChatMenuLabels();
+                        }
+                    }
                 }
             });
         }
@@ -510,6 +623,8 @@ export class ChatController {
             this.renderQuickFavorites();
             this.updateContextBar();
             this.updateWebSearchUI();
+            this.updateIncognitoUI(this.isIncognito);
+            this.updateNewChatMenuLabels();
         });
 
         // Restore last active conversation or start fresh
@@ -533,14 +648,37 @@ export class ChatController {
     }
 
     async handleContextAction(actionData) {
-        if (!actionData || !actionData.prompt) return;
+        if (!actionData || (!actionData.prompt && !actionData.selectionText)) return;
         await chrome.storage.local.remove('pendingContextAction');
+
+        let promptToInsert = actionData.prompt;
+        if (actionData.action && actionData.selectionText) {
+            let prefix = '';
+            switch (actionData.action) {
+                case 'venice-summarize':
+                    prefix = t('prompts.contextSummarize');
+                    break;
+                case 'venice-explain':
+                    prefix = t('prompts.contextExplain');
+                    break;
+                case 'venice-translate':
+                    prefix = t('prompts.contextTranslate');
+                    break;
+                case 'venice-factcheck':
+                    prefix = t('prompts.contextFactcheck');
+                    break;
+            }
+            if (prefix) {
+                promptToInsert = `${prefix}"${actionData.selectionText}"`;
+            }
+        }
+
         // Fill the input only - do not auto-send. The user reviews and presses
         // Send explicitly.
         if (this.messageInput.value.trim()) {
-            this.messageInput.value += `\n\n${actionData.prompt}`;
+            this.messageInput.value += `\n\n${promptToInsert}`;
         } else {
-            this.messageInput.value = actionData.prompt;
+            this.messageInput.value = promptToInsert;
         }
         this.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
         this.messageInput.focus();
@@ -814,17 +952,21 @@ export class ChatController {
                 this.messageInput.value = '/image ';
             }
         } else if (cmd === '/summary') {
-            this.messageInput.value = 'Provide a structured summary of the attached content with key takeaways and conclusions.';
+            this.messageInput.value = t('prompts.slashSummary');
         } else if (cmd === '/factcheck') {
-            this.messageInput.value = 'Fact-check and critically evaluate the arguments and claims in this content.';
+            this.messageInput.value = t('prompts.slashFactcheck');
         } else if (cmd === '/code') {
-            this.messageInput.value = 'Analyze the code: explain architecture, catch potential edge cases, and propose clean refactorings.';
+            this.messageInput.value = t('prompts.slashCode');
         } else if (cmd === '/chain' || cmd === '/workflow') {
             if (this.onOpenWorkflows) {
-                this.onOpenWorkflows(this.messageInput.value.replace(/^\/(chain|workflow)\s*/, ''));
+                const cleanPrefill = this.messageInput.value.replace(/^\/(chain|workflow)?\s*/i, '').trim();
+                this.onOpenWorkflows(cleanPrefill);
             }
         } else if (cmd === '/clear') {
             this.startNewChat();
+            this.messageInput.value = '';
+        } else if (cmd === '/incognito') {
+            this.startIncognitoChat();
             this.messageInput.value = '';
         }
         if (this.slashMenu) this.slashMenu.classList.add('hidden');
@@ -871,7 +1013,7 @@ export class ChatController {
         }
         if (this.activeModelPill) {
             const priceInfo = model?.priceFormatted ? ` | ${model.priceFormatted}` : '';
-            this.activeModelPill.title = `${model?.name || 'Model'} (${model?.contextFormatted || ''} ctx${priceInfo}) — Click or press Cmd+M to switch model`;
+            this.activeModelPill.title = `${model?.name || 'Model'} (${model?.contextFormatted || ''} ctx${priceInfo}) — Click or press Alt+M to switch model`;
         }
         if (this.modelIconEl) {
             const family = modelRegistry.getModelFamily(this.currentModelId);
@@ -994,6 +1136,11 @@ export class ChatController {
         if (this.isGenerating) this.stopGeneration();
         ttsPlayer.stopAndClose();
 
+        if (this.isIncognito) {
+            this.isIncognito = false;
+            this.updateIncognitoUI(false);
+        }
+
         this.pageContextExplicitlyRemoved = false;
         this.refreshPageContext();
 
@@ -1029,6 +1176,11 @@ export class ChatController {
         if (this.isGenerating) this.stopGeneration();
         ttsPlayer.stopAndClose();
 
+        if (this.isIncognito) {
+            this.isIncognito = false;
+            this.updateIncognitoUI(false);
+        }
+
         this.currentConversation = conversation;
         if (conversation.modelUsed) {
             this.currentModelId = conversation.modelUsed;
@@ -1042,11 +1194,157 @@ export class ChatController {
         this.updateContextMeter();
     }
 
+    toggleNewChatMenu() {
+        if (!this.newChatMenu) return;
+        this.updateNewChatMenuLabels();
+        // Dismiss other popovers
+        this.exportDropdown?.classList.add('hidden');
+        this.slashMenu?.classList.add('hidden');
+        this.multiTabPopover?.classList.add('hidden');
+        this.breakdownPopover?.classList.add('hidden');
+        this.newChatMenu.classList.toggle('hidden');
+    }
+
+    updateNewChatMenuLabels() {
+        if (!this.menuIncognitoSub) return;
+        let shortcutText = 'Alt+Shift+N';
+        if (this.incognitoShortcut === 'cmd-shift-n') shortcutText = 'Cmd/Ctrl+Shift+N';
+        else if (this.incognitoShortcut === 'alt-i') shortcutText = 'Alt/Option+I';
+        else if (this.incognitoShortcut === 'cmd-alt-n') shortcutText = 'Cmd+Alt+N';
+        else if (this.incognitoShortcut === 'none') shortcutText = '';
+
+        this.menuIncognitoSub.textContent = shortcutText ? `${shortcutText} (Zero-trace)` : 'Zero-trace';
+        if (this.menuIncognitoTitle) {
+            this.menuIncognitoTitle.textContent = t('header.incognitoNewChat') || 'New Incognito Chat';
+        }
+    }
+
+    async syncIncognitoSettings() {
+        const settings = await Settings.getAll();
+        this.incognitoShortcut = settings.incognitoShortcut || 'alt-shift-n';
+        this.updateNewChatMenuLabels();
+    }
+
+    matchesIncognitoShortcut(e) {
+        const pref = this.incognitoShortcut || 'alt-shift-n';
+        if (pref === 'none') return false;
+        const key = e.key.toLowerCase();
+        const isMetaOrCtrl = e.metaKey || e.ctrlKey;
+        if (pref === 'alt-shift-n') {
+            return e.altKey && e.shiftKey && key === 'n';
+        }
+        if (pref === 'cmd-shift-n') {
+            return isMetaOrCtrl && e.shiftKey && key === 'n';
+        }
+        if (pref === 'alt-i') {
+            return e.altKey && key === 'i';
+        }
+        if (pref === 'cmd-alt-n') {
+            return isMetaOrCtrl && e.altKey && key === 'n';
+        }
+        return false;
+    }
+
+    async startIncognitoChat() {
+        if (this.isGenerating) this.stopGeneration();
+        ttsPlayer.stopAndClose();
+
+        this.isIncognito = true;
+        this.pageContextExplicitlyRemoved = false;
+        this.refreshPageContext();
+
+        this.currentConversation = {
+            id: 'incognito-' + crypto.randomUUID(),
+            title: t('emptyState.incognitoTitle') || 'Incognito Chat',
+            messages: [],
+            modelUsed: this.currentModelId,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            isIncognito: true
+        };
+
+        this.updateIncognitoUI(true);
+        this.renderMessages();
+        this.messageInput.value = '';
+        this.messageInput.style.height = 'auto';
+        this.messageInput.focus();
+        this.updateContextMeter();
+        this.showToast('🕶️ ' + (t('emptyState.incognitoTitle') || 'Incognito Chat'), 'info');
+    }
+
+    async exitIncognitoChat(startClean = true) {
+        if (!this.isIncognito) return;
+        this.isIncognito = false;
+        this.updateIncognitoUI(false);
+        if (startClean) {
+            await this.startNewChat();
+        }
+    }
+
+    updateIncognitoUI(isIncognito) {
+        const appRoot = document.getElementById('app-root');
+        if (isIncognito) {
+            appRoot?.classList.add('incognito-mode');
+            if (this.newChatBtn) {
+                this.newChatBtn.classList.add('incognito-active');
+                this.newChatBtn.title = t('header.exitIncognito') || 'Exit Incognito (Start Normal Chat)';
+                this.newChatBtn.innerHTML = '<span class="incognito-btn-icon" style="font-size: 15px; line-height: 1;">🕶️</span>';
+            }
+            this.messageInput.placeholder = t('input.incognitoPlaceholder') || '🕶️ [Incognito Mode] Ask anything (not saved to history)...';
+        } else {
+            appRoot?.classList.remove('incognito-mode');
+            if (this.newChatBtn) {
+                this.newChatBtn.classList.remove('incognito-active');
+                this.newChatBtn.title = t('header.newChat') || 'New Chat (Ctrl+N)';
+                this.newChatBtn.innerHTML = `
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14"/><path d="M12 5v14"/>
+                  </svg>
+                `;
+            }
+            this.messageInput.placeholder = t('input.placeholder') || 'Ask anything, type / for commands, or drop files...';
+        }
+        this.updateEmptyStateUI();
+    }
+
+    updateEmptyStateUI() {
+        if (!this.emptyState) return;
+        const brandTitle = this.emptyState.querySelector('.brand-title');
+        const brandSubtitle = this.emptyState.querySelector('.brand-subtitle');
+
+        if (this.isIncognito) {
+            if (brandTitle) brandTitle.textContent = '🕶️ ' + (t('emptyState.incognitoTitle') || 'Incognito Chat');
+            if (brandSubtitle) brandSubtitle.textContent = t('emptyState.incognitoSubtitle') || 'Messages are not saved to history. Ephemeral, zero-trace session.';
+        } else {
+            if (brandTitle) brandTitle.textContent = 'Venice AI Assistant';
+            if (brandSubtitle) brandSubtitle.textContent = t('emptyState.subtitle') || 'Private, uncensored intelligence directly in your browser.';
+        }
+    }
+
+    async saveIncognitoToHistory() {
+        if (!this.currentConversation || !this.currentConversation.messages || this.currentConversation.messages.length === 0) {
+            this.showToast('Chat is empty', 'warning');
+            return;
+        }
+
+        // Convert conversation to persistent
+        this.isIncognito = false;
+        delete this.currentConversation.isIncognito;
+        if (this.currentConversation.id.startsWith('incognito-')) {
+            this.currentConversation.id = crypto.randomUUID();
+        }
+        await db.saveConversation(this.currentConversation);
+        await Settings.setActiveConversationId(this.currentConversation.id);
+        this.updateIncognitoUI(false);
+        this.showToast('💾 ' + (t('export.savedToast') || 'Conversation saved to history!'), 'success');
+    }
+
     renderMessages() {
         const msgs = this.currentConversation?.messages || [];
 
         if (msgs.length === 0) {
             this.emptyState.classList.remove('hidden');
+            this.updateEmptyStateUI();
             this.chatContainer.innerHTML = '';
             return;
         }
@@ -1192,7 +1490,7 @@ export class ChatController {
             if (recovered && recovered.length > 0) {
                 msg.suggestedQuestions = recovered;
                 msg.content = this.cleanSuggestionsFromText(msg.content);
-                if (this.currentConversation) {
+                if (this.currentConversation && !this.isIncognito) {
                     db.saveConversation(this.currentConversation).catch(() => {});
                 }
             }
@@ -1380,8 +1678,9 @@ export class ChatController {
                     const costVal = isFree ? 0 : data.cost;
                     if (targetMsg.metrics.ttsCost !== costVal) {
                         targetMsg.metrics.ttsCost = costVal;
-                        targetMsg.metrics.isFreeTTS = isFree;
-                        db.saveConversation(this.currentConversation).catch(() => {});
+                        if (!this.isIncognito) {
+                            db.saveConversation(this.currentConversation).catch(() => {});
+                        }
 
                         // Dynamically inject/update TTS metric badge in message footer if not already present
                         const metricsContainer = targetMsgEl?.querySelector('.message-metrics');
@@ -1468,13 +1767,23 @@ export class ChatController {
         // Check for /chain or /workflow command
         if (rawInput === '/chain' || rawInput.startsWith('/chain ') || rawInput === '/workflow' || rawInput.startsWith('/workflow ')) {
             if (this.slashMenu) this.slashMenu.classList.add('hidden');
-            const prompt = rawInput.replace(/^\/(chain|workflow)\s*/, '').trim();
+            const prompt = rawInput.replace(/^\/(chain|workflow)\s*/i, '').trim();
             this.messageInput.value = '';
             this.messageInput.style.height = 'auto';
             this.isProcessing = false;
             if (this.onOpenWorkflows) {
                 this.onOpenWorkflows(prompt);
             }
+            return;
+        }
+
+        // Check for /incognito command
+        if (rawInput === '/incognito' || rawInput.startsWith('/incognito')) {
+            if (this.slashMenu) this.slashMenu.classList.add('hidden');
+            this.messageInput.value = '';
+            this.messageInput.style.height = 'auto';
+            this.isProcessing = false;
+            await this.startIncognitoChat();
             return;
         }
 
@@ -1501,7 +1810,7 @@ export class ChatController {
 
         // Update title if first message
         if (this.currentConversation.messages.length === 1) {
-            this.currentConversation.title = userPrompt.slice(0, 35) || 'Conversation';
+            this.currentConversation.title = userPrompt.slice(0, 35) || t('status.newChatTitle');
         }
 
         // 4. Prepare Assistant Placeholder with initial status IMMEDIATELY (0ms)
@@ -1510,7 +1819,7 @@ export class ChatController {
             role: 'assistant',
             content: '',
             thinking: '',
-            statusText: 'Thinking...',
+            statusText: t('status.thinking'),
             modelUsed: this.currentModelId
         };
         this.currentConversation.messages.push(assistantMsg);
@@ -1519,9 +1828,11 @@ export class ChatController {
         this.renderMessages();
         this.scrollToBottom();
 
-        // 5.1. Persist immediately to IndexedDB and set active conversation
-        await db.saveConversation(this.currentConversation);
-        await Settings.setActiveConversationId(this.currentConversation.id);
+        // 5.1. Persist immediately to IndexedDB and set active conversation (skipped in incognito)
+        if (!this.isIncognito) {
+            await db.saveConversation(this.currentConversation);
+            await Settings.setActiveConversationId(this.currentConversation.id);
+        }
 
         // Helper to update status dynamically in DOM without full re-render
         const assistantEl = this.chatContainer.querySelector(`.assistant-message[data-idx="${assistantMsgIndex}"]`);
@@ -1551,7 +1862,7 @@ export class ChatController {
                     const isCached = videoId && PageReader.transcriptCache.has(videoId);
 
                     if (!isCached && (!this.pageContext || !this.pageContext.hasTranscript || this.pageContext.tabId !== activeTab.id)) {
-                        updateStatus('📺 Analyzing video & fetching transcript...');
+                        updateStatus(t('status.analyzingVideo'));
                     }
 
                     const ytContext = await PageReader.extractContext({ autoOpenTranscript: true });
@@ -1561,7 +1872,7 @@ export class ChatController {
                         this.renderContextBar();
                     }
                 } else if (!this.pageContext && activeTab) {
-                    updateStatus('Analyzing page content...');
+                    updateStatus(t('status.analyzingPage'));
                     const pageCtx = await PageReader.extractContext();
                     if (pageCtx && pageCtx.available) {
                         this.pageContext = pageCtx;
@@ -1580,7 +1891,7 @@ export class ChatController {
         }
 
         // 7. Transition to active generation
-        updateStatus('Thinking...');
+        updateStatus(t('status.thinking'));
         this.isGenerating = true;
         this.isProcessing = false;
 
@@ -1599,7 +1910,7 @@ export class ChatController {
         }
 
         if (contextParts.length > 0) {
-            fullPrompt = `${contextParts.join('\n\n')}\n\n--- User Prompt ---\n${userPrompt || 'Analyze and summarize the attached content.'}`;
+            fullPrompt = `${contextParts.join('\n\n')}\n\n--- User Prompt ---\n${userPrompt || t('prompts.defaultAnalyzeContext')}`;
         }
 
         let systemPrompt = await Settings.getEffectiveSystemPrompt();
@@ -1707,7 +2018,9 @@ CRITICAL FORMAT RULES:
                     this.currentConversation.messages.pop();
                 }
 
-                await db.saveConversation(this.currentConversation);
+                if (!this.isIncognito) {
+                    await db.saveConversation(this.currentConversation);
+                }
 
                 this.renderMessages();
                 this.scrollToBottom();
@@ -1733,7 +2046,9 @@ CRITICAL FORMAT RULES:
                 if (!assistantMsg.content) {
                     assistantMsg.content = `⚠️ Error: ${err.message}`;
                 }
-                await db.saveConversation(this.currentConversation);
+                if (!this.isIncognito) {
+                    await db.saveConversation(this.currentConversation);
+                }
             }
         });
     }
@@ -1777,9 +2092,11 @@ CRITICAL FORMAT RULES:
             }
         });
 
-        // Save immediately
-        await db.saveConversation(this.currentConversation);
-        await Settings.setActiveConversationId(this.currentConversation.id);
+        // Save immediately (skipped in incognito)
+        if (!this.isIncognito) {
+            await db.saveConversation(this.currentConversation);
+            await Settings.setActiveConversationId(this.currentConversation.id);
+        }
 
         this.messageInput.value = '';
         this.renderMessages();
@@ -1800,13 +2117,17 @@ CRITICAL FORMAT RULES:
             this.currentConversation.messages[assistantMsgIndex].isImage = true;
             this.currentConversation.messages[assistantMsgIndex].isImageLoading = false;
             delete this.currentConversation.messages[assistantMsgIndex].statusText;
-            await db.saveConversation(this.currentConversation);
+            if (!this.isIncognito) {
+                await db.saveConversation(this.currentConversation);
+            }
         } catch (err) {
             this.currentConversation.messages[assistantMsgIndex].content = `Failed to generate image: ${err.message}`;
             this.currentConversation.messages[assistantMsgIndex].isImage = false;
             this.currentConversation.messages[assistantMsgIndex].isImageLoading = false;
             delete this.currentConversation.messages[assistantMsgIndex].statusText;
-            await db.saveConversation(this.currentConversation);
+            if (!this.isIncognito) {
+                await db.saveConversation(this.currentConversation);
+            }
         } finally {
             this.isGenerating = false;
             this.isProcessing = false;
@@ -1829,6 +2150,7 @@ CRITICAL FORMAT RULES:
     }
 
     throttledSave() {
+        if (this.isIncognito) return;
         const now = Date.now();
         if (now - this._lastSaveTime > 1500) {
             this._lastSaveTime = now;
@@ -1865,7 +2187,9 @@ CRITICAL FORMAT RULES:
                     this.renderMessages();
                 }
             }
-            db.saveConversation(this.currentConversation).catch(() => {});
+            if (!this.isIncognito) {
+                db.saveConversation(this.currentConversation).catch(() => {});
+            }
         }
     }
 
@@ -2014,7 +2338,7 @@ CRITICAL FORMAT RULES:
 
             const activeTab = await PageReader.getActiveTab();
             const tabTitle = activeTab?.title ? this.truncate(activeTab.title, 20) : 'Webpage';
-            const winId = typeof activeTab?.windowId === 'number' ? activeTab.windowId : undefined;
+            const winId = activeTab?.windowId;
 
             const handleCapture = (dataUrl) => {
                 if (chrome.runtime.lastError || !dataUrl) {
@@ -2080,6 +2404,39 @@ CRITICAL FORMAT RULES:
         await Settings.update({ fontSize: 14 });
         await Settings.loadAndApplyTypography();
         this.showToast('ტექსტის ზომა: 14px (საწყისი)');
+    }
+
+    /**
+     * Cycle appearance theme via hotkey (Cmd/Ctrl + Shift + T)
+     */
+    async cycleTheme() {
+        const nextTheme = Theme.cycleNext();
+        await Settings.update({ theme: nextTheme, themeExplicitlySet: true });
+        Theme.apply(nextTheme);
+        const allThemes = Theme.getAllThemes();
+        const currentDef = allThemes.find(th => th.id === nextTheme) || { nameKey: 'settings.dark' };
+        const label = t(currentDef.nameKey) || nextTheme;
+        this.showThemeToast(label, currentDef.bg, currentDef.accent);
+    }
+
+    /**
+     * Display a floating pill toast when theme is switched via keyboard
+     */
+    showThemeToast(themeName, bg, accent) {
+        let toast = document.getElementById('theme-switch-toast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.id = 'theme-switch-toast';
+            toast.className = 'theme-switch-toast';
+            document.body.appendChild(toast);
+        }
+        const swatchHtml = bg ? `<span class="theme-swatch" style="background: ${bg};"><span class="theme-swatch-dot" style="background: ${accent || 'transparent'};"></span></span>` : '';
+        toast.innerHTML = `${swatchHtml} <span>${t('settings.themeChangedToast')} <strong>${themeName}</strong></span>`;
+        toast.classList.add('show');
+        clearTimeout(this._themeToastTimer);
+        this._themeToastTimer = setTimeout(() => {
+            toast.classList.remove('show');
+        }, 1800);
     }
 
     openMicPermissionPage() {
@@ -2322,6 +2679,11 @@ CRITICAL FORMAT RULES:
             return;
         }
 
+        if (format === 'save-history') {
+            await this.saveIncognitoToHistory();
+            return;
+        }
+
         const title = this.currentConversation.title || 'Venice AI Conversation';
         const cleanDate = new Date().toISOString().slice(0, 10);
         const filename = `${title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}_${cleanDate}`;
@@ -2475,32 +2837,85 @@ CRITICAL FORMAT RULES:
         this.isGenerating = true;
         this.updateActionButtons(true);
 
-        // 1. Add User message
+        // Ensure active workflow matches active language
+        const currentWorkflows = getWorkflows();
+        const activeWorkflow = currentWorkflows.find(w => w.id === workflow.id) || workflow;
+
+        // Clean user input from any accidental slash
+        let cleanInput = (input || '').replace(/^\/+\s*/, '').trim();
+
+        // 1. Context check & YouTube transcript extraction
+        let pageContextToUse = this.pageContext;
+        if (!pageContextToUse && !this.pageContextExplicitlyRemoved) {
+            try {
+                const ctx = await PageReader.extractContext({ autoOpenTranscript: true });
+                if (ctx && ctx.available) {
+                    this.pageContext = ctx;
+                    pageContextToUse = ctx;
+                    this.renderContextBar();
+                }
+            } catch (tabErr) {
+                console.warn('[Workflow] Context extraction error:', tabErr);
+            }
+        }
+
+        const contextParts = [];
+        if (pageContextToUse && pageContextToUse.available && pageContextToUse.content) {
+            contextParts.push(`--- Context from Current Page (${pageContextToUse.title}) ---\n${pageContextToUse.content}`);
+        }
+        if (this.attachedFiles && this.attachedFiles.length > 0) {
+            for (const f of this.attachedFiles) {
+                if (f.text) {
+                    contextParts.push(`--- Attached File (${f.name}) ---\n${f.text}`);
+                }
+            }
+        }
+
+        let fullInputForChain = cleanInput;
+        if (contextParts.length > 0) {
+            fullInputForChain = cleanInput
+                ? `${contextParts.join('\n\n')}\n\n--- User Instructions ---\n${cleanInput}`
+                : contextParts.join('\n\n');
+        }
+
+        let displayContent = cleanInput;
+        if (!displayContent && pageContextToUse) {
+            displayContent = `[${pageContextToUse.title}]`;
+        }
+
+        const isKa = getLanguage() === 'ka';
+        const workflowHeader = isKa ? 'აზროვნების ჯაჭვი' : 'Workflow';
+        const phaseWord = isKa ? 'ეტაპი' : 'Phase';
+        const stepWord = isKa ? 'ნაბიჯი' : 'Step';
+
+        // 2. Add User message
         const userMsg = {
             role: 'user',
-            content: `⛓️ **Workflow: ${workflow.name}**\n\n${input}`
+            content: `⛓️ **${workflowHeader}: ${activeWorkflow.name}**\n\n${displayContent || '...'}`
         };
         this.currentConversation.messages.push(userMsg);
 
         if (this.currentConversation.messages.length === 1) {
-            this.currentConversation.title = `Workflow: ${workflow.name}`;
+            this.currentConversation.title = `${workflowHeader}: ${activeWorkflow.name}`;
         }
 
-        // 2. Add Assistant message placeholder
+        // 3. Add Assistant message placeholder
         const assistantMsgIndex = this.currentConversation.messages.length;
         const assistantMsg = {
             role: 'assistant',
             content: '',
             thinking: '',
-            statusText: `[Step 1/${workflow.steps.length}] ${workflow.steps[0].title}...`,
+            statusText: `[${stepWord} 1/${activeWorkflow.steps.length}] ${activeWorkflow.steps[0].title}...`,
             modelUsed: this.currentModelId
         };
         this.currentConversation.messages.push(assistantMsg);
 
         this.renderMessages();
         this.scrollToBottom();
-        await db.saveConversation(this.currentConversation);
-        await Settings.setActiveConversationId(this.currentConversation.id);
+        if (!this.isIncognito) {
+            await db.saveConversation(this.currentConversation);
+            await Settings.setActiveConversationId(this.currentConversation.id);
+        }
 
         const getAssistantEl = () => this.chatContainer.querySelector(`.assistant-message[data-idx="${assistantMsgIndex}"]`);
 
@@ -2523,19 +2938,19 @@ CRITICAL FORMAT RULES:
         let activePhaseContent = '';
 
         try {
-            await this.chainRunner.run(workflow, input, this.currentModelId, {
+            await this.chainRunner.run(activeWorkflow, fullInputForChain, this.currentModelId, {
                 onStepStart: ({ stepIndex, totalSteps, step }) => {
                     activePhaseContent = '';
-                    updateStatus(`[Step ${stepIndex + 1}/${totalSteps}] ${step.title}...`);
+                    updateStatus(`[${stepWord} ${stepIndex + 1}/${totalSteps}] ${step.title}...`);
                 },
                 onStepToken: ({ stepIndex, totalSteps, chunk, fullContent, step }) => {
                     activePhaseContent = fullContent;
 
-                    let combinedMarkdown = `### ⛓️ ${workflow.name}\n\n`;
+                    let combinedMarkdown = `### ⛓️ ${activeWorkflow.name}\n\n`;
                     completedPhases.forEach((p, idx) => {
-                        combinedMarkdown += `#### ✅ Phase ${idx + 1}: ${p.title.replace(/^Phase \d+:\s*/, '')}\n\n${p.content}\n\n---\n\n`;
+                        combinedMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n---\n\n`;
                     });
-                    combinedMarkdown += `#### ⏳ Phase ${stepIndex + 1}: ${step.title.replace(/^Phase \d+:\s*/, '')}\n\n${activePhaseContent}`;
+                    combinedMarkdown += `#### ⏳ ${phaseWord} ${stepIndex + 1}: ${step.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${activePhaseContent}`;
 
                     assistantMsg.content = combinedMarkdown;
                     delete assistantMsg.statusText;
@@ -2553,10 +2968,10 @@ CRITICAL FORMAT RULES:
                         content: content
                     });
                 },
-                onWorkflowDone: async ({ workflow, stepResults }) => {
-                    let finalMarkdown = `### ⛓️ ${workflow.name}\n\n`;
+                onWorkflowDone: async ({ workflow: doneWf, stepResults }) => {
+                    let finalMarkdown = `### ⛓️ ${activeWorkflow.name}\n\n`;
                     completedPhases.forEach((p, idx) => {
-                        finalMarkdown += `#### ✅ Phase ${idx + 1}: ${p.title.replace(/^Phase \d+:\s*/, '')}\n\n${p.content}\n\n`;
+                        finalMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n`;
                         if (idx < completedPhases.length - 1) {
                             finalMarkdown += `---\n\n`;
                         }
@@ -2566,7 +2981,7 @@ CRITICAL FORMAT RULES:
                 },
                 onError: (err) => {
                     console.error('[Workflow] Error during execution:', err);
-                    const errorMsg = `\n\n⚠️ **Workflow Interrupted**: ${err.message}`;
+                    const errorMsg = `\n\n⚠️ **${isKa ? 'ჯაჭვი შეწყდა' : 'Workflow Interrupted'}**: ${err.message}`;
                     if (!assistantMsg.content) {
                         assistantMsg.content = errorMsg;
                     } else {
@@ -2584,7 +2999,9 @@ CRITICAL FORMAT RULES:
             delete assistantMsg.statusText;
             this.renderMessages();
             this.bindMessageActionEvents();
-            await db.saveConversation(this.currentConversation);
+            if (!this.isIncognito) {
+                await db.saveConversation(this.currentConversation);
+            }
 
             if (this.autoReadTTS && assistantMsg.content) {
                 const targetBtn = this.chatContainer.querySelector(`.tts-msg-btn[data-tts-idx="${assistantMsgIndex}"]`);
