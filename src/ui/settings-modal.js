@@ -9,6 +9,7 @@ import { PromptStorage } from '../storage/prompts.js';
 import { modelRegistry } from '../models/registry.js';
 import { freeTTS, FREE_TTS_VOICES } from '../api/free-tts.js';
 import { createIcon } from './icons.js';
+import { veniceAPI } from '../api/venice.js';
 import { t, getLanguage, setLanguage, updateDOMTranslations, subscribeLanguage } from '../i18n/translations.js';
 
 export class SettingsModal {
@@ -42,6 +43,7 @@ export class SettingsModal {
                             <input type="password" id="setting-api-key" placeholder="${t('settings.apiKeyPlaceholder')}" data-i18n-placeholder="settings.apiKeyPlaceholder">
                             <button class="btn btn-primary btn-sm" id="save-api-key-btn" data-i18n="settings.apiKeySave">${t('settings.apiKeySave')}</button>
                         </div>
+                        <div id="setting-api-key-status" class="setting-api-key-status hidden"></div>
                         <span class="setting-hint" data-i18n="settings.apiKeyHint" data-i18n-html="true">${t('settings.apiKeyHint')}</span>
                     </div>
 
@@ -441,6 +443,7 @@ export class SettingsModal {
 
         // Bind events
         this.apiKeyInput = this.modalEl.querySelector('#setting-api-key');
+        this.apiKeyStatusEl = this.modalEl.querySelector('#setting-api-key-status');
         this.personaSelect = this.modalEl.querySelector('#setting-ai-persona');
         this.ttsProviderSelect = this.modalEl.querySelector('#setting-tts-provider');
         this.voiceSelect = this.modalEl.querySelector('#setting-tts-voice');
@@ -507,6 +510,7 @@ export class SettingsModal {
             const val = this.apiKeyInput.value.trim();
             await Settings.setApiKey(val);
             this.showToast(t('settings.apiKeySaved'));
+            await this.updateApiKeyStatus();
             if (this.onSettingsChange) this.onSettingsChange();
         };
 
@@ -927,6 +931,7 @@ export class SettingsModal {
 
         // Decrypt via the dedicated getter (stored value is an encrypted envelope)
         this.apiKeyInput.value = await Settings.getApiKey();
+        await this.updateApiKeyStatus();
         if (this.personaSelect) {
             this.personaSelect.value = settings.activePersonaId || 'default';
         }
@@ -1085,6 +1090,40 @@ export class SettingsModal {
 
     updateThemePills(activeTheme) {
         return this.updateThemeCards(activeTheme);
+    }
+
+    async updateApiKeyStatus(data = null) {
+        if (!this.apiKeyStatusEl) return;
+        const key = await Settings.getApiKey();
+        if (!key) {
+            this.apiKeyStatusEl.className = 'settings-api-key-status empty';
+            this.apiKeyStatusEl.innerHTML = `
+                <span class="status-indicator-dot offline"></span>
+                <span class="status-indicator-text">${t('balance.noApiKey')}</span>
+            `;
+            return;
+        }
+
+        let balanceInfo = data;
+        if (!balanceInfo || typeof balanceInfo.diem !== 'number') {
+            balanceInfo = await Settings.getCachedBalance().catch(() => null);
+        }
+
+        if (balanceInfo && typeof balanceInfo.diem === 'number') {
+            const diemFormatted = Number(balanceInfo.diem).toFixed(1);
+            const usdFormatted = Number(balanceInfo.usd || 0).toFixed(2);
+            this.apiKeyStatusEl.className = 'settings-api-key-status connected';
+            this.apiKeyStatusEl.innerHTML = `
+                <span class="status-indicator-dot online"></span>
+                <span class="status-indicator-text">${t('balance.statusConnected')}: <strong>💎 ${diemFormatted} DIEM</strong> · <strong>$${usdFormatted} USD</strong></span>
+            `;
+        } else {
+            this.apiKeyStatusEl.className = 'settings-api-key-status connected';
+            this.apiKeyStatusEl.innerHTML = `
+                <span class="status-indicator-dot online"></span>
+                <span class="status-indicator-text">${t('balance.statusConnected')}</span>
+            `;
+        }
     }
 
     showToast(msg) {

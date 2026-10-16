@@ -12,6 +12,7 @@ import { PromptModal } from './src/ui/prompt-modal.js';
 import { ImageModal } from './src/ui/image-modal.js';
 import { WorkflowModal } from './src/ui/workflow-modal.js';
 import { PriceModal } from './src/ui/price-modal.js';
+import { BalanceWidget } from './src/ui/balance-widget.js';
 import { runPriceCheck } from './src/models/price-monitor.js';
 import { veniceAPI } from './src/api/venice.js';
 import { Settings, Theme } from './src/storage/settings.js';
@@ -27,6 +28,7 @@ class VeniceAssistantApp {
         this.imageModal = null;
         this.workflowModal = null;
         this.priceModal = null;
+        this.balanceWidget = null;
     }
 
     async init() {
@@ -80,6 +82,7 @@ class VeniceAssistantApp {
                     cost,
                     aspectRatio
                 });
+                this.balanceWidget?.scheduleRefresh();
             }
         });
 
@@ -123,6 +126,7 @@ class VeniceAssistantApp {
                 await this.chat.syncSuggestedQuestionsFromSettings();
                 await this.chat.syncIncognitoSettings();
                 veniceAPI.fetchModels(true);
+                this.balanceWidget?.fetchAndRender(true);
             },
             onManagePrompts: () => {
                 this.promptModal.open();
@@ -154,7 +158,17 @@ class VeniceAssistantApp {
             }
         });
 
-        // 3. Initialize Chat
+        // 3. Initialize Balance Widget
+        this.balanceWidget = new BalanceWidget({
+            onBalanceUpdated: (balanceData) => {
+                if (this.settingsModal && !this.settingsModal.modalEl.classList.contains('hidden')) {
+                    this.settingsModal.updateApiKeyStatus(balanceData);
+                }
+            }
+        });
+        await this.balanceWidget.init();
+
+        // 4. Initialize Chat
         this.chat = new ChatController({
             onModelClick: (currentModelId) => {
                 this.modelModal.open(currentModelId);
@@ -176,6 +190,9 @@ class VeniceAssistantApp {
             },
             onOpenWorkflows: (prefillInput) => {
                 this.workflowModal.open(prefillInput || '');
+            },
+            onActivityComplete: () => {
+                this.balanceWidget?.scheduleRefresh();
             }
         });
 

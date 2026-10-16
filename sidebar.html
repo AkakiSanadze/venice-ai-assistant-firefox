@@ -23,6 +23,13 @@
           <span id="active-model-badge" class="model-pill-badge">1M</span>
           <span class="model-pill-chevron">▾</span>
         </button>
+
+        <!-- DIEM Balance Pill Button -->
+        <button id="balance-pill-btn" class="balance-pill-btn" title="DIEM & Balance" data-i18n-title="balance.pillTitle">
+          <span class="balance-pill-icon">💎</span>
+          <span id="balance-pill-diem" class="balance-pill-diem">-- DIEM</span>
+          <span id="balance-pill-dot" class="balance-pill-dot hidden"></span>
+        </button>
       </div>
 
       <div class="header-right">
@@ -58,6 +65,57 @@
         </button>
       </div>
     </header>
+
+    <!-- BALANCE DETAILS POPOVER -->
+    <div id="balance-popover" class="balance-popover hidden" role="dialog" aria-modal="true">
+      <div class="balance-popover-header">
+        <div class="balance-popover-title-row">
+          <span class="balance-popover-icon">💎</span>
+          <span class="balance-popover-title" data-i18n="balance.popoverTitle">Venice AI ბალანსი</span>
+        </div>
+        <button id="balance-popover-close" class="balance-close-btn" title="Close" data-i18n-title="balance.close">✕</button>
+      </div>
+
+      <div class="balance-popover-body">
+        <div class="balance-stat-card primary">
+          <div class="balance-stat-label" data-i18n="balance.diemLabel">💎 DIEM ბალანსი</div>
+          <div id="balance-stat-diem" class="balance-stat-val highlight">--</div>
+        </div>
+
+        <div class="balance-stats-grid">
+          <div class="balance-stat-card compact">
+            <div class="balance-stat-label" data-i18n="balance.usdLabel">💵 USD ბალანსი</div>
+            <div id="balance-stat-usd" class="balance-stat-val">$0.00</div>
+          </div>
+          <div class="balance-stat-card compact">
+            <div class="balance-stat-label" data-i18n="balance.bundledLabel">🎁 ბონუს კრედიტები</div>
+            <div id="balance-stat-bundled" class="balance-stat-val">0</div>
+          </div>
+        </div>
+
+        <div id="balance-epoch-row" class="balance-epoch-row">
+          <span class="balance-epoch-icon">⏳</span>
+          <div class="balance-epoch-info">
+            <span class="balance-epoch-label" data-i18n="balance.epochResetLabel">დღიური განახლება</span>
+            <span id="balance-epoch-countdown" class="balance-epoch-countdown">--</span>
+          </div>
+        </div>
+
+        <div id="balance-warning-box" class="balance-warning-box hidden"></div>
+      </div>
+
+      <div class="balance-popover-footer">
+        <button id="balance-refresh-btn" class="btn btn-sm btn-secondary balance-footer-btn" title="Refresh balance">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>
+          </svg>
+          <span id="balance-refresh-text" data-i18n="balance.refreshBtn">განახლება</span>
+        </button>
+        <a id="balance-manage-link" href="https://venice.ai/settings/api" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost balance-footer-link" data-i18n="balance.manageBtn">
+          Venice Dashboard ↗
+        </a>
+      </div>
+    </div>
 
     <!-- EXPORT DROPDOWN MENU -->
     <div id="export-dropdown" class="export-dropdown hidden">

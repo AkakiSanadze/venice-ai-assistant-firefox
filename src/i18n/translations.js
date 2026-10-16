@@ -383,6 +383,25 @@ export const TRANSLATIONS = {
             explain: 'Venice AI: კოდის / ცნების ახსნა',
             translate: 'Venice AI: მონიშნულის თარგმნა',
             factcheck: 'Venice AI: ფაქტების გადამოწმება'
+        },
+        balance: {
+            pillTitle: 'DIEM და ანგარიშის ბალანსი — დააჭირეთ დეტალებისთვის',
+            popoverTitle: 'Venice AI ბალანსი',
+            close: 'დახურვა',
+            diemLabel: '💎 DIEM ბალანსი',
+            usdLabel: '💵 USD ბალანსი',
+            bundledLabel: '🎁 ბონუს კრედიტები',
+            epochResetLabel: '⏳ დღიური განახლება',
+            resetsIn: 'განახლდება {time}-ში',
+            refreshBtn: 'განახლება',
+            refreshing: 'მოწმდება...',
+            manageBtn: 'Venice Dashboard ↗',
+            lowWarning: '⚠️ DIEM ბალანსი იწურება (< 1 DIEM)',
+            depletedWarning: '⚠️ DIEM ამოწურულია — გამოიყენება USD ან ბონუსები',
+            noApiKey: 'საჭიროა API გასაღები',
+            errorFetching: 'ბალანსის წამოღება ვერ მოხერხდა',
+            statusConnected: 'დაკავშირებულია',
+            loading: 'იტვირთება...'
         }
     },
     en: {
@@ -761,6 +780,25 @@ export const TRANSLATIONS = {
             explain: 'Venice AI: Explain code / concept',
             translate: 'Venice AI: Translate selection',
             factcheck: 'Venice AI: Fact-check selection'
+        },
+        balance: {
+            pillTitle: 'DIEM & Account Balance — Click for details',
+            popoverTitle: 'Venice AI Balance',
+            close: 'Close',
+            diemLabel: '💎 DIEM Balance',
+            usdLabel: '💵 USD Balance',
+            bundledLabel: '🎁 Bundled Credits',
+            epochResetLabel: '⏳ Daily Reset',
+            resetsIn: 'Resets in {time}',
+            refreshBtn: 'Refresh',
+            refreshing: 'Checking...',
+            manageBtn: 'Venice Dashboard ↗',
+            lowWarning: '⚠️ Low DIEM balance (< 1 DIEM)',
+            depletedWarning: '⚠️ DIEM depleted — using USD or bundled credits',
+            noApiKey: 'API Key Required',
+            errorFetching: 'Failed to fetch balance',
+            statusConnected: 'Connected',
+            loading: 'Loading...'
         }
     }
 };

@@ -1016,7 +1016,7 @@ class ModelRegistry {
             llama: m => m.id.toLowerCase().includes('llama') || m.name.toLowerCase().includes('llama') || (m.provider || '').toLowerCase().includes('meta'),
             grok: m => m.id.toLowerCase().includes('grok') || m.name.toLowerCase().includes('grok') || (m.provider || '').toLowerCase().includes('xai'),
             qwen: m => m.id.toLowerCase().includes('qwen') || m.name.toLowerCase().includes('qwen') || (m.provider || '').toLowerCase().includes('alibaba') || (m.provider || '').toLowerCase().includes('tongyi'),
-            mistral: m => m.id.toLowerCase().includes('mistral') || m.name.toLowerCase().includes('mistral') || (m.provider || '').toLowerCase().includes('mistral') || id.toLowerCase().includes('codestral') || id.toLowerCase().includes('pixtral'),
+            mistral: m => m.id.toLowerCase().includes('mistral') || m.name.toLowerCase().includes('mistral') || (m.provider || '').toLowerCase().includes('mistral') || m.id.toLowerCase().includes('codestral') || m.id.toLowerCase().includes('pixtral'),
             google: m => m.id.toLowerCase().includes('gemini') || m.id.toLowerCase().includes('gemma') || m.name.toLowerCase().includes('gemini') || (m.provider || '').toLowerCase().includes('google'),
             glm: m => m.id.toLowerCase().includes('glm') || m.id.toLowerCase().includes('zai') || m.name.toLowerCase().includes('glm') || (m.provider || '').toLowerCase().includes('zhipu')
         };

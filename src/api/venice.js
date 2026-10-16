@@ -91,6 +91,74 @@ export class VeniceAPI {
     }
 
     /**
+     * Fetch rate limits & account balance (DIEM, USD, Bundled Credits, Epoch Reset)
+     * Works with standard INFERENCE keys as well as ADMIN keys.
+     */
+    async fetchBalance() {
+        const apiKey = await this.getApiKey();
+        if (!apiKey) {
+            return {
+                ok: false,
+                error: 'NO_API_KEY',
+                message: 'No API key configured'
+            };
+        }
+
+        const headers = {
+            'Authorization': `Bearer ${apiKey}`,
+            'Accept': 'application/json'
+        };
+
+        try {
+            const resp = await fetch(`${this.baseUrl}/api_keys/rate_limits`, { headers });
+            if (!resp.ok) {
+                let errMessage = `HTTP ${resp.status}`;
+                try {
+                    const errJson = await resp.json();
+                    errMessage = errJson.error?.message || errJson.message || errJson.error || errMessage;
+                } catch {
+                    // Ignore JSON parsing failure
+                }
+                return {
+                    ok: false,
+                    status: resp.status,
+                    error: 'FETCH_FAILED',
+                    message: errMessage
+                };
+            }
+
+            const json = await resp.json();
+            const data = json.data || json || {};
+            const balances = data.balances || {};
+
+            const diem = Number(balances.DIEM ?? balances.diem ?? 0);
+            const usd = Number(balances.USD ?? balances.usd ?? 0);
+            const bundled = Number(balances.BUNDLED_CREDITS ?? balances.bundledCredits ?? balances.bundled_credits ?? 0);
+            const nextEpochBegins = data.nextEpochBegins || null;
+            const accessPermitted = Boolean(data.accessPermitted ?? true);
+            const apiTier = data.apiTier || null;
+
+            return {
+                ok: true,
+                diem,
+                usd,
+                bundled,
+                nextEpochBegins,
+                accessPermitted,
+                apiTier,
+                timestamp: Date.now()
+            };
+        } catch (err) {
+            console.warn('[API] fetchBalance failed:', err.message);
+            return {
+                ok: false,
+                error: 'NETWORK_ERROR',
+                message: err.message
+            };
+        }
+    }
+
+    /**
      * Stop active stream
      */
     stopStream() {

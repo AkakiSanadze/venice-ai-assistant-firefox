@@ -31,7 +31,7 @@ export const SUPPORTED_VOICE_LANGUAGES = [
 ];
 
 export class ChatController {
-    constructor({ onModelClick, onHistoryClick, onSettingsClick, onManageFavorites, onManagePrompts, onOpenImageStudio, onOpenWorkflows }) {
+    constructor({ onModelClick, onHistoryClick, onSettingsClick, onManageFavorites, onManagePrompts, onOpenImageStudio, onOpenWorkflows, onActivityComplete }) {
         this.onModelClick = onModelClick;
         this.onHistoryClick = onHistoryClick;
         this.onSettingsClick = onSettingsClick;
@@ -39,6 +39,7 @@ export class ChatController {
         this.onManagePrompts = onManagePrompts;
         this.onOpenImageStudio = onOpenImageStudio;
         this.onOpenWorkflows = onOpenWorkflows;
+        this.onActivityComplete = onActivityComplete;
 
         this.currentConversation = null;
         this.currentModelId = 'deepseek-v4-flash';
@@ -2034,6 +2035,10 @@ CRITICAL FORMAT RULES:
                         this.playTTS(assistantMsg.content, msgIdx, targetBtn);
                     }
                 }
+
+                if (this.onActivityComplete) {
+                    this.onActivityComplete();
+                }
             },
             onError: async (err) => {
                 this.isGenerating = false;
@@ -2134,6 +2139,9 @@ CRITICAL FORMAT RULES:
             this.updateActionButtons(false);
             this.renderMessages();
             this.scrollToBottom();
+            if (this.onActivityComplete) {
+                this.onActivityComplete();
+            }
         }
     }
 

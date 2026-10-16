@@ -468,6 +468,20 @@ export const Settings = {
     },
 
     /**
+     * Get cached balance data
+     */
+    async getCachedBalance() {
+        return this.get('cachedBalance', null);
+    },
+
+    /**
+     * Set cached balance data
+     */
+    async setCachedBalance(balanceData) {
+        return this.update({ cachedBalance: balanceData });
+    },
+
+    /**
      * Get dictionary of discovered models and their first-seen timestamp
      */
     async getDiscoveredModels() {
