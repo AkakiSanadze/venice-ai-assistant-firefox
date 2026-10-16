@@ -95,7 +95,11 @@ export class VeniceAPI {
      * Works with standard INFERENCE keys as well as ADMIN keys.
      */
     async fetchBalance() {
-        const apiKey = await this.getApiKey();
+        const [apiKey, adminApiKey] = await Promise.all([
+            this.getApiKey(),
+            Settings.getAdminApiKey().catch(() => '')
+        ]);
+
         if (!apiKey) {
             return {
                 ok: false,
@@ -132,16 +136,52 @@ export class VeniceAPI {
             const balances = data.balances || {};
 
             const diem = Number(balances.DIEM ?? balances.diem ?? 0);
-            const usd = Number(balances.USD ?? balances.usd ?? 0);
+            const keyLimitUsd = Number(balances.USD ?? balances.usd ?? 0);
             const bundled = Number(balances.BUNDLED_CREDITS ?? balances.bundledCredits ?? balances.bundled_credits ?? 0);
             const nextEpochBegins = data.nextEpochBegins || null;
             const accessPermitted = Boolean(data.accessPermitted ?? true);
             const apiTier = data.apiTier || null;
 
+            // Attempt to retrieve full account USD deposit via /billing/balance
+            let accountDepositUsd = null;
+            let hasAdminAccess = false;
+            let needsAdminKey = true;
+
+            const keyForBilling = adminApiKey || apiKey;
+            if (keyForBilling) {
+                try {
+                    const billingResp = await fetch(`${this.baseUrl}/billing/balance`, {
+                        headers: {
+                            'Authorization': `Bearer ${keyForBilling}`,
+                            'Accept': 'application/json'
+                        }
+                    });
+                    if (billingResp.ok) {
+                        const billingJson = await billingResp.json();
+                        const billingData = billingJson.data || billingJson || {};
+                        const billingBalances = billingData.balances || {};
+                        if (billingBalances.usd !== undefined || billingBalances.USD !== undefined) {
+                            accountDepositUsd = Number(billingBalances.usd ?? billingBalances.USD ?? 0);
+                            hasAdminAccess = true;
+                            needsAdminKey = false;
+                        }
+                    } else if (billingResp.status === 401) {
+                        hasAdminAccess = false;
+                        needsAdminKey = true;
+                    }
+                } catch (billingErr) {
+                    console.debug('[API] /billing/balance check skipped or failed:', billingErr.message);
+                }
+            }
+
             return {
                 ok: true,
                 diem,
-                usd,
+                usd: keyLimitUsd,
+                keyLimitUsd,
+                accountDepositUsd,
+                hasAdminAccess,
+                needsAdminKey,
                 bundled,
                 nextEpochBegins,
                 accessPermitted,

@@ -83,13 +83,21 @@
         </div>
 
         <div class="balance-stats-grid">
-          <div class="balance-stat-card compact">
-            <div class="balance-stat-label" data-i18n="balance.usdLabel">💵 USD ბალანსი</div>
-            <div id="balance-stat-usd" class="balance-stat-val">$0.00</div>
+          <div class="balance-stat-card compact" id="balance-deposit-card">
+            <div class="balance-stat-label" data-i18n="balance.accountDepositLabel">🏦 ანგარიშის დეპოზიტი</div>
+            <div id="balance-stat-deposit" class="balance-stat-val">$0.00</div>
+            <button type="button" id="balance-btn-add-admin-key" class="balance-add-admin-btn hidden" data-i18n="balance.addAdminKey" title="Add Admin API key to view total account deposit">+ Admin Key</button>
           </div>
           <div class="balance-stat-card compact">
-            <div class="balance-stat-label" data-i18n="balance.bundledLabel">🎁 ბონუს კრედიტები</div>
-            <div id="balance-stat-bundled" class="balance-stat-val">0</div>
+            <div class="balance-stat-label" data-i18n="balance.keyLimitLabel">🔑 გასაღების ლიმიტი</div>
+            <div id="balance-stat-key-limit" class="balance-stat-val">$0.00</div>
+          </div>
+        </div>
+
+        <div class="balance-meta-row">
+          <div class="balance-meta-item">
+            <span class="balance-meta-label" data-i18n="balance.bundledLabel">🎁 ბონუს კრედიტები:</span>
+            <span id="balance-stat-bundled" class="balance-meta-val">0</span>
           </div>
         </div>
 

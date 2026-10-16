@@ -2,7 +2,7 @@
  * src/ui/balance-widget.js
  * Visual DIEM & Account Balance Widget for Venice AI Assistant.
  * Manages the header pill button, detailed popover, epoch reset timer,
- * low-balance indicators, and debounced auto-refreshes.
+ * low-balance indicators, separate Key Limit vs Account Deposit, and debounced auto-refreshes.
  */
 
 import { veniceAPI } from '../api/venice.js';
@@ -11,8 +11,9 @@ import { createIcon } from './icons.js';
 import { t, getLanguage, subscribeLanguage } from '../i18n/translations.js';
 
 export class BalanceWidget {
-    constructor({ onBalanceUpdated } = {}) {
+    constructor({ onBalanceUpdated, onOpenSettings } = {}) {
         this.onBalanceUpdated = onBalanceUpdated;
+        this.onOpenSettings = onOpenSettings;
         this.currentData = null;
         this.isLoading = false;
         this.refreshTimer = null;
@@ -23,6 +24,10 @@ export class BalanceWidget {
         this.pillDot = null;
         this.popoverEl = null;
 
+        this.depositValEl = null;
+        this.depositBtnEl = null;
+        this.keyLimitValEl = null;
+
         this.initDOM();
         this.attachEvents();
     }
@@ -32,6 +37,10 @@ export class BalanceWidget {
         this.pillDiem = document.getElementById('balance-pill-diem');
         this.pillDot = document.getElementById('balance-pill-dot');
         this.popoverEl = document.getElementById('balance-popover');
+
+        this.depositValEl = document.getElementById('balance-stat-deposit');
+        this.depositBtnEl = document.getElementById('balance-btn-add-admin-key');
+        this.keyLimitValEl = document.getElementById('balance-stat-key-limit');
     }
 
     attachEvents() {
@@ -47,6 +56,16 @@ export class BalanceWidget {
             closeBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 this.closePopover();
+            });
+        }
+
+        if (this.depositBtnEl) {
+            this.depositBtnEl.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.closePopover();
+                if (this.onOpenSettings) {
+                    this.onOpenSettings();
+                }
             });
         }
 
@@ -105,6 +124,10 @@ export class BalanceWidget {
                 this.currentData = {
                     diem: res.diem,
                     usd: res.usd,
+                    keyLimitUsd: res.keyLimitUsd,
+                    accountDepositUsd: res.accountDepositUsd,
+                    hasAdminAccess: res.hasAdminAccess,
+                    needsAdminKey: res.needsAdminKey,
                     bundled: res.bundled,
                     nextEpochBegins: res.nextEpochBegins,
                     timestamp: res.timestamp || Date.now()
@@ -180,13 +203,18 @@ export class BalanceWidget {
         }
 
         const diem = typeof data.diem === 'number' ? data.diem : 0;
-        const usd = typeof data.usd === 'number' ? data.usd : 0;
+        const keyLimitUsd = typeof data.keyLimitUsd === 'number' ? data.keyLimitUsd : (typeof data.usd === 'number' ? data.usd : 0);
+        const accountDepositUsd = typeof data.accountDepositUsd === 'number' ? data.accountDepositUsd : null;
         const bundled = typeof data.bundled === 'number' ? data.bundled : 0;
 
         // Pill formatting
         const formattedDiem = this.formatDiem(diem);
         this.pillDiem.textContent = `${formattedDiem} DIEM`;
-        this.pillBtn.title = `${t('balance.pillTitle')} (${formattedDiem} DIEM · $${usd.toFixed(2)})`;
+
+        // Enriched Tooltip
+        const depositPart = accountDepositUsd !== null ? ` · 🏦 $${accountDepositUsd.toFixed(2)}` : '';
+        const keyLimitPart = ` · 🔑 $${keyLimitUsd.toFixed(2)}`;
+        this.pillBtn.title = `${t('balance.pillTitle')} (${formattedDiem} DIEM${keyLimitPart}${depositPart})`;
 
         // Warning state on pill
         if (diem === 0) {
@@ -203,13 +231,30 @@ export class BalanceWidget {
 
         // Popover fields
         const diemStatEl = document.getElementById('balance-stat-diem');
-        const usdStatEl = document.getElementById('balance-stat-usd');
         const bundledStatEl = document.getElementById('balance-stat-bundled');
         const warningBoxEl = document.getElementById('balance-warning-box');
 
         if (diemStatEl) diemStatEl.textContent = formattedDiem;
-        if (usdStatEl) usdStatEl.textContent = `$${usd.toFixed(2)}`;
         if (bundledStatEl) bundledStatEl.textContent = bundled.toLocaleString();
+
+        // Account Deposit Card
+        if (this.depositValEl && this.depositBtnEl) {
+            if (accountDepositUsd !== null) {
+                this.depositValEl.classList.remove('hidden');
+                this.depositValEl.textContent = `$${accountDepositUsd.toFixed(2)}`;
+                this.depositBtnEl.classList.add('hidden');
+            } else {
+                this.depositValEl.classList.add('hidden');
+                this.depositBtnEl.classList.remove('hidden');
+                this.depositBtnEl.textContent = t('balance.addAdminKey');
+                this.depositBtnEl.title = t('balance.addAdminKeyHint');
+            }
+        }
+
+        // Key Limit Card
+        if (this.keyLimitValEl) {
+            this.keyLimitValEl.textContent = `$${keyLimitUsd.toFixed(2)}`;
+        }
 
         // Warning alert inside popover
         if (warningBoxEl) {
@@ -230,13 +275,18 @@ export class BalanceWidget {
 
     renderPopoverEmpty(msg) {
         const diemStatEl = document.getElementById('balance-stat-diem');
-        const usdStatEl = document.getElementById('balance-stat-usd');
         const bundledStatEl = document.getElementById('balance-stat-bundled');
         const warningBoxEl = document.getElementById('balance-warning-box');
 
         if (diemStatEl) diemStatEl.textContent = '--';
-        if (usdStatEl) usdStatEl.textContent = '$0.00';
         if (bundledStatEl) bundledStatEl.textContent = '0';
+
+        if (this.depositValEl) {
+            this.depositValEl.classList.remove('hidden');
+            this.depositValEl.textContent = '$0.00';
+        }
+        if (this.depositBtnEl) this.depositBtnEl.classList.add('hidden');
+        if (this.keyLimitValEl) this.keyLimitValEl.textContent = '$0.00';
 
         if (warningBoxEl) {
             warningBoxEl.className = 'balance-warning-box warning-low';

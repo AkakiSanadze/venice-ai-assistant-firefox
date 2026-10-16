@@ -164,6 +164,9 @@ class VeniceAssistantApp {
                 if (this.settingsModal && !this.settingsModal.modalEl.classList.contains('hidden')) {
                     this.settingsModal.updateApiKeyStatus(balanceData);
                 }
+            },
+            onOpenSettings: () => {
+                this.settingsModal?.open();
             }
         });
         await this.balanceWidget.init();

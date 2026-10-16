@@ -47,6 +47,16 @@ export class SettingsModal {
                         <span class="setting-hint" data-i18n="settings.apiKeyHint" data-i18n-html="true">${t('settings.apiKeyHint')}</span>
                     </div>
 
+                    <!-- Admin API Key Section (Optional) -->
+                    <div class="setting-group" id="setting-group-admin-key">
+                        <label for="setting-admin-api-key" class="setting-label" data-i18n="settings.adminApiKeyLabel">${t('settings.adminApiKeyLabel')}</label>
+                        <div class="setting-input-row">
+                            <input type="password" id="setting-admin-api-key" placeholder="${t('settings.adminApiKeyPlaceholder')}" data-i18n-placeholder="settings.adminApiKeyPlaceholder">
+                            <button class="btn btn-secondary btn-sm" id="save-admin-api-key-btn" data-i18n="settings.adminApiKeySave">${t('settings.adminApiKeySave')}</button>
+                        </div>
+                        <span class="setting-hint" data-i18n="settings.adminApiKeyHint">${t('settings.adminApiKeyHint')}</span>
+                    </div>
+
                     <!-- Interface Language Section -->
                     <div class="setting-group">
                         <label class="setting-label" data-i18n="settings.language">${t('settings.language')}</label>
@@ -443,6 +453,7 @@ export class SettingsModal {
 
         // Bind events
         this.apiKeyInput = this.modalEl.querySelector('#setting-api-key');
+        this.adminApiKeyInput = this.modalEl.querySelector('#setting-admin-api-key');
         this.apiKeyStatusEl = this.modalEl.querySelector('#setting-api-key-status');
         this.personaSelect = this.modalEl.querySelector('#setting-ai-persona');
         this.ttsProviderSelect = this.modalEl.querySelector('#setting-tts-provider');
@@ -513,6 +524,17 @@ export class SettingsModal {
             await this.updateApiKeyStatus();
             if (this.onSettingsChange) this.onSettingsChange();
         };
+
+        const saveAdminBtn = this.modalEl.querySelector('#save-admin-api-key-btn');
+        if (saveAdminBtn) {
+            saveAdminBtn.onclick = async () => {
+                const val = (this.adminApiKeyInput?.value || '').trim();
+                await Settings.setAdminApiKey(val);
+                this.showToast(t('settings.adminApiKeySaved'));
+                await this.updateApiKeyStatus();
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
 
         this.langPills.forEach(pill => {
             pill.onclick = async () => {
@@ -931,6 +953,9 @@ export class SettingsModal {
 
         // Decrypt via the dedicated getter (stored value is an encrypted envelope)
         this.apiKeyInput.value = await Settings.getApiKey();
+        if (this.adminApiKeyInput) {
+            this.adminApiKeyInput.value = await Settings.getAdminApiKey();
+        }
         await this.updateApiKeyStatus();
         if (this.personaSelect) {
             this.personaSelect.value = settings.activePersonaId || 'default';
@@ -1111,11 +1136,15 @@ export class SettingsModal {
 
         if (balanceInfo && typeof balanceInfo.diem === 'number') {
             const diemFormatted = Number(balanceInfo.diem).toFixed(1);
-            const usdFormatted = Number(balanceInfo.usd || 0).toFixed(2);
+            const keyLimitFormatted = Number(balanceInfo.keyLimitUsd ?? balanceInfo.usd ?? 0).toFixed(2);
+            const depositFormatted = typeof balanceInfo.accountDepositUsd === 'number'
+                ? ` · <strong>🏦 $${balanceInfo.accountDepositUsd.toFixed(2)}</strong>`
+                : '';
+
             this.apiKeyStatusEl.className = 'settings-api-key-status connected';
             this.apiKeyStatusEl.innerHTML = `
                 <span class="status-indicator-dot online"></span>
-                <span class="status-indicator-text">${t('balance.statusConnected')}: <strong>💎 ${diemFormatted} DIEM</strong> · <strong>$${usdFormatted} USD</strong></span>
+                <span class="status-indicator-text">${t('balance.statusConnected')}: <strong>💎 ${diemFormatted} DIEM</strong> · <strong>🔑 $${keyLimitFormatted}</strong>${depositFormatted}</span>
             `;
         } else {
             this.apiKeyStatusEl.className = 'settings-api-key-status connected';

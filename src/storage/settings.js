@@ -428,6 +428,26 @@ export const Settings = {
     },
 
     /**
+     * Save Admin API key (optional, for viewing total account deposit/billing)
+     */
+    async setAdminApiKey(key) {
+        const trimmed = (key || '').trim();
+        return this.update({ adminApiKey: trimmed });
+    },
+
+    /**
+     * Get Admin API key
+     */
+    async getAdminApiKey() {
+        return new Promise((resolve) => {
+            chrome.storage.local.get([SETTINGS_KEY], (result) => {
+                const stored = result[SETTINGS_KEY] || {};
+                resolve(typeof stored.adminApiKey === 'string' ? stored.adminApiKey.trim() : '');
+            });
+        });
+    },
+
+    /**
      * Toggle favorite model
      */
     async toggleFavoriteModel(modelId) {
