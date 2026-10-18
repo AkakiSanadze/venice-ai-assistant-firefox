@@ -196,6 +196,27 @@ function estimateSentenceWeight(text, isBlockEnd = false) {
 }
 
 /**
+ * Concurrency-limited runner for parallel speech synthesis requests.
+ * Runs up to `limit` requests simultaneously, preventing socket congestion and 429 rate limits.
+ */
+async function runConcurrent(items, limit, fn) {
+    if (!items || items.length === 0) return [];
+    if (items.length <= limit) {
+        return Promise.all(items.map(fn));
+    }
+    const results = new Array(items.length);
+    let index = 0;
+    const workers = new Array(Math.min(limit, items.length)).fill(0).map(async () => {
+        while (index < items.length) {
+            const i = index++;
+            results[i] = await fn(items[i], i);
+        }
+    });
+    await Promise.all(workers);
+    return results;
+}
+
+/**
  * Decode and merge multiple audio blobs into a single gapless AudioBuffer and WAV Blob.
  * Guarantees sample-accurate duration and zero Xing/ID3 header issues for perfect highlighting sync.
  */
@@ -989,10 +1010,10 @@ export class TTSPlayerController {
             this.activeVoice = requestedVoice;
         }
 
-        // Free neural Edge TTS accepts up to 3500-4000 characters in a single high-speed request,
-        // eliminating unnecessary splitting, audio re-encoding, and MP3 header collisions!
-        // Venice Kokoro GPU worker limit is 600 characters.
-        const maxChunkLength = useFreeTTS ? 3500 : 600;
+        // Optimal chunk size for neural TTS:
+        // 600 characters guarantees safe HTTP GET URL length (< 5KB even with Georgian UTF-8 encoding)
+        // and keeps the x-word-boundaries response header well within the 8KB HTTP limit.
+        const maxChunkLength = 600;
 
         // Prepare speech chunks directly matching DOM sentence items for 100% sync
         let chunks = [];
@@ -1050,6 +1071,7 @@ export class TTSPlayerController {
         try {
             let blobs = [];
             let allBoundaries = [];
+            let freeTTSResults = [];
 
             if (useFreeTTS) {
                 // High-speed Free Neural TTS (Edge TTS)
@@ -1060,39 +1082,20 @@ export class TTSPlayerController {
                         speed: 1,
                         signal: this.abortController.signal
                     });
+                    freeTTSResults = [result];
                     blobs = [result.blob];
-                    if (Array.isArray(result.boundaries) && result.boundaries.length > 0) {
-                        allBoundaries = result.boundaries;
-                    }
                 } else {
-                    const results = await Promise.all(
-                        chunks.map(chunk =>
-                            freeTTS.generateSpeech({
-                                text: chunk,
-                                voice: this.activeVoice,
-                                speed: 1,
-                                signal: this.abortController.signal
-                            })
-                        )
+                    freeTTSResults = await runConcurrent(
+                        chunks,
+                        5,
+                        chunk => freeTTS.generateSpeech({
+                            text: chunk,
+                            voice: this.activeVoice,
+                            speed: 1,
+                            signal: this.abortController.signal
+                        })
                     );
-                    blobs = results.map(r => r.blob);
-
-                    let offset = 0;
-                    let validMultiBoundaries = true;
-                    for (const r of results) {
-                        if (!r.boundaries || r.boundaries.length === 0) {
-                            validMultiBoundaries = false;
-                            break;
-                        }
-                        for (const b of r.boundaries) {
-                            allBoundaries.push([b[0] + offset, b[1], b[2]]);
-                        }
-                        const last = r.boundaries[r.boundaries.length - 1];
-                        offset += (last[0] + last[1]);
-                    }
-                    if (!validMultiBoundaries) {
-                        allBoundaries = [];
-                    }
+                    blobs = freeTTSResults.map(r => r.blob);
                 }
             } else {
                 // Venice AI Cloud TTS (Kokoro)
@@ -1106,8 +1109,10 @@ export class TTSPlayerController {
                     });
                     blobs = [result.blob];
                 } else {
-                    const promises = chunks.map(chunk =>
-                        veniceAPI.generateSpeech({
+                    blobs = await runConcurrent(
+                        chunks,
+                        5,
+                        chunk => veniceAPI.generateSpeech({
                             text: chunk,
                             voice: this.activeVoice,
                             model,
@@ -1115,13 +1120,41 @@ export class TTSPlayerController {
                             speed: 1
                         }).then(r => r.blob)
                     );
-                    blobs = await Promise.all(promises);
                 }
             }
 
             // Finished fetching all parts - decode and assemble seamless audio track
             this.setLoadingState(true, 'Assembling audio track...');
             const merged = await mergeAudioBlobs(blobs);
+
+            // Compute exact boundary offsets using decoded chunk audio durations
+            if (useFreeTTS) {
+                if (partsCount === 1) {
+                    if (Array.isArray(freeTTSResults[0]?.boundaries) && freeTTSResults[0].boundaries.length > 0) {
+                        allBoundaries = freeTTSResults[0].boundaries;
+                    }
+                } else {
+                    let offset = 0;
+                    let validMultiBoundaries = true;
+                    for (let i = 0; i < freeTTSResults.length; i++) {
+                        const r = freeTTSResults[i];
+                        if (!r.boundaries || r.boundaries.length === 0) {
+                            validMultiBoundaries = false;
+                            break;
+                        }
+                        for (const b of r.boundaries) {
+                            allBoundaries.push([b[0] + offset, b[1], b[2]]);
+                        }
+                        const chunkDur = (merged?.chunkDurations && merged.chunkDurations[i] > 0)
+                            ? merged.chunkDurations[i]
+                            : (r.boundaries[r.boundaries.length - 1][0] + r.boundaries[r.boundaries.length - 1][1]);
+                        offset += chunkDur;
+                    }
+                    if (!validMultiBoundaries) {
+                        allBoundaries = [];
+                    }
+                }
+            }
 
             clearInterval(this.synthesisTimer);
             this.synthesisTimer = null;

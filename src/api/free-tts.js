@@ -190,6 +190,7 @@ export class FreeTTSClient {
         }
 
         let lastError = null;
+        let primaryError = null;
 
         for (const endpoint of endpoints) {
             try {
@@ -202,7 +203,8 @@ export class FreeTTSClient {
                 });
 
                 if (!response.ok) {
-                    throw new Error(`TTS server responded with HTTP ${response.status}`);
+                    const errDetail = await response.text().catch(() => '');
+                    throw new Error(`TTS server (${endpoint}) responded with HTTP ${response.status}${errDetail ? ': ' + errDetail.slice(0, 150) : ''}`);
                 }
 
                 // Parse exact neural word boundaries from response header if provided
@@ -242,12 +244,16 @@ export class FreeTTSClient {
                     duration: 0
                 };
             } catch (err) {
-                lastError = err;
                 if (err.name === 'AbortError') throw err;
+                if (!primaryError && endpoint === this.primaryEndpoint) {
+                    primaryError = err;
+                }
+                lastError = err;
             }
         }
 
-        throw new Error(`Free Neural TTS synthesis failed: ${lastError?.message || 'Server unreachable'}`);
+        const reportedError = primaryError || lastError;
+        throw new Error(`Free Neural TTS synthesis failed: ${reportedError?.message || 'Server unreachable'}`);
     }
 
     /**
