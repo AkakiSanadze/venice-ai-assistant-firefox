@@ -29,32 +29,82 @@ export function estimateTokens(text = '') {
 }
 
 /**
- * Calculate cost for a prompt + completion based on model pricing or API response.
- * Supports discounted prompt caching read tokens.
+ * Calculate cost breakdown for a prompt + completion including token costs and optional web search fees.
+ * Venice charges a flat $0.01 USD / 0.01 DIEM per web search-augmented request.
  * @param {string} modelId
  * @param {number} promptTokens Total prompt tokens (including cached)
  * @param {number} completionTokens
- * @param {object|null} exactCost API-reported cost object (e.g. { usd: 0.00042 })
+ * @param {object|number|null} exactCost API-reported cost object (e.g. { usd: 0.00042 }) or numeric cost
  * @param {number} cachedTokens Number of prompt tokens served from cache
- * @returns {number} Cost in USD
+ * @param {Object} options
+ * @param {boolean} [options.hasWebSearch=false] Whether web search was invoked
+ * @param {number} [options.searchCount=0] Number of web search requests executed in workflow
+ * @returns {{ tokenCost: number, searchCost: number, searchCount: number, totalCost: number }}
  */
-export function calculateCost(modelId, promptTokens = 0, completionTokens = 0, exactCost = null, cachedTokens = 0) {
+export function calculateCostBreakdown(
+    modelId,
+    promptTokens = 0,
+    completionTokens = 0,
+    exactCost = null,
+    cachedTokens = 0,
+    { hasWebSearch = false, searchCount = 0 } = {}
+) {
+    let tokenCost = 0;
+
     if (exactCost && typeof exactCost.usd === 'number' && exactCost.usd > 0) {
-        return exactCost.usd;
+        tokenCost = exactCost.usd;
+    } else if (typeof exactCost === 'number' && exactCost > 0) {
+        tokenCost = exactCost;
+    } else {
+        const model = modelRegistry.getModel(modelId);
+        const pricing = model?.pricing || { input: 0.50, output: 2.00 }; // Fallback per 1M tokens
+
+        const effectiveCached = Math.min(promptTokens, Math.max(0, cachedTokens));
+        const nonCachedPrompt = Math.max(0, promptTokens - effectiveCached);
+        const cacheRate = pricing.cache_input ?? pricing.cache ?? (pricing.input || 0.50);
+
+        const inputCost = (nonCachedPrompt * (pricing.input || 0.50)) / 1_000_000;
+        const cacheCost = (effectiveCached * cacheRate) / 1_000_000;
+        const outputCost = (completionTokens * (pricing.output || 2.00)) / 1_000_000;
+
+        tokenCost = inputCost + cacheCost + outputCost;
     }
 
-    const model = modelRegistry.getModel(modelId);
-    const pricing = model?.pricing || { input: 0.50, output: 2.00 }; // Fallback per 1M tokens
+    const effectiveSearchCount = searchCount > 0 ? searchCount : (hasWebSearch ? 1 : 0);
+    // Venice charges 0.01 USD / 0.01 DIEM per web search request
+    const searchCost = effectiveSearchCount * 0.01;
 
-    const effectiveCached = Math.min(promptTokens, Math.max(0, cachedTokens));
-    const nonCachedPrompt = Math.max(0, promptTokens - effectiveCached);
-    const cacheRate = pricing.cache_input ?? pricing.cache ?? (pricing.input || 0.50);
+    return {
+        tokenCost,
+        searchCost,
+        searchCount: effectiveSearchCount,
+        totalCost: tokenCost + searchCost
+    };
+}
 
-    const inputCost = (nonCachedPrompt * (pricing.input || 0.50)) / 1_000_000;
-    const cacheCost = (effectiveCached * cacheRate) / 1_000_000;
-    const outputCost = (completionTokens * (pricing.output || 2.00)) / 1_000_000;
-
-    return inputCost + cacheCost + outputCost;
+/**
+ * Calculate cost for a prompt + completion based on model pricing or API response.
+ * Supports discounted prompt caching read tokens and Venice web search fee ($0.01/search).
+ * @param {string} modelId
+ * @param {number} promptTokens Total prompt tokens (including cached)
+ * @param {number} completionTokens
+ * @param {object|number|null} exactCost API-reported cost object (e.g. { usd: 0.00042 })
+ * @param {number} cachedTokens Number of prompt tokens served from cache
+ * @param {Object} [options]
+ * @param {boolean} [options.hasWebSearch=false]
+ * @param {number} [options.searchCount=0]
+ * @returns {number} Cost in active currency parity (USD or DIEM)
+ */
+export function calculateCost(
+    modelId,
+    promptTokens = 0,
+    completionTokens = 0,
+    exactCost = null,
+    cachedTokens = 0,
+    options = {}
+) {
+    const breakdown = calculateCostBreakdown(modelId, promptTokens, completionTokens, exactCost, cachedTokens, options);
+    return breakdown.totalCost;
 }
 
 /**
@@ -104,16 +154,30 @@ export function formatTokens(count = 0) {
 }
 
 /**
- * Format cost into a clean USD string with high precision (e.g. $0.0004, $0.0996)
- * Uses 4-5 decimal places for sub-dollar amounts to avoid misleading $0.00 rounding.
+ * Format cost into a clean string with currency support (USD or DIEM) and high precision (e.g. $0.0004 or 0.0104 DIEM).
+ * Uses 4-5 decimal places for sub-dollar amounts to avoid misleading $0.00 / 0.00 DIEM rounding.
+ * @param {number} costValue Numeric cost amount
+ * @param {string} [currency='USD'] Currency identifier ('USD' or 'DIEM')
+ * @returns {string} Formatted cost string
  */
-export function formatCost(costUsd = 0) {
-    const cost = Number(costUsd) || 0;
-    if (cost === 0) return '$0.00';
-    if (cost < 0.0001) return `$${cost.toFixed(5)}`;
-    if (cost < 0.10) return `$${cost.toFixed(4)}`;
-    if (cost < 1.00) return `$${cost.toFixed(3)}`;
-    return `$${cost.toFixed(2)}`;
+export function formatCost(costValue = 0, currency = 'USD') {
+    const cost = Number(costValue) || 0;
+    const isDiem = String(currency).toUpperCase() === 'DIEM';
+
+    let formattedNum;
+    if (cost === 0) {
+        formattedNum = '0.00';
+    } else if (cost < 0.0001) {
+        formattedNum = cost.toFixed(5);
+    } else if (cost < 0.10) {
+        formattedNum = cost.toFixed(4);
+    } else if (cost < 1.00) {
+        formattedNum = cost.toFixed(3);
+    } else {
+        formattedNum = cost.toFixed(2);
+    }
+
+    return isDiem ? `${formattedNum} DIEM` : `$${formattedNum}`;
 }
 
 /**

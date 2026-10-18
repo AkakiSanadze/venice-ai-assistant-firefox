@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Venice AI Assistant",
-  "version": "4.9.6",
-  "description": "AI Assistant sidebar powered by Venice AI for Firefox",
+  "version": "5.1.2",
+  "description": "Privacy-first Firefox Sidebar for Venice AI: Agentic Fact-Checking, Web Citations, DIEM Tracker, Image Studio, & Free TTS.",
   "browser_specific_settings": {
     "gecko": {
       "id": "venice-ai-assistant@local.addon",

@@ -265,6 +265,8 @@ export class VeniceAPI {
             },
             venice_parameters: {
                 enable_web_search: webSearch ? 'on' : 'off',
+                enable_web_citations: Boolean(webSearch),
+                include_search_results_in_stream: Boolean(webSearch),
                 include_venice_system_prompt: true,
                 strip_thinking_response: false
             }
@@ -303,6 +305,7 @@ export class VeniceAPI {
             let buffer = '';
             let fullContent = '';
             let thinkingContent = '';
+            let webSearchCitations = [];
             let isInsideThinkTag = false;
             let contentCarry = ''; // holds back chars that may be part of a split think tag
 
@@ -322,6 +325,12 @@ export class VeniceAPI {
 
                     try {
                         const json = JSON.parse(trimmed.slice(6));
+
+                        // Capture web search citations emitted before [DONE]
+                        const incomingCitations = json.venice_parameters?.web_search_citations || json.web_search_citations;
+                        if (incomingCitations && Array.isArray(incomingCitations) && incomingCitations.length > 0) {
+                            webSearchCitations = incomingCitations;
+                        }
 
                         // Capture usage and cost if provided by Venice
                         if (json.usage) {
@@ -433,6 +442,7 @@ export class VeniceAPI {
             onDone({
                 fullContent,
                 thinkingContent,
+                citations: webSearchCitations,
                 usage: apiUsage,
                 cost: apiCost,
                 durationMs,

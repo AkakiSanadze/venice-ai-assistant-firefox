@@ -12,7 +12,7 @@ import { PageReader } from '../context/page-reader.js';
 import { DocumentReader } from '../context/document-reader.js';
 import { Markdown } from './markdown.js';
 import { createIcon, getBrandLogo } from './icons.js';
-import { estimateTokens, calculateCost, formatTokens, formatCost, formatSpeed, formatDuration } from '../utils/tokens.js';
+import { estimateTokens, calculateCost, calculateCostBreakdown, formatTokens, formatCost, formatSpeed, formatDuration } from '../utils/tokens.js';
 import { PromptStorage } from '../storage/prompts.js';
 import { ChainRunner, getWorkflows } from '../workflows/chain-runner.js';
 import { ttsPlayer } from './tts-player.js';
@@ -56,6 +56,7 @@ export class ChatController {
         this.chainRunner = new ChainRunner(veniceAPI);
         this.isIncognito = false;
         this.incognitoShortcut = 'alt-shift-n';
+        this.activeCostCurrency = 'USD';
 
         this.cacheDOM();
         this.bindEvents();
@@ -219,11 +220,61 @@ export class ChatController {
         this.webSearchBtn.onclick = () => {
             this.webSearchEnabled = !this.webSearchEnabled;
             this.updateWebSearchUI();
+            Settings.update({ webSearchEnabled: this.webSearchEnabled });
         };
 
         // Send & Stop
         this.sendBtn.onclick = () => this.handleSend();
         this.stopBtn.onclick = () => this.stopGeneration();
+
+        // YouTube Timestamp Click Delegation -> Seek active YouTube video
+        if (this.chatContainer) {
+            this.chatContainer.addEventListener('click', async (e) => {
+                const btn = e.target.closest('.yt-timestamp-btn');
+                if (!btn) return;
+                e.preventDefault();
+                e.stopPropagation();
+
+                const seconds = parseFloat(btn.dataset.time);
+                if (isNaN(seconds) || seconds < 0) return;
+
+                if (typeof chrome !== 'undefined' && chrome.tabs && chrome.scripting) {
+                    try {
+                        const tabs = await new Promise(res => chrome.tabs.query({ active: true, currentWindow: true }, res));
+                        const activeTab = tabs && tabs[0];
+                        if (activeTab && activeTab.id && activeTab.url && (activeTab.url.includes('youtube.com') || activeTab.url.includes('youtu.be'))) {
+                            await chrome.scripting.executeScript({
+                                target: { tabId: activeTab.id },
+                                world: 'MAIN',
+                                func: (targetSeconds) => {
+                                    const moviePlayer = document.querySelector('#movie_player');
+                                    if (moviePlayer && typeof moviePlayer.seekTo === 'function') {
+                                        moviePlayer.seekTo(targetSeconds, true);
+                                        if (typeof moviePlayer.playVideo === 'function') {
+                                            moviePlayer.playVideo();
+                                        }
+                                        return true;
+                                    }
+                                    const video = document.querySelector('video');
+                                    if (video) {
+                                        video.currentTime = targetSeconds;
+                                        video.play();
+                                        return true;
+                                    }
+                                    return false;
+                                },
+                                args: [seconds]
+                            });
+
+                            btn.classList.add('yt-timestamp-active');
+                            setTimeout(() => btn.classList.remove('yt-timestamp-active'), 1200);
+                        }
+                    } catch (seekErr) {
+                        console.warn('[Chat] YouTube timestamp seek error:', seekErr);
+                    }
+                }
+            });
+        }
 
         // Input keydown
         this.messageInput.addEventListener('keydown', (e) => {
@@ -526,8 +577,8 @@ export class ChatController {
                     this.messageInput.value = t('prompts.code');
                     this.handleSend();
                 } else if (action === 'factcheck') {
-                    this.messageInput.value = t('prompts.factcheck');
-                    this.handleSend();
+                    this.pageContextExplicitlyRemoved = false;
+                    this.runWorkflow('deep-research');
                 }
             };
         });
@@ -574,6 +625,7 @@ export class ChatController {
         this.autoReadTTS = Boolean(settings.autoReadTTS);
         this.updateAutoTTSUI();
         this.showSuggestedQuestions = settings.showSuggestedQuestions !== false;
+        this.activeCostCurrency = await this.resolveActiveCurrency();
 
         // Check for active tab context automatically
         this.refreshPageContext();
@@ -955,7 +1007,11 @@ export class ChatController {
         } else if (cmd === '/summary') {
             this.messageInput.value = t('prompts.slashSummary');
         } else if (cmd === '/factcheck') {
-            this.messageInput.value = t('prompts.slashFactcheck');
+            this.pageContextExplicitlyRemoved = false;
+            this.messageInput.value = '';
+            if (this.slashMenu) this.slashMenu.classList.add('hidden');
+            this.runWorkflow('deep-research');
+            return;
         } else if (cmd === '/code') {
             this.messageInput.value = t('prompts.slashCode');
         } else if (cmd === '/chain' || cmd === '/workflow') {
@@ -1124,12 +1180,17 @@ export class ChatController {
     }
 
     updateWebSearchUI() {
+        const isKa = getLanguage() === 'ka';
         if (this.webSearchEnabled) {
             this.webSearchBtn.classList.add('active');
-            this.webSearchBtn.title = 'Web Search: Enabled (Venice will browse live web)';
+            this.webSearchBtn.title = isKa
+                ? '🌐 ინტერნეტ-ძიება: ჩართულია (Venice მოიძიებს ლაივ მონაცემებსა და პირველწყაროებს)'
+                : '🌐 Web Search: Enabled (Venice will browse live web & citations)';
         } else {
             this.webSearchBtn.classList.remove('active');
-            this.webSearchBtn.title = 'Web Search: Disabled';
+            this.webSearchBtn.title = isKa
+                ? '🌐 ინტერნეტ-ძიება: გამორთულია (დააკლიკეთ ჩასართავად)'
+                : '🌐 Web Search: Disabled (Click to enable)';
         }
     }
 
@@ -1397,7 +1458,8 @@ export class ChatController {
         let bodyHtml = '';
         if (msg.isImage) {
             const meta = msg.imageMeta || {};
-            const costBadge = meta.cost !== undefined ? `<span class="img-meta-badge cost">$${meta.cost.toFixed(2)}</span>` : '';
+            const currency = this.activeCostCurrency || 'USD';
+            const costBadge = meta.cost !== undefined ? `<span class="img-meta-badge cost">${formatCost(meta.cost, currency)}</span>` : '';
             const ratioBadge = meta.aspectRatio ? `<span class="img-meta-badge ratio">${meta.aspectRatio}</span>` : '';
             const modelBadge = meta.modelName ? `<span class="img-meta-badge model">${meta.modelName}</span>` : '';
 
@@ -1435,25 +1497,32 @@ export class ChatController {
             `;
         } else {
             const cleanContent = this.cleanSuggestionsFromText(msg.content);
-            bodyHtml = cleanContent ? Markdown.render(cleanContent) : statusHtml;
+            const markdownHtml = cleanContent ? Markdown.render(cleanContent, msg.citations) : statusHtml;
+            const sourcesHtml = (msg.citations && msg.citations.length > 0) ? Markdown.renderSourcesBlock(msg.citations) : '';
+            bodyHtml = markdownHtml + sourcesHtml;
         }
 
         let metricsHtml = '';
         if (msg.metrics) {
             const m = msg.metrics;
+            const currency = this.activeCostCurrency || 'USD';
             const tokenStr = formatTokens(m.totalTokens);
             const promptTokStr = formatTokens(m.promptTokens);
             const compTokStr = formatTokens(m.completionTokens);
             const speedStr = formatSpeed(m.speed);
-            const costStr = formatCost(m.cost);
+            const costStr = formatCost(m.cost, currency);
             const durationStr = formatDuration(m.durationMs);
             const ttsCostHtml = (m.ttsCost !== undefined) ? `
                     <span class="metric-separator">•</span>
-                    <span class="metric-item metric-tts-cost ${m.ttsCost === 0 ? 'metric-tts-free' : ''}" title="${m.ttsCost === 0 ? t('chat.freeNeuralTTS') : `TTS Voice Generation Cost: $${Number(m.ttsCost).toFixed(5)} USD`}">
+                    <span class="metric-item metric-tts-cost ${m.ttsCost === 0 ? 'metric-tts-free' : ''}" title="${m.ttsCost === 0 ? t('chat.freeNeuralTTS') : `TTS Voice Generation Cost: ${formatCost(m.ttsCost, currency)}`}">
                         ${createIcon('volume', 12)}
-                        <span>${m.ttsCost === 0 ? 'FREE' : formatCost(m.ttsCost)}</span>
+                        <span>${m.ttsCost === 0 ? 'FREE' : formatCost(m.ttsCost, currency)}</span>
                     </span>
             ` : '';
+
+            const costTooltip = (m.searchCost && m.searchCost > 0)
+                ? `Tokens: ${formatCost(m.tokenCost ?? (m.cost - m.searchCost), currency)} + ${m.searchCount > 1 ? `Web Search (${m.searchCount}x)` : 'Web Search'}: ${formatCost(m.searchCost, currency)} = Total: ${costStr}`
+                : `Cost: ${costStr}`;
 
             metricsHtml = `
                 <div class="message-metrics" title="Tokens: ${promptTokStr} in · ${compTokStr} out (Total: ${tokenStr}) | Time: ${durationStr}">
@@ -1467,7 +1536,7 @@ export class ChatController {
                         <span>${speedStr}</span>
                     </span>
                     <span class="metric-separator">•</span>
-                    <span class="metric-item metric-cost" title="Cost: $${(m.cost || 0).toFixed(5)} USD">
+                    <span class="metric-item metric-cost" title="${costTooltip}">
                         ${createIcon('coins', 12)}
                         <span>${costStr}</span>
                     </span>
@@ -1602,7 +1671,7 @@ export class ChatController {
                 const idx = Number(btn.dataset.ttsIdx);
                 const msg = this.currentConversation.messages[idx];
                 if (msg) {
-                    await this.playTTS(msg.content, idx, btn);
+                    await this.playTTS(msg.ttsContent || msg.content, idx, btn);
                 }
             };
         });
@@ -1778,6 +1847,18 @@ export class ChatController {
             return;
         }
 
+        // Check for /factcheck command
+        if (rawInput === '/factcheck' || rawInput.startsWith('/factcheck ') || rawInput.startsWith('/factcheck')) {
+            if (this.slashMenu) this.slashMenu.classList.add('hidden');
+            const customQuery = rawInput.replace(/^\/factcheck\s*/i, '').trim();
+            this.messageInput.value = '';
+            this.messageInput.style.height = 'auto';
+            this.isProcessing = false;
+            this.pageContextExplicitlyRemoved = false;
+            await this.runWorkflow('deep-research', customQuery);
+            return;
+        }
+
         // Check for /incognito command
         if (rawInput === '/incognito' || rawInput.startsWith('/incognito')) {
             if (this.slashMenu) this.slashMenu.classList.add('hidden');
@@ -1930,6 +2011,26 @@ CRITICAL FORMAT RULES:
             systemPrompt = systemPrompt ? `${systemPrompt}\n${suggestionPrompt}` : suggestionPrompt.trim();
         }
 
+        // Detect fact-checking / verification intent from user prompt
+        const isFactCheckIntent = /\b(fact[- ]?check|ფაქტ[- ]?ჩეკ|ფაქტების შემოწმებ|გადაამოწმ|შეამოწმ(?:ე|ეთ)|მართალია თუ არა|სიმართლეა თუ არა|დეზინფორმაცია|verify|verification|check facts)\b/i.test(userPrompt || '');
+        const effectiveWebSearch = Boolean(this.webSearchEnabled || isFactCheckIntent);
+
+        if (isFactCheckIntent) {
+            const factCheckInstruction = `\n\n--- FACT-CHECKING & CLAIM VERIFICATION INSTRUCTION ---
+You must critically evaluate and verify all factual claims in this request against live web sources.
+1. Break down the core claims (statistics, numbers, dates, quotes, events, scientific/historical assertions).
+2. Use live web search to verify each claim against reliable independent sources.
+3. For each claim, assign a clear verdict badge:
+   - ✅ დადასტურდა (Confirmed) — fact is accurate and supported by evidence
+   - ⚠️ ნაწილობრივ სიმართლე / კონტექსტი აკლია (Lacks Context) — contains truth but is skewed or incomplete
+   - ❌ მცდარი / დეზინფორმაცია (False) — fact is inaccurate or refuted
+   - ❓ გადაუმოწმებელი (Unverified) — insufficient reliable independent evidence
+4. If YouTube timestamps [MM:SS] are present, preserve them on the claims.
+5. You MUST cite your web sources using caret notation (e.g. ^1^, ^2^) so clickable citation badges and verified sources are generated.
+6. Provide a clear conclusion in the primary conversation language.`;
+            systemPrompt = systemPrompt ? `${systemPrompt}\n${factCheckInstruction}` : factCheckInstruction.trim();
+        }
+
         // Prepare messages for API
         const apiMessages = this.currentConversation.messages.slice(0, -1).map(m => ({
             role: m.role,
@@ -1941,7 +2042,7 @@ CRITICAL FORMAT RULES:
             model: this.currentModelId,
             messages: apiMessages,
             systemPrompt,
-            webSearch: this.webSearchEnabled,
+            webSearch: effectiveWebSearch,
             onThinking: (thinking) => {
                 assistantMsg.thinking = thinking;
                 if (assistantEl) {
@@ -1961,7 +2062,7 @@ CRITICAL FORMAT RULES:
                 if (bodyEl) {
                     // Clean trailing suggestions tag during streaming
                     const cleanStreamingText = this.cleanSuggestionsFromText(full);
-                    bodyEl.innerHTML = Markdown.render(cleanStreamingText || full);
+                    bodyEl.innerHTML = Markdown.render(cleanStreamingText || full, assistantMsg.citations || []);
                     this.scrollToBottom();
                 }
 
@@ -1978,7 +2079,7 @@ CRITICAL FORMAT RULES:
 
                 this.throttledSave();
             },
-            onDone: async ({ fullContent, thinkingContent, usage, cost, durationMs, totalDurationMs, cancelled }) => {
+            onDone: async ({ fullContent, thinkingContent, citations, usage, cost, durationMs, totalDurationMs, cancelled }) => {
                 this.isGenerating = false;
                 this.isProcessing = false;
                 this.updateActionButtons(false);
@@ -1989,6 +2090,9 @@ CRITICAL FORMAT RULES:
 
                 assistantMsg.content = cleanContent;
                 assistantMsg.thinking = thinkingContent || assistantMsg.thinking;
+                if (citations && Array.isArray(citations) && citations.length > 0) {
+                    assistantMsg.citations = citations;
+                }
                 if (parsedSuggestions && parsedSuggestions.length > 0) {
                     assistantMsg.suggestedQuestions = parsedSuggestions;
                 } else {
@@ -2003,7 +2107,11 @@ CRITICAL FORMAT RULES:
                 const totalTokens = usage?.total_tokens ?? (promptTokens + completionTokens);
                 const effectiveDurationMs = durationMs || totalDurationMs || 300;
                 const speed = completionTokens / (effectiveDurationMs / 1000);
-                const calculatedCost = calculateCost(this.currentModelId, promptTokens, completionTokens, cost, cachedTokens);
+                const hasWebSearch = Boolean(effectiveWebSearch || (assistantMsg.citations && assistantMsg.citations.length > 0));
+                const costDetails = calculateCostBreakdown(this.currentModelId, promptTokens, completionTokens, cost, cachedTokens, {
+                    hasWebSearch,
+                    searchCount: hasWebSearch ? 1 : 0
+                });
 
                 assistantMsg.metrics = {
                     promptTokens,
@@ -2012,7 +2120,10 @@ CRITICAL FORMAT RULES:
                     totalTokens,
                     speed,
                     durationMs: effectiveDurationMs,
-                    cost: calculatedCost
+                    cost: costDetails.totalCost,
+                    tokenCost: costDetails.tokenCost,
+                    searchCost: costDetails.searchCost,
+                    searchCount: costDetails.searchCount
                 };
 
                 if (!assistantMsg.content && !assistantMsg.thinking && cancelled) {
@@ -2560,6 +2671,37 @@ CRITICAL FORMAT RULES:
         this.renderMessages();
     }
 
+    /**
+     * Resolve the active cost display currency ('DIEM' or 'USD') based on user preference and balance.
+     */
+    async resolveActiveCurrency() {
+        try {
+            const pref = await Settings.get('costCurrency', 'auto');
+            if (pref === 'diem') return 'DIEM';
+            if (pref === 'usd') return 'USD';
+
+            // Auto-detect: if DIEM balance > 0, Venice debits DIEM first
+            const balance = await Settings.getCachedBalance().catch(() => null);
+            if (balance && typeof balance.diem === 'number' && balance.diem > 0) {
+                return 'DIEM';
+            }
+        } catch (e) {
+            console.warn('[Chat] Failed to resolve active cost currency:', e);
+        }
+        return 'USD';
+    }
+
+    /**
+     * Update active cost currency and re-render messages if currency changed
+     */
+    async updateCostCurrency() {
+        const prev = this.activeCostCurrency;
+        this.activeCostCurrency = await this.resolveActiveCurrency();
+        if (prev !== this.activeCostCurrency) {
+            this.renderMessages();
+        }
+    }
+
     async toggleVoiceInput() {
         if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
             this.showToast('Speech recognition is not supported in this browser.', 'error');
@@ -2839,6 +2981,16 @@ CRITICAL FORMAT RULES:
         this.renderContextBar();
     }
 
+    async runWorkflow(workflowId, input = '') {
+        const workflows = getWorkflows();
+        const targetId = typeof workflowId === 'object' ? workflowId.id : workflowId;
+        const wf = workflows.find(w => w.id === targetId) || (typeof workflowId === 'object' ? workflowId : null);
+        if (wf) {
+            return this.executeWorkflow(wf, input);
+        }
+        console.warn('[Chat] Workflow not found:', workflowId);
+    }
+
     async executeWorkflow(workflow, input) {
         if (this.isGenerating || this.isProcessing) return;
         this.isProcessing = true;
@@ -2847,7 +2999,15 @@ CRITICAL FORMAT RULES:
 
         // Ensure active workflow matches active language
         const currentWorkflows = getWorkflows();
-        const activeWorkflow = currentWorkflows.find(w => w.id === workflow.id) || workflow;
+        const targetId = typeof workflow === 'object' ? workflow.id : workflow;
+        const activeWorkflow = currentWorkflows.find(w => w.id === targetId) || (typeof workflow === 'object' ? workflow : null);
+        if (!activeWorkflow) {
+            this.isProcessing = false;
+            this.isGenerating = false;
+            this.updateActionButtons(false);
+            console.error('[Workflow] Workflow not found:', workflow);
+            return;
+        }
 
         // Clean user input from any accidental slash
         let cleanInput = (input || '').replace(/^\/+\s*/, '').trim();
@@ -2944,6 +3104,7 @@ CRITICAL FORMAT RULES:
 
         const completedPhases = [];
         let activePhaseContent = '';
+        const workflowStartTime = Date.now();
 
         try {
             await this.chainRunner.run(activeWorkflow, fullInputForChain, this.currentModelId, {
@@ -2954,11 +3115,36 @@ CRITICAL FORMAT RULES:
                 onStepToken: ({ stepIndex, totalSteps, chunk, fullContent, step }) => {
                     activePhaseContent = fullContent;
 
-                    let combinedMarkdown = `### ⛓️ ${activeWorkflow.name}\n\n`;
-                    completedPhases.forEach((p, idx) => {
-                        combinedMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n---\n\n`;
-                    });
-                    combinedMarkdown += `#### ⏳ ${phaseWord} ${stepIndex + 1}: ${step.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${activePhaseContent}`;
+                    const isFinalStep = stepIndex === totalSteps - 1;
+                    let combinedMarkdown = '';
+
+                    if (isFinalStep && completedPhases.length > 0) {
+                        const accordionTitle = isKa
+                            ? `კვლევისა და ლაივ ვებ-გადამოწმების ლოგი (${completedPhases.length} ეტაპი)`
+                            : `Research & Live Web Verification Log (${completedPhases.length} Phases)`;
+                        const badgeText = isKa ? 'გადამოწმებული' : 'Verified';
+
+                        combinedMarkdown += `<details class="workflow-steps-accordion">\n`;
+                        combinedMarkdown += `<summary class="workflow-steps-summary"><span class="workflow-summary-icon">🔬</span><span class="workflow-summary-title">${accordionTitle}</span><span class="workflow-summary-badge">${badgeText}</span><span class="workflow-summary-chevron">${createIcon('chevronDown', 14)}</span></summary>\n`;
+                        combinedMarkdown += `<div class="workflow-steps-body">\n\n`;
+
+                        completedPhases.forEach((p, idx) => {
+                            combinedMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n`;
+                            if (idx < completedPhases.length - 1) {
+                                combinedMarkdown += `---\n\n`;
+                            }
+                        });
+
+                        combinedMarkdown += `</div>\n</details>\n\n`;
+                        combinedMarkdown += `### 📋 ${activeWorkflow.name}\n\n`;
+                        combinedMarkdown += `#### ⏳ ${phaseWord} ${stepIndex + 1}: ${step.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${activePhaseContent}`;
+                    } else {
+                        combinedMarkdown += `### ⛓️ ${activeWorkflow.name}\n\n`;
+                        completedPhases.forEach((p, idx) => {
+                            combinedMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n---\n\n`;
+                        });
+                        combinedMarkdown += `#### ⏳ ${phaseWord} ${stepIndex + 1}: ${step.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${activePhaseContent}`;
+                    }
 
                     assistantMsg.content = combinedMarkdown;
                     delete assistantMsg.statusText;
@@ -2970,21 +3156,126 @@ CRITICAL FORMAT RULES:
                         this.scrollToBottom();
                     }
                 },
-                onStepDone: ({ stepIndex, step, content, thinking }) => {
+                onStepDone: ({ stepIndex, step, content, thinking, citations }) => {
                     completedPhases.push({
                         title: step.title,
-                        content: content
+                        content: content,
+                        citations: citations || []
                     });
                 },
                 onWorkflowDone: async ({ workflow: doneWf, stepResults }) => {
-                    let finalMarkdown = `### ⛓️ ${activeWorkflow.name}\n\n`;
-                    completedPhases.forEach((p, idx) => {
-                        finalMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n`;
-                        if (idx < completedPhases.length - 1) {
-                            finalMarkdown += `---\n\n`;
-                        }
-                    });
-                    assistantMsg.content = finalMarkdown;
+                    // Extract all unique citations from stepResults or completedPhases
+                    const wfCitations = [];
+                    const allResults = stepResults || completedPhases;
+                    if (allResults && Array.isArray(allResults)) {
+                        allResults.forEach(res => {
+                            if (res.citations && Array.isArray(res.citations)) {
+                                res.citations.forEach(cit => {
+                                    if (cit && cit.url && !wfCitations.some(c => c.url === cit.url)) {
+                                        wfCitations.push(cit);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                    if (wfCitations.length > 0) {
+                        assistantMsg.citations = wfCitations;
+                    }
+
+                    const totalSteps = activeWorkflow.steps.length;
+                    if (totalSteps > 1 && completedPhases.length === totalSteps) {
+                        const intermediatePhases = completedPhases.slice(0, -1);
+                        const finalPhase = completedPhases[completedPhases.length - 1];
+
+                        const accordionTitle = isKa
+                            ? `კვლევისა და ლაივ ვებ-გადამოწმების ლოგი (${intermediatePhases.length} ეტაპი)`
+                            : `Research & Live Web Verification Log (${intermediatePhases.length} Phases)`;
+                        const badgeText = isKa ? 'დასრულებული' : 'Completed';
+
+                        let finalMarkdown = `<details class="workflow-steps-accordion">\n`;
+                        finalMarkdown += `<summary class="workflow-steps-summary"><span class="workflow-summary-icon">🔬</span><span class="workflow-summary-title">${accordionTitle}</span><span class="workflow-summary-badge">${badgeText}</span><span class="workflow-summary-chevron">${createIcon('chevronDown', 14)}</span></summary>\n`;
+                        finalMarkdown += `<div class="workflow-steps-body">\n\n`;
+
+                        intermediatePhases.forEach((p, idx) => {
+                            finalMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n`;
+                            if (idx < intermediatePhases.length - 1) {
+                                finalMarkdown += `---\n\n`;
+                            }
+                        });
+
+                        finalMarkdown += `</div>\n</details>\n\n`;
+                        finalMarkdown += `### 📋 ${activeWorkflow.name}\n\n${finalPhase.content}`;
+
+                        assistantMsg.content = finalMarkdown;
+                        assistantMsg.ttsContent = finalPhase.content;
+                    } else {
+                        let finalMarkdown = `### ⛓️ ${activeWorkflow.name}\n\n`;
+                        completedPhases.forEach((p, idx) => {
+                            finalMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n`;
+                            if (idx < completedPhases.length - 1) {
+                                finalMarkdown += `---\n\n`;
+                            }
+                        });
+                        assistantMsg.content = finalMarkdown;
+                        assistantMsg.ttsContent = finalMarkdown;
+                    }
+
+                    // Compute aggregate metrics across all workflow steps
+                    let totalPromptTokens = 0;
+                    let totalCompletionTokens = 0;
+                    let totalCost = 0;
+                    let totalStepDurationMs = 0;
+
+                    let totalSearchCount = 0;
+                    const resultsToInspect = stepResults || completedPhases;
+                    if (resultsToInspect && Array.isArray(resultsToInspect)) {
+                        resultsToInspect.forEach(res => {
+                            if (res.usage) {
+                                totalPromptTokens += (res.usage.prompt_tokens || 0);
+                                totalCompletionTokens += (res.usage.completion_tokens || 0);
+                            } else {
+                                totalPromptTokens += estimateTokens(res.stepId || '');
+                                totalCompletionTokens += estimateTokens(res.content || '');
+                            }
+                            if (res.cost) {
+                                totalCost += res.cost;
+                            }
+                            if (res.durationMs) {
+                                totalStepDurationMs += res.durationMs;
+                            }
+                            if (res.webSearch || (res.citations && res.citations.length > 0)) {
+                                totalSearchCount++;
+                            }
+                        });
+                    }
+
+                    const promptTokens = totalPromptTokens || estimateTokens(fullInputForChain);
+                    const completionTokens = totalCompletionTokens || estimateTokens(assistantMsg.content || '');
+                    const totalTokens = promptTokens + completionTokens;
+                    const effectiveDurationMs = totalStepDurationMs || (Date.now() - workflowStartTime) || 1200;
+                    const speed = effectiveDurationMs > 0 ? (completionTokens / (effectiveDurationMs / 1000)) : 0;
+                    const costDetails = calculateCostBreakdown(
+                        this.currentModelId,
+                        promptTokens,
+                        completionTokens,
+                        totalCost > 0 ? totalCost : null,
+                        0,
+                        { searchCount: totalSearchCount }
+                    );
+
+                    assistantMsg.metrics = {
+                        promptTokens,
+                        completionTokens,
+                        cachedTokens: 0,
+                        totalTokens,
+                        speed,
+                        durationMs: effectiveDurationMs,
+                        cost: costDetails.totalCost,
+                        tokenCost: costDetails.tokenCost,
+                        searchCost: costDetails.searchCost,
+                        searchCount: costDetails.searchCount
+                    };
+
                     delete assistantMsg.statusText;
                 },
                 onError: (err) => {
@@ -3013,7 +3304,7 @@ CRITICAL FORMAT RULES:
 
             if (this.autoReadTTS && assistantMsg.content) {
                 const targetBtn = this.chatContainer.querySelector(`.tts-msg-btn[data-tts-idx="${assistantMsgIndex}"]`);
-                this.playTTS(assistantMsg.content, assistantMsgIndex, targetBtn);
+                this.playTTS(assistantMsg.ttsContent || assistantMsg.content, assistantMsgIndex, targetBtn);
             }
         }
     }

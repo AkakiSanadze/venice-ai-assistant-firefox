@@ -51,6 +51,11 @@ export const DEFAULT_PROMPTS = [
     "text": "Critically analyze this content: 1) Logical coherence and strength of reasoning, 2) Potential biases or unverified claims, 3) Missing perspectives or counter-evidence, 4) Overall credibility assessment."
   },
   {
+    "id": "prompt_factcheck",
+    "name": "Fact Check",
+    "text": "გადაამოწმე მოწოდებული მასალის (ან YouTube ვიდეოს) ძირითადი ფაქტობრივი მტკიცებულებები ინტერნეტში. შეაფასე თითოეული პუნქტი (✅ დადასტურდა, ❌ მცდარია, ⚠️ კონტექსტი აკლია) და დაურთე წყაროები."
+  },
+  {
     "id": "prompt_tutorial",
     "name": "Tutorial",
     "text": "Transform this content into a clean, step-by-step instructional tutorial or practical guide. Structure with clear numbered steps, prerequisites, and actionable advice."

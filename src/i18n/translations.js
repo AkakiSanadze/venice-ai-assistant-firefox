@@ -149,7 +149,9 @@ export const TRANSLATIONS = {
             openTranscript: 'სუბტიტრების გახსნა',
             openTranscriptLoading: 'სუბტიტრების გახსნა...',
             error: 'შეცდომა',
-            freeNeuralTTS: 'Free Neural TTS (100% უფასო - 0 ტოკენი)'
+            freeNeuralTTS: 'Free Neural TTS (100% უფასო - 0 ტოკენი)',
+            verifiedSources: 'გადამოწმებული პირველწყაროები და მტკიცებულებები',
+            sources: 'პირველწყაროები'
         },
         settings: {
             title: 'პარამეტრები',
@@ -235,7 +237,12 @@ export const TRANSLATIONS = {
             dataManagement: 'მონაცემების მართვა',
             exportData: 'მონაცემების ექსპორტი (JSON)',
             importData: 'მონაცემების იმპორტი',
-            apiKeySaved: 'API გასაღები წარმატებით შეინახა!'
+            apiKeySaved: 'API გასაღები წარმატებით შეინახა!',
+            costCurrencyLabel: 'ხარჯის ვალუტა (DIEM / USD)',
+            costCurrencyAuto: '🔄 ავტომატური (თუ DIEM > 0: DIEM, სხვაგვარად USD)',
+            costCurrencyDiem: '💎 DIEM (დადებული VVV-ს დღიური ბალანსი)',
+            costCurrencyUsd: '💵 USD ($ დოლარი / წინასწარ შევსებული დეპოზიტი)',
+            costCurrencyHint: 'აირჩიეთ, როგორ გამოისახოს შეტყობინებების, ვებ-ძიებისა (0.01) და სურათების ხარჯი. ავტომატურ რეჟიმში Venice-ის პრიორიტეტის მიხედვით ჯერ იხარჯება DIEM.'
         },
         modelModal: {
             searchPlaceholder: 'მოძებნეთ 30+ Venice მოდელი (მაგ. reasoning, coder, grok)...',
@@ -555,7 +562,9 @@ export const TRANSLATIONS = {
             openTranscript: 'Open Transcript',
             openTranscriptLoading: 'Opening transcript...',
             error: 'Error',
-            freeNeuralTTS: 'Free Neural TTS (100% Free - 0 tokens)'
+            freeNeuralTTS: 'Free Neural TTS (100% Free - 0 tokens)',
+            verifiedSources: 'Verified Web Sources & Citations',
+            sources: 'Verified Sources'
         },
         settings: {
             title: 'Settings',
@@ -641,7 +650,12 @@ export const TRANSLATIONS = {
             dataManagement: 'Data Management',
             exportData: 'Export Data (JSON)',
             importData: 'Import Data',
-            apiKeySaved: 'API Key saved successfully!'
+            apiKeySaved: 'API Key saved successfully!',
+            costCurrencyLabel: 'Cost Display Currency (DIEM / USD)',
+            costCurrencyAuto: '🔄 Auto-Detect (DIEM if balance > 0, else USD)',
+            costCurrencyDiem: '💎 DIEM (Staked VVV Daily Allocation)',
+            costCurrencyUsd: '💵 USD ($ Dollar / Prepaid Deposit)',
+            costCurrencyHint: 'Choose how message tokens, web search ($0.01/0.01 DIEM), and image generation costs are displayed. In Auto mode, DIEM is displayed when available.'
         },
         modelModal: {
             searchPlaceholder: 'Search 30+ Venice models (e.g. reasoning, coder, opus)...',

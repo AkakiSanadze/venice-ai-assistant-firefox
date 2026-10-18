@@ -262,7 +262,8 @@ const DEFAULT_SETTINGS = {
     newModelEvents: [],
     language: 'ka',
     discoveryBaselineInitialized: false,
-    incognitoShortcut: 'alt-shift-n'
+    incognitoShortcut: 'alt-shift-n',
+    costCurrency: 'auto'
 };
 
 export const Settings = {
@@ -499,6 +500,21 @@ export const Settings = {
      */
     async setCachedBalance(balanceData) {
         return this.update({ cachedBalance: balanceData });
+    },
+
+    /**
+     * Get preferred cost currency ('auto' | 'diem' | 'usd')
+     */
+    async getCostCurrency() {
+        return this.get('costCurrency', 'auto');
+    },
+
+    /**
+     * Set preferred cost currency ('auto' | 'diem' | 'usd')
+     */
+    async setCostCurrency(currency) {
+        const val = ['auto', 'diem', 'usd'].includes(currency) ? currency : 'auto';
+        return this.update({ costCurrency: val });
     },
 
     /**

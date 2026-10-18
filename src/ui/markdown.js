@@ -4,6 +4,7 @@
  */
 
 import { createIcon } from './icons.js';
+import { t, getLanguage } from '../i18n/translations.js';
 
 export const Markdown = {
     /**
@@ -19,9 +20,113 @@ export const Markdown = {
     },
 
     /**
-     * Parse Markdown table block into safe responsive HTML
+     * Parse timestamp string into seconds
      */
-    parseTable(tableBlock = '') {
+    timeToSeconds(timeStr = '') {
+        if (!timeStr) return 0;
+        const parts = timeStr.trim().split(':').map(p => parseInt(p, 10));
+        if (parts.some(isNaN)) return 0;
+        if (parts.length === 2) {
+            return parts[0] * 60 + parts[1];
+        }
+        if (parts.length === 3) {
+            return parts[0] * 3600 + parts[1] * 60 + parts[2];
+        }
+        return 0;
+    },
+
+    /**
+     * Render [MM:SS] or [HH:MM:SS] timestamps as interactive buttons
+     */
+    renderTimestamps(text = '') {
+        if (!text) return '';
+        return text.replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\](?!\()/g, (match, timeStr) => {
+            const sec = this.timeToSeconds(timeStr);
+            return `<button type="button" class="yt-timestamp-btn" data-time="${sec}" title="ვიდეოს გადახვევა ${timeStr}-ზე">⏱ ${timeStr}</button>`;
+        });
+    },
+
+    /**
+     * Render Venice web search citations (^1^, ^1,2^, [^1]) as interactive badges
+     */
+    renderCitations(text = '', citations = []) {
+        if (!text) return '';
+
+        // Venice caret citation syntax: ^1^ or ^1,2^ or ^1, 2, 3^
+        let processed = text.replace(/\^(\d+(?:\s*,\s*\d+)*)\^/g, (match, inner) => {
+            const numbers = inner.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n));
+            if (numbers.length === 0) return match;
+
+            const badges = numbers.map(num => {
+                const cit = (citations && citations[num - 1]) ? citations[num - 1] : null;
+                if (cit && cit.url) {
+                    let domain = '';
+                    try {
+                        domain = new URL(cit.url).hostname.replace(/^www\./, '');
+                    } catch (e) {
+                        domain = '';
+                    }
+                    const titleText = cit.title ? `${cit.title}${domain ? ` (${domain})` : ''}` : (domain || cit.url);
+                    return `<a href="${this.escape(cit.url)}" target="_blank" rel="noopener noreferrer" class="citation-ref-badge" title="${this.escape(titleText)}"><sup>[${num}]</sup></a>`;
+                }
+                return `<sup class="citation-ref-fallback">[${num}]</sup>`;
+            });
+
+            return `<span class="citation-refs">${badges.join('')}</span>`;
+        });
+
+        // Also support bracket footnote syntax: [^1] or [^1^]
+        processed = processed.replace(/\[\^(\d+)\^?\]/g, (match, numStr) => {
+            const num = parseInt(numStr, 10);
+            if (isNaN(num)) return match;
+            const cit = (citations && citations[num - 1]) ? citations[num - 1] : null;
+            if (cit && cit.url) {
+                let domain = '';
+                try {
+                    domain = new URL(cit.url).hostname.replace(/^www\./, '');
+                } catch (e) {
+                    domain = '';
+                }
+                const titleText = cit.title ? `${cit.title}${domain ? ` (${domain})` : ''}` : (domain || cit.url);
+                return `<span class="citation-refs"><a href="${this.escape(cit.url)}" target="_blank" rel="noopener noreferrer" class="citation-ref-badge" title="${this.escape(titleText)}"><sup>[${num}]</sup></a></span>`;
+            }
+            return `<sup class="citation-ref-fallback">[${num}]</sup>`;
+        });
+
+        return processed;
+    },
+
+    /**
+     * Render inline markdown (bold, italic, code, links, timestamps, citations)
+     */
+    renderInline(text = '', citations = []) {
+        if (!text) return '';
+        let escaped = this.escape(text);
+
+        // 1. YouTube Timestamps
+        escaped = this.renderTimestamps(escaped);
+
+        // 1.5. Venice Web Search Citations
+        escaped = this.renderCitations(escaped, citations);
+
+        // 2. Bold & Italic
+        escaped = escaped.replace(/\*\*\*(.*?)\*\*\*/g, '<strong><em>$1</em></strong>');
+        escaped = escaped.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+        escaped = escaped.replace(/\*(.*?)\*/g, '<em>$1</em>');
+
+        // 3. Inline code
+        escaped = escaped.replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
+
+        // 4. Markdown Links [text](url)
+        escaped = escaped.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+
+        return escaped;
+    },
+
+    /**
+     * Parse Markdown table block into safe responsive HTML with inline markdown formatting
+     */
+    parseTable(tableBlock = '', citations = []) {
         const lines = tableBlock.trim().split('\n').map(l => l.trim());
         if (lines.length < 2) return tableBlock;
 
@@ -40,7 +145,7 @@ export const Markdown = {
         let html = '<div class="table-container"><table class="markdown-table"><thead><tr>';
         headers.forEach((h, i) => {
             const align = aligns[i] ? ` style="text-align:${aligns[i]}"` : '';
-            html += `<th${align}>${this.escape(h)}</th>`;
+            html += `<th${align}>${this.renderInline(h, citations)}</th>`;
         });
         html += '</tr></thead><tbody>';
 
@@ -49,7 +154,7 @@ export const Markdown = {
             html += '<tr>';
             parseRow(line).forEach((cell, i) => {
                 const align = aligns[i] ? ` style="text-align:${aligns[i]}"` : '';
-                html += `<td${align}>${this.escape(cell)}</td>`;
+                html += `<td${align}>${this.renderInline(cell, citations)}</td>`;
             });
             html += '</tr>';
         }
@@ -60,7 +165,7 @@ export const Markdown = {
     /**
      * Render full markdown to safe HTML
      */
-    render(text = '') {
+    render(text = '', citations = []) {
         if (!text) return '';
 
         let content = text;
@@ -108,12 +213,26 @@ export const Markdown = {
         const tableBlocks = [];
         content = content.replace(/(?:^|\n)(\|[^\n]+\|[ \t]*\n\|[ \t]*[:\-\s|]+[ \t]*\n(?:\|[^\n]+\|[ \t]*(?:\n|$))+)/g, (match, table) => {
             const index = tableBlocks.length;
-            tableBlocks.push(this.parseTable(table));
+            tableBlocks.push(this.parseTable(table, citations));
             return `\n__TABLE_BLOCK_${index}__\n`;
+        });
+
+        // 3.5. Process HTML Accordions (<details>...</details>) before escaping
+        const accordionBlocks = [];
+        content = content.replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, (match) => {
+            const index = accordionBlocks.length;
+            accordionBlocks.push(match);
+            return `\n__ACCORDION_BLOCK_${index}__\n`;
         });
 
         // 4. Escape remaining text
         content = this.escape(content);
+
+        // 4.5. Render YouTube Timestamps
+        content = this.renderTimestamps(content);
+
+        // 4.6. Render Venice Web Search Citations
+        content = this.renderCitations(content, citations);
 
         // 5. Headers (# -> h1..h4)
         content = content.replace(/^#### (.*$)/gim, '<h4>$1</h4>');
@@ -158,13 +277,18 @@ export const Markdown = {
             if (!p) return '';
             if (p.startsWith('<h') || p.startsWith('<ul>') || p.startsWith('<ol>') ||
                 p.startsWith('<blockquote>') || p.startsWith('<hr>') ||
-                p.startsWith('__CODE_BLOCK_') || p.startsWith('__TABLE_BLOCK_') || p.startsWith('__MATH_BLOCK_')) {
+                p.startsWith('__CODE_BLOCK_') || p.startsWith('__TABLE_BLOCK_') || p.startsWith('__MATH_BLOCK_') ||
+                p.startsWith('__ACCORDION_BLOCK_')) {
                 return p;
             }
             return `<p>${p.replace(/\n/g, '<br>')}</p>`;
         }).join('\n');
 
-        // 13. Restore Table, Math, and Code Blocks
+        // 13. Restore Accordions, Table, Math, and Code Blocks
+        content = content.replace(/__ACCORDION_BLOCK_(\d+)__/g, (match, index) => {
+            return accordionBlocks[Number(index)] || '';
+        });
+
         content = content.replace(/__TABLE_BLOCK_(\d+)__/g, (match, index) => {
             return tableBlocks[Number(index)] || '';
         });
@@ -201,6 +325,67 @@ export const Markdown = {
                     <pre>${formatted}</pre>
                 </div>
             </details>
+        `;
+    },
+
+    /**
+     * Render rich verified sources block for messages with webSearch citations
+     */
+    renderSourcesBlock(citations = []) {
+        if (!citations || !Array.isArray(citations) || citations.length === 0) {
+            return '';
+        }
+
+        const isKa = getLanguage() === 'ka';
+        const headerTitle = t('chat.verifiedSources') || (isKa ? 'გადამოწმებული პირველწყაროები და მტკიცებულებები' : 'Verified Web Sources & Citations');
+        const countBadge = `${citations.length}`;
+
+        let itemsHtml = '';
+        citations.forEach((cit, index) => {
+            if (!cit || !cit.url) return;
+            const num = index + 1;
+            let domain = '';
+            try {
+                domain = new URL(cit.url).hostname.replace(/^www\./, '');
+            } catch (e) {
+                domain = cit.url;
+            }
+
+            const title = cit.title ? this.escape(cit.title) : this.escape(domain || cit.url);
+            const snippet = cit.content ? `<div class="citation-source-snippet">${this.escape(cit.content.slice(0, 180))}${cit.content.length > 180 ? '...' : ''}</div>` : '';
+            const dateHtml = cit.date ? `<span class="citation-source-date">${this.escape(cit.date)}</span>` : '';
+
+            itemsHtml += `
+                <a href="${this.escape(cit.url)}" target="_blank" rel="noopener noreferrer" class="citation-source-item" title="${this.escape(cit.url)}">
+                    <span class="citation-source-index">${num}</span>
+                    <div class="citation-source-content">
+                        <div class="citation-source-top">
+                            <span class="citation-source-headline">${title}</span>
+                            <span class="citation-source-external">${createIcon('externalLink', 12)}</span>
+                        </div>
+                        <div class="citation-source-meta">
+                            <span class="citation-source-domain">${this.escape(domain)}</span>
+                            ${dateHtml ? `<span class="citation-source-dot">•</span>${dateHtml}` : ''}
+                        </div>
+                        ${snippet}
+                    </div>
+                </a>
+            `;
+        });
+
+        if (!itemsHtml) return '';
+
+        return `
+            <div class="citation-sources-box">
+                <div class="citation-sources-header">
+                    <span class="citation-sources-icon">${createIcon('globe', 14)}</span>
+                    <span class="citation-sources-title">${headerTitle}</span>
+                    <span class="citation-sources-count">${countBadge}</span>
+                </div>
+                <div class="citation-sources-list">
+                    ${itemsHtml}
+                </div>
+            </div>
         `;
     }
 };

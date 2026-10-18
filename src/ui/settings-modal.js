@@ -66,6 +66,17 @@ export class SettingsModal {
                         </div>
                     </div>
 
+                    <!-- Cost Currency Display Section -->
+                    <div class="setting-group">
+                        <label for="setting-cost-currency" class="setting-label" data-i18n="settings.costCurrencyLabel">${t('settings.costCurrencyLabel')}</label>
+                        <select id="setting-cost-currency" class="setting-select">
+                            <option value="auto" data-i18n="settings.costCurrencyAuto">${t('settings.costCurrencyAuto')}</option>
+                            <option value="diem" data-i18n="settings.costCurrencyDiem">${t('settings.costCurrencyDiem')}</option>
+                            <option value="usd" data-i18n="settings.costCurrencyUsd">${t('settings.costCurrencyUsd')}</option>
+                        </select>
+                        <span class="setting-hint" data-i18n="settings.costCurrencyHint">${t('settings.costCurrencyHint')}</span>
+                    </div>
+
                     <!-- Theme Section -->
                     <div class="setting-group">
                         <label class="setting-label" data-i18n="settings.appearanceTheme">${t('settings.appearanceTheme')}</label>
@@ -487,6 +498,7 @@ export class SettingsModal {
         this.imageStyleSelect = this.modalEl.querySelector('#setting-image-style');
         this.imageSafeModeToggle = this.modalEl.querySelector('#setting-image-safemode');
         this.incognitoShortcutSelect = this.modalEl.querySelector('#setting-incognito-shortcut');
+        this.costCurrencySelect = this.modalEl.querySelector('#setting-cost-currency');
         this.activeSidebarShortcutEl = this.modalEl.querySelector('#active-sidebar-shortcut');
         this.configureShortcutsBtn = this.modalEl.querySelector('#btn-configure-shortcuts');
         this.importInput = this.modalEl.querySelector('#import-backup-input');
@@ -825,6 +837,13 @@ export class SettingsModal {
             };
         }
 
+        if (this.costCurrencySelect) {
+            this.costCurrencySelect.onchange = async () => {
+                await Settings.update({ costCurrency: this.costCurrencySelect.value });
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
         // Export data
         this.modalEl.querySelector('#export-backup-btn').onclick = async () => {
             try {
@@ -1017,6 +1036,10 @@ export class SettingsModal {
 
         if (this.incognitoShortcutSelect) {
             this.incognitoShortcutSelect.value = settings.incognitoShortcut || 'alt-shift-n';
+        }
+
+        if (this.costCurrencySelect) {
+            this.costCurrencySelect.value = settings.costCurrency || 'auto';
         }
 
         // Populate Typography Settings

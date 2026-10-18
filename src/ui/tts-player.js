@@ -520,6 +520,10 @@ export class TTSPlayerController {
         // Clean standalone URLs
         text = text.replace(/https?:\/\/[^\s]+/g, 'link');
 
+        // Clean caret citations: ^1^, ^1,2^, [^1^], [^1]
+        text = text.replace(/\^[\d\s,]+\^/g, '');
+        text = text.replace(/\[\^[\d\s,]+\^?\]/g, '');
+
         // Clean markdown tables (pipes and headers)
         text = text.replace(/\|/g, ', ');
         text = text.replace(/-{3,}/g, ' ');

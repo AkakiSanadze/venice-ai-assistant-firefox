@@ -125,6 +125,7 @@ class VeniceAssistantApp {
                 await this.chat.syncAutoTTSFromSettings();
                 await this.chat.syncSuggestedQuestionsFromSettings();
                 await this.chat.syncIncognitoSettings();
+                await this.chat.updateCostCurrency();
                 veniceAPI.fetchModels(true);
                 this.balanceWidget?.fetchAndRender(true);
             },
@@ -164,6 +165,7 @@ class VeniceAssistantApp {
                 if (this.settingsModal && !this.settingsModal.modalEl.classList.contains('hidden')) {
                     this.settingsModal.updateApiKeyStatus(balanceData);
                 }
+                this.chat?.updateCostCurrency();
             },
             onOpenSettings: () => {
                 this.settingsModal?.open();

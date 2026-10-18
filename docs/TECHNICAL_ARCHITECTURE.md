@@ -1,158 +1,157 @@
-# Venice AI Assistant Chrome Extension - Technical Architecture
+# Venice AI Assistant Chrome Extension - Technical Architecture (v5.1.2)
 
-This document provides a comprehensive technical overview of the Venice AI Assistant Chrome Extension. It is intended for senior engineers and architects to understand the system's design, module interactions, data flow, and security posture.
+This document provides a comprehensive technical overview of the Venice AI Assistant Chrome Extension (v5.1.2). It is intended for senior engineers and architects to understand the system design, module interactions, data flow, security model, and performance characteristics.
 
-## 1. System Architecture
+---
 
-The extension follows a standard Manifest V3 architecture, utilizing a Service Worker for background tasks, Content Scripts for DOM interaction, and a Side Panel for the primary user interface.
+## 1. High-Level System Architecture
+
+The extension is architected as a pure ECMAScript Module (ESM) system adhering to Chrome Manifest V3 specifications. It consists of three primary execution contexts:
+
+1. **Native Side Panel UI (`app.js` & `src/ui/*`)**: Primary user interface hosted in Chrome's native Side Panel window.
+2. **Background Service Worker (`background.js`)**: Event-driven background process managing alarms, context menus, notifications, and CORS bypass.
+3. **Content Scripts (`content-script.js`)**: Isolated scripts injected into web pages to extract DOM articles, YouTube transcripts, and Twitter/X threads.
 
 ```mermaid
 graph TD
-    subgraph Browser Environment
-        App[Side Panel UI<br/>app.js & src/ui/*]
-        CS[Content Scripts<br/>content-script.js]
-        SW[Service Worker<br/>background.js]
-        Storage[(Chrome Local Storage<br/>src/storage/*)]
+    subgraph Browser Side Panel
+        App[app.js<br/>App Orchestrator] --> Chat[src/ui/chat.js<br/>Chat Controller]
+        App --> Balance[src/ui/balance-widget.js<br/>DIEM & Limits]
+        App --> Modals[src/ui/* Modals<br/>Models, Workflows, Images, Prompts, Prices, Settings]
+        Chat --> TTS[src/ui/tts-player.js<br/>Advanced Audio Player]
+        Chat --> MD[src/ui/markdown.js<br/>Streaming Markdown & Math]
     end
 
-    subgraph External Services
+    subgraph Chrome Storage & State
+        DB[(IndexedDB / src/storage/db.js)]
+        SettingsStore[(chrome.storage.local / src/storage/settings.js)]
+    end
+
+    subgraph Background Services
+        SW[background.js<br/>MV3 Service Worker]
+        Alarms[chrome.alarms<br/>Periodic Price Monitor]
+        Menus[chrome.contextMenus<br/>Selection Actions]
+    end
+
+    subgraph Web Page Context
+        CS[content-script.js<br/>DOM & Readability]
+        YT_DOM[YouTube DOM & TimedText]
+        Twitter_DOM[Twitter/X Thread DOM]
+    end
+
+    subgraph External APIs
         VeniceAPI[Venice AI API<br/>api.venice.ai]
-        YT[YouTube InnerTube API]
+        EdgeTTS[Microsoft Edge Neural TTS]
     end
 
-    App <-->|Messages| SW
-    App <-->|Messages| CS
-    App <-->|Read/Write| Storage
-    
-    SW <-->|Fetch| YT
-    App <-->|REST/SSE| VeniceAPI
-    CS -->|DOM Extraction| App
+    App <--> SettingsStore
+    Chat <--> DB
+    Chat <--> SW
+    Chat -->|Extract Context| CS
+    CS --> YT_DOM
+    CS --> Twitter_DOM
+    SW --> Alarms
+    SW --> Menus
+    Chat -->|Inference & Citations| VeniceAPI
+    TTS -->|Zero-Token Voice| EdgeTTS
 ```
 
-## 2. Module Breakdown
+---
 
-The system is modularized into clean ECMAScript Modules (ESM) under `src/` to separate concerns across UI rendering, state management, API communication, and DOM manipulation:
+## 2. Core Subsystems
 
-### Core Modules
+### 2.1 Multi-Tier Context Extraction Pipeline
+The `PageReader` orchestrates context gathering across multiple web modalities:
+- **Web Pages**: Content scripts clean DOM trees (removing ads, scripts, nav, footer) and extract readable article text.
+- **YouTube Transcripts (4-Tier Fallback)**:
+  1. *Tier 1 (Direct MAIN-World TimedText)*: Executes in the page context to directly fetch JSON3/XML caption tracks matching the target video ID without UI interaction (<200ms).
+  2. *Tier 2 (Visible DOM Segments)*: Scrapes rendered transcript elements (`transcript-segment-view-model`).
+  3. *Tier 3 (UI Interaction Simulation)*: Expands the description box, clicks the transcript button, and polls for segment elements (<1.5s).
+  4. *Tier 4 (Metadata Fallback)*: Extracts video title, author, and description if captions are unavailable.
+- **Browser PDF Tabs**: Detects `.pdf` URLs (both online and `file://`) and parses text using client-side PDF.js with 0ms in-memory caching.
+- **Twitter / X.com**: Dedicated extractors for focused tweets, parent threads, and replies.
+- **Multi-Tab Research**: Queries selected tabs via `chrome.tabs` and concatenates content into a single unified context payload.
 
-*   **`app.js` (Bootstrap):** The application entry point. Coordinates modals, initializes theme settings, and bootstraps the `ChatController`.
-*   **`src/ui/chat.js` (Chat Controller):** Manages user interactions, chat rendering, prompt pill actions, multimodal screenshot attachments, voice dictation, chat export, and Server-Sent Events (SSE) streaming.
-*   **`src/ui/` (Dialogs & Components):**
-    *   `model-modal.js`: Searchable model selector and favorites manager.
-    *   `prompt-modal.js`: Prompt manager (CRUD, reordering, JSON import/export, and defaults).
-    *   `image-modal.js`: Dedicated image generation studio.
-    *   `history-modal.js`: Searchable chat conversation history and session switcher.
-    *   `settings-modal.js`: User preferences, AI personas selector, API key configuration, and voice/theme settings.
-    *   `workflow-modal.js`: Reasoning Chains & Workflows configuration dialog.
-    *   `markdown.js`: Streaming markdown parser with GFM tables, math notation (`$$...$$`), syntax highlighting, and collapsible `<think>` blocks.
-    *   `icons.js`: Lightweight SVG icon factory.
-*   **`src/workflows/` (Reasoning Pipelines):**
-    *   `chain-runner.js`: `ChainRunner` orchestrator and `DEFAULT_WORKFLOWS` (Deep Research, Code Audit & Refactor, Translation & Localization).
-*   **`src/api/venice.js` (API Client):** Encapsulates communication with `api.venice.ai`. Handles streaming chat completions with multimodal vision support (`image_url`), live model discovery, image generation, and chunked Text-to-Speech (TTS).
-*   **`src/context/` (Extraction Engines):**
-    *   `page-reader.js`: Coordinates active page and multi-tab extraction with `content-script.js`.
-    *   `document-reader.js`: Client-side parsing of uploaded PDF (PDF.js) and DOCX (Mammoth.js) files.
-*   **`src/models/registry.js` (Model Registry):** Catalog of Venice AI models, categorizations (text, code, reasoning, image, tts), capabilities, and context limits.
-*   **`src/storage/` (State Managers):**
-    *   `db.js`: IndexedDB conversations store, message records, and token metrics.
-    *   `prompts.js`: 16 curated default prompts and custom user prompts.
-    *   `settings.js`: User configurations, AI persona definitions, and encrypted API key persistence.
-*   **`content-script.js` (DOM Interactor):** Injected into active tabs to extract main article text and YouTube transcripts (DOM, timedtext, InnerTube).
-*   **`background.js` (Service Worker):** Handles native side panel open behavior, context menus (`contextMenus`), and CORS bypass for YouTube InnerTube API requests.
-
-### Module Interaction Flow
-
+### 2.2 Hermes-Style Fact-Checking & Multi-Step Workflows
+Multi-step reasoning pipelines are managed by `ChainRunner` (`src/workflows/chain-runner.js`):
 ```mermaid
 sequenceDiagram
     participant User
-    participant App as app.js / chat.js
-    participant Page as src/context/page-reader.js
-    participant Content as content-script.js
-    participant API as src/api/venice.js
-    participant MD as src/ui/markdown.js
+    participant Chat as chat.js
+    participant Runner as chain-runner.js
+    participant API as venice.js (SSE)
+    participant Web as Venice Live Search
 
-    User->>App: Submit Prompt (with Page Context)
-    App->>Page: Request Page Content
-    Page->>Content: Query active tab DOM
-    Content-->>Page: Extracted Text / Transcript
-    Page-->>App: Consolidated Context
-    App->>API: streamChat(Prompt + Context)
-    loop Streaming Response
-        API-->>App: SSE Chunk
-        App->>MD: Render Markdown Chunk & Think Blocks
-        MD-->>App: Formatted HTML
-        App->>User: Live UI Update
+    User->>Chat: Run /factcheck or Personal Prompt
+    Chat->>Runner: run(Deep Research Workflow, Context)
+    
+    rect rgb(30, 35, 45)
+        Note over Runner,API: Step 1: Claim Extraction (webSearch: off)
+        Runner->>API: streamChat(Extract claims + timestamps + queries)
+        API-->>Runner: 5-8 Verifiable Claims with [MM:SS]
     end
-```
 
-## 3. API Integration (Venice AI API)
-
-The extension integrates heavily with the Venice AI API, primarily utilizing the `/chat/completions` endpoint for text generation.
-
-*   **Streaming (SSE):** Chat responses are streamed using Server-Sent Events. `venice-api.js` parses the stream, specifically handling `<think>` tags for reasoning models, separating the thought process from the final response.
-*   **Image Generation:** Utilizes the `/image/generate` endpoint.
-*   **Text-to-Speech (TTS):** Handles long text by chunking it (`TextChunker`), making multiple requests to the TTS endpoint, and concatenating the resulting audio blobs (`AudioConcatenator`) for seamless playback.
-
-## 4. Data Flow Diagrams
-
-### 4.1 Prompt Chain Execution
-
-Prompt chains allow for complex, multi-step workflows where the output of one step becomes the input for the next.
-
-```mermaid
-graph TD
-    Start((Start Chain)) --> Step1[Execute Step 1]
-    Step1 --> API1{Venice API}
-    API1 -- Success --> Parse1[Parse Output 1]
-    API1 -- Rate Limit --> Retry1[Exponential Backoff]
-    Retry1 --> API1
-    
-    Parse1 --> Inject[Inject {previous_output} into Step 2 Prompt]
-    Inject --> Step2[Execute Step 2]
-    Step2 --> API2{Venice API}
-    API2 -- Success --> Parse2[Parse Output 2]
-    
-    Parse2 --> End((End Chain / Final Output))
-```
-
-### 4.2 Multi-Tab Context Gathering
-
-The extension can gather context from multiple open tabs simultaneously.
-
-```mermaid
-sequenceDiagram
-    participant Sidebar as sidebar.js
-    participant Chrome as chrome.tabs
-    participant Tab1 as Content Script (Tab 1)
-    participant Tab2 as Content Script (Tab 2)
-
-    Sidebar->>Chrome: Query Selected Tabs
-    Chrome-->>Sidebar: Tab IDs
-    
-    par Extract Tab 1
-        Sidebar->>Tab1: Extract Content
-        Tab1-->>Sidebar: Content 1
-    and Extract Tab 2
-        Sidebar->>Tab2: Extract Content
-        Tab2-->>Sidebar: Content 2
+    rect rgb(35, 45, 55)
+        Note over Runner,Web: Step 2: Live Web Verification (webSearch: on)
+        Runner->>API: streamChat(Verify claims against live web)
+        API->>Web: Web Search Queries
+        Web-->>API: Live Search Results + Citations
+        API-->>Runner: Verified Evidence + Markdown Citations
     end
-    
-    Sidebar->>Sidebar: Aggregate Context
-    Sidebar->>Venice API: Send Prompt + Aggregated Context
+
+    rect rgb(30, 45, 35)
+        Note over Runner,Chat: Step 3: Executive Verdict & Synthesis
+        Runner->>API: streamChat(Synthesize verdicts, credibility score)
+        API-->>Runner: Final Structured Verdict Report
+    end
+
+    Runner-->>Chat: Render Collapsible Log Accordion + Verdict Report
+    Chat-->>User: Interactive Report with Clickable [MM:SS] YouTube Seek
 ```
 
-## 5. Extension Lifecycle
+### 2.3 Live Web Search Citations & Source Proof Box
+When `webSearch: true` is enabled:
+1. Venice AI streams text completions alongside structured `web_search_citations`.
+2. The SSE parser extracts citation metadata (title, URL, domain badge).
+3. `Markdown.js` renders a collapsible **Source Proof Box** above the response, providing direct source verification links.
 
-1.  **Installation/Update:** `manifest.json` is parsed. Service worker (`background.js`) is registered. Content scripts are injected into existing matching tabs.
-2.  **Activation:** User clicks the extension icon or uses the shortcut (`Ctrl+Shift+K` / `Cmd+Shift+K`).
-3.  **Initialization:** `sidebar.html` loads. `sidebar.js` initializes the `App` class, loads settings and history from `storage.js`, and establishes connection with the Web Worker (`markdown-worker.js`).
-4.  **Execution:** User interacts with the UI. Messages are passed between the Sidebar, Content Scripts, and Service Worker as needed. API calls are made to Venice AI.
-5.  **Suspension:** The Service Worker (`background.js`) goes idle after a period of inactivity to conserve resources, waking up when new messages are received. The Side Panel state is preserved as long as it remains open.
+### 2.4 DIEM & USD Dynamic Accounting
+- Daily allowance is calculated from staked VVV and inference key limits.
+- The assistant incorporates Venice's flat **$0.01 USD / 0.01 DIEM** web search fee into total turn and workflow calculations.
+- Cost display dynamically alternates between **DIEM** (when balance > 0) and **USD** (when depleted), with tooltip breakdowns revealing exact token vs. search splits.
 
-## 6. Security Considerations
+### 2.5 Dual TTS & Interactive Read-Along Studio
+- **Free Neural TTS**: Calls Edge Neural AI voices for studio-quality Georgian (`ka-GE-EkaNeural`, `ka-GE-GiorgiNeural`) and international speech at zero token cost.
+- **Sentence Read-Along**: `splitIntoSentences` protects abbreviations (Georgian and Latin), decimals, and URLs.
+- **Audio Concatenation**: Decodes multiple audio chunks into a seamless 16-bit PCM WAV blob via `AudioBuffer`, ensuring sample-accurate playback and timeline seeking.
 
-*   **API Key Storage:** The Venice API key is stored in `chrome.storage.local`. While accessible to the extension, it is isolated from web pages. It is *not* synced via `chrome.storage.sync` to prevent exposure across devices if the user's Google account is compromised.
-*   **Content Script Isolation:** Content scripts run in an "isolated world." They can read the DOM of the web page but cannot access the page's JavaScript variables or functions, preventing malicious scripts on the page from interfering with the extension or stealing the API key.
-*   **Cross-Origin Resource Sharing (CORS):** The Service Worker (`background.js`) is used to bypass CORS restrictions for specific tasks (like fetching YouTube transcripts via InnerTube) because background scripts have elevated privileges compared to content scripts or the side panel.
-*   **Content Security Policy (CSP):** The extension adheres to Manifest V3 CSP rules. Inline scripts and `eval()` are prohibited. The `print-page.html` uses a specific workaround (reading from `localStorage` and injecting) to allow printing dynamically generated HTML without violating CSP.
-*   **Sanitization:** While `markdown-renderer.js` converts markdown to HTML, care must be taken to ensure that any user-provided or AI-generated content is properly sanitized before being injected into the DOM via `innerHTML` to prevent Cross-Site Scripting (XSS) attacks within the extension's context.
+---
+
+## 3. Data Storage & Schema Architecture
+
+All user data remains strictly client-side:
+
+### IndexedDB (`src/storage/db.js`)
+- `conversations`: Stores conversation metadata, thread title, model ID, createdAt, updatedAt.
+- `messages`: Stores individual turns:
+  - `role`: `'user'` | `'assistant'` | `'system'`
+  - `content`: Raw markdown string
+  - `thinking`: Reasoning thought process (`<think>`)
+  - `citations`: Array of web citation objects (`{ title, url, domain }`)
+  - `metrics`: `{ tokens, cost, durationMs, speed, costCurrency }`
+  - `timestamp`: Message epoch timestamp
+
+### Chrome Local Storage (`src/storage/settings.js`)
+- Key: `'venice_settings_v3'`
+- Stores user preferences, API keys, AI personas, typography, favorites, and cached DIEM limits.
+- **Migration Engine**: Automatic versioned migrations guarantee schema integrity across extension upgrades.
+
+---
+
+## 4. Security & Privacy Posture
+
+1. **Content Script Isolation**: Content scripts execute in an isolated world and validate `sender.id === chrome.runtime.id` to prevent cross-origin message spoofing.
+2. **Direct HTTPS Connections**: All inference requests communicate strictly with `https://api.venice.ai/*` without intermediary proxies.
+3. **Zero Analytics / Telemetry**: No third-party analytics, tracking pixels, or remote scripts are bundled.
+4. **Credential Sanitation**: Backups generated via the Prompt Manager or Settings dialog strictly scrub API keys and secrets prior to serialization.
+5. **Zero-Trace Incognito**: Ephemeral sessions bypass IndexedDB and local storage entirely, holding conversation state in volatile memory.
