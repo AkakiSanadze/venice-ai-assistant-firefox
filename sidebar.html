@@ -41,6 +41,11 @@
             <circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>
           </svg>
         </button>
+        <button id="agent-mode-toggle" class="header-icon-btn" title="Autonomous Agent: Off" data-i18n-title="header.agentToggleOff">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="12" x="3" y="6" rx="2"/><path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M12 2v4"/><path d="M2 12h1"/><path d="M21 12h1"/><path d="M7 18v2"/><path d="M17 18v2"/>
+          </svg>
+        </button>
         <button id="new-chat-btn" class="header-icon-btn" title="New Chat (Ctrl+N)" data-i18n-title="header.newChat">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M5 12h14"/><path d="M12 5v14"/>
@@ -221,6 +226,14 @@
             <span class="pill-icon">⚡</span>
             <span class="pill-title" data-i18n="emptyState.summarize">Summarize Page / Video</span>
           </button>
+          <button class="suggestion-pill" data-action="council">
+            <span class="pill-icon">🏛️</span>
+            <span class="pill-title" data-i18n="emptyState.council">AI Council (/council)</span>
+          </button>
+          <button class="suggestion-pill" data-action="debate">
+            <span class="pill-icon">⚔️</span>
+            <span class="pill-title" data-i18n="emptyState.debate">AI Debate (/debate)</span>
+          </button>
           <button class="suggestion-pill" data-action="factcheck">
             <span class="pill-icon">🛡️</span>
             <span class="pill-title" data-i18n="emptyState.factcheck">Fact-Check Claims</span>
@@ -335,6 +348,18 @@
           </button>
         </div>
         <div class="slash-items-list">
+          <div class="slash-item" data-cmd="/council">
+            <span class="slash-tag">/council</span>
+            <span class="slash-desc" data-i18n="slashMenu.councilDesc">AI Council: Multi-expert parallel deliberation</span>
+          </div>
+          <div class="slash-item" data-cmd="/debate">
+            <span class="slash-tag">/debate</span>
+            <span class="slash-desc" data-i18n="slashMenu.debateDesc">AI Debate: Live adversarial clash between Pro & Con</span>
+          </div>
+          <div class="slash-item" data-cmd="/agent">
+            <span class="slash-tag">/agent</span>
+            <span class="slash-desc" data-i18n="slashMenu.agentDesc">Autonomous Agent: Multi-step browser & Venice tools</span>
+          </div>
           <div class="slash-item" data-cmd="/summary">
             <span class="slash-tag">/summary</span>
             <span class="slash-desc" data-i18n="slashMenu.summaryDesc">Summarize active webpage or YouTube video</span>
@@ -365,6 +390,65 @@
           </div>
         </div>
       </div>
+
+      <!-- Mode Selector Bar (Standard / Council / Debate) -->
+      <div id="chat-mode-selector-bar" class="chat-mode-selector-bar">
+        <button id="mode-tab-standard" class="mode-tab-btn active" data-mode="standard">
+          <span class="mode-tab-icon">💬</span>
+          <span class="mode-tab-label" data-i18n="modes.standard">Standard</span>
+        </button>
+        <button id="mode-tab-council" class="mode-tab-btn" data-mode="council">
+          <span class="mode-tab-icon">🏛️</span>
+          <span class="mode-tab-label" data-i18n="modes.council">Council</span>
+        </button>
+        <button id="mode-tab-debate" class="mode-tab-btn" data-mode="debate">
+          <span class="mode-tab-icon">⚔️</span>
+          <span class="mode-tab-label" data-i18n="modes.debate">Debate</span>
+        </button>
+      </div>
+
+      <!-- Council Mode Configuration Ribbon -->
+      <div id="council-config-bar" class="mode-config-bar hidden">
+        <div class="mode-config-row">
+          <span class="mode-config-label" data-i18n="modes.preset">პრესეტი:</span>
+          <select id="council-preset-select" class="mode-preset-select">
+            <option value="custom" selected>⚙️ საკუთარი გუნდი (Custom Models)</option>
+            <option value="executive-board">🏛️ სტრატეგიული კონსილიუმი</option>
+            <option value="code-audit-council">💻 პროგრამული აუდიტი</option>
+            <option value="scientific-research">🔬 სამეცნიერო საბჭო</option>
+            <option value="private-tee-council">🛡️ TEE დაცული საბჭო</option>
+          </select>
+          <button type="button" id="btn-configure-council" class="mode-config-btn" title="მოდელებისა და როლების მორგება">⚙️ მორგება</button>
+        </div>
+        <div id="council-members-preview" class="mode-members-preview"></div>
+      </div>
+
+      <!-- Debate Mode Configuration Ribbon -->
+      <div id="debate-config-bar" class="mode-config-bar hidden">
+        <div class="mode-config-row">
+          <span class="mode-config-label" data-i18n="modes.preset">პრესეტი:</span>
+          <select id="debate-preset-select" class="mode-preset-select">
+            <option value="custom" selected>⚙️ საკუთარი გუნდი (Custom Models)</option>
+            <option value="titans-clash">⚔️ ტიტანების დებატები</option>
+            <option value="tech-philosophical">🤖 ტექნოლოგიური მომავალი</option>
+            <option value="code-philosophy">💻 არქიტექტურული დაპირისპირება</option>
+          </select>
+          <button type="button" id="btn-configure-debate" class="mode-config-btn" title="მოდელებისა და როლების მორგება">⚙️ მორგება</button>
+          <div class="debate-rounds-wrap">
+            <span class="mode-config-label" data-i18n="modes.rounds">რაუნდები:</span>
+            <select id="debate-rounds-select" class="debate-rounds-select">
+              <option value="1">1</option>
+              <option value="2" selected>2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </div>
+        </div>
+        <div id="debate-debaters-preview" class="mode-members-preview"></div>
+      </div>
+
+
 
       <!-- Quick Prompt Buttons Toolbar -->
       <div id="prompt-toolbar-container" class="prompt-toolbar-container">

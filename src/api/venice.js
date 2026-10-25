@@ -9,6 +9,24 @@ import { Settings } from '../storage/settings.js';
 const OPEN_TAG = '<think>';
 const CLOSE_TAG = '</think>';
 
+export const VENICE_STYLE_PRESETS = [
+    "3D Model", "Analog Film", "Anime", "Cinematic", "Comic Book", "Craft Clay",
+    "Digital Art", "Enhance", "Fantasy Art", "Isometric Style", "Line Art",
+    "Lowpoly", "Neon Punk", "Origami", "Photographic", "Pixel Art", "Texture",
+    "Advertising", "Food Photography", "Real Estate", "Abstract", "Cubist",
+    "Graffiti", "Hyperrealism", "Impressionist", "Pointillism", "Pop Art",
+    "Psychedelic", "Renaissance", "Steampunk", "Surrealist", "Typography",
+    "Watercolor", "Fighting Game", "GTA", "Super Mario", "Minecraft", "Pokemon",
+    "Retro Arcade", "Retro Game", "RPG Fantasy Game", "Strategy Game",
+    "Street Fighter", "Legend of Zelda", "Architectural", "Disco", "Dreamscape",
+    "Dystopian", "Fairy Tale", "Gothic", "Grunge", "Horror", "Minimalist",
+    "Monochrome", "Nautical", "Space", "Stained Glass", "Techwear Fashion",
+    "Tribal", "Zentangle", "Collage", "Flat Papercut", "Kirigami", "Paper Mache",
+    "Paper Quilling", "Papercut Collage", "Papercut Shadow Box", "Stacked Papercut",
+    "Thick Layered Papercut", "Alien", "Film Noir", "HDR", "Long Exposure",
+    "Neon Noir", "Silhouette", "Tilt-Shift"
+];
+
 function getPartialTagLength(str, tag) {
     const max = Math.min(tag.length - 1, str.length);
     for (let len = max; len > 0; len--) {
@@ -21,6 +39,7 @@ export class VeniceAPI {
     constructor() {
         this.baseUrl = 'https://api.venice.ai/api/v1';
         this.currentController = null;
+        this.activeReader = null;
     }
 
     async getApiKey() {
@@ -142,12 +161,12 @@ export class VeniceAPI {
             const accessPermitted = Boolean(data.accessPermitted ?? true);
             const apiTier = data.apiTier || null;
 
-            // Attempt to retrieve full account USD deposit via /billing/balance
+            // Attempt to retrieve full account USD deposit via /billing/balance only if dedicated adminApiKey is present
             let accountDepositUsd = null;
             let hasAdminAccess = false;
             let needsAdminKey = true;
 
-            const keyForBilling = adminApiKey || apiKey;
+            const keyForBilling = adminApiKey && adminApiKey.trim();
             if (keyForBilling) {
                 try {
                     const billingResp = await fetch(`${this.baseUrl}/billing/balance`, {
@@ -202,10 +221,86 @@ export class VeniceAPI {
      * Stop active stream
      */
     stopStream() {
+        if (this.activeReader) {
+            try {
+                this.activeReader.cancel();
+            } catch (e) {
+                // ignore
+            }
+            this.activeReader = null;
+        }
         if (this.currentController) {
             this.currentController.abort();
             this.currentController = null;
         }
+    }
+
+    /**
+     * Non-streaming chat completion for autonomous agent steps & tool calls
+     */
+    async chatCompletion({
+        model = 'deepseek-v4-flash',
+        messages = [],
+        systemPrompt = '',
+        webSearch = false,
+        temperature = 0.2,
+        signal = null
+    }) {
+        const apiKey = await this.getApiKey();
+        if (!apiKey) {
+            throw new Error('Venice API Key is required. Please add it in Settings.');
+        }
+
+        const effectiveModel = (!model || model === 'default') ? 'deepseek-v4-flash' : model;
+
+        const formattedMessages = [];
+        if (systemPrompt && systemPrompt.trim()) {
+            formattedMessages.push({ role: 'system', content: systemPrompt.trim() });
+        }
+        for (const msg of messages) {
+            formattedMessages.push({
+                role: msg.role === 'system' ? 'system' : (msg.role === 'assistant' ? 'assistant' : 'user'),
+                content: msg.content
+            });
+        }
+
+        const payload = {
+            model: effectiveModel,
+            messages: formattedMessages,
+            stream: false,
+            temperature,
+            venice_parameters: {
+                enable_web_search: webSearch ? 'on' : 'off',
+                enable_web_citations: Boolean(webSearch),
+                include_venice_system_prompt: true,
+                strip_thinking_response: false
+            }
+        };
+
+        const res = await fetch(`${this.baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${apiKey}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(payload),
+            signal: signal || this.currentController?.signal
+        });
+
+        if (!res.ok) {
+            const errorData = await res.json().catch(() => ({}));
+            throw new Error(errorData.error?.message || `Venice API HTTP ${res.status}`);
+        }
+
+        const data = await res.json();
+        const content = data.choices?.[0]?.message?.content || '';
+        const citations = data.venice_parameters?.web_search_citations || [];
+        return {
+            content,
+            citations,
+            usage: data.usage,
+            cost: data.cost
+        };
     }
 
     /**
@@ -301,6 +396,7 @@ export class VeniceAPI {
             }
 
             const reader = response.body.getReader();
+            this.activeReader = reader;
             const decoder = new TextDecoder('utf-8');
             let buffer = '';
             let fullContent = '';
@@ -439,6 +535,7 @@ export class VeniceAPI {
             const totalDurationMs = Math.max(1, Math.round(endTime - startTime));
 
             this.currentController = null;
+            this.activeReader = null;
             onDone({
                 fullContent,
                 thinkingContent,
@@ -495,9 +592,13 @@ export class VeniceAPI {
             payload.negative_prompt = negativePrompt.trim();
         }
 
-        // Style preset (only include if valid and not none/raw)
+        // Style preset (validate case-insensitively against Venice official style presets)
         if (style && style !== 'none' && style !== 'raw') {
-            payload.style_preset = style;
+            const clean = String(style).trim().toLowerCase();
+            const matched = VENICE_STYLE_PRESETS.find(s => s.toLowerCase() === clean);
+            if (matched) {
+                payload.style_preset = matched;
+            }
         }
 
         // Safe mode (Venice safe_mode: true blurs adult content, false disables safe mode)
@@ -511,10 +612,10 @@ export class VeniceAPI {
 
         if (supportsAspect) {
             // Aspect-ratio models: MUST NOT pass width or height (e.g. Qwen, Flux 2, Grok)
-            payload.aspect_ratio = aspectRatio || modelMeta.defaultAspectRatio || '1:1';
+            payload.aspect_ratio = aspectRatio || modelMeta?.defaultAspectRatio || '1:1';
 
             // Resolution tiers (1K, 2K, 4K) if supported
-            if (supportsResolutions && resolution) {
+            if (supportsResolutions && resolution && modelMeta?.resolutions?.includes(resolution)) {
                 payload.resolution = resolution;
             }
         } else {

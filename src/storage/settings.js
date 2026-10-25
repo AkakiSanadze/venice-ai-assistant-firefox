@@ -263,10 +263,43 @@ const DEFAULT_SETTINGS = {
     language: 'ka',
     discoveryBaselineInitialized: false,
     incognitoShortcut: 'alt-shift-n',
-    costCurrency: 'auto'
+    costCurrency: 'auto',
+    agentModel: 'llama-3.3-70b',
+    agentConfirmBudget: true,
+    agentMaxSteps: 5,
+    agentBudgetCap: 0.05,
+
+    // AI Council Custom Configuration
+    councilActivePreset: 'custom',
+    councilChairman: 'deepseek-v3.2',
+    councilMember1: 'deepseek-v4-flash',
+    councilMember2: 'llama-3.3-70b',
+    councilMember3: 'kimi-k2-thinking',
+    councilMember1Role: 'მთავარი ანალიტიკოსი & ლოგიკოსი',
+    councilMember2Role: 'სტრატეგი & ორგანიზაციული ლიდერი',
+    councilMember3Role: 'კრიტიკოსი & რისკების შემფასებელი',
+    councilChairmanRole: 'კონსილიუმის თავმჯდომარე & მთავარი სინთეზატორი',
+
+    // AI Debate Custom Configuration
+    debateActivePreset: 'custom',
+    debateHost: 'deepseek-v4-flash',
+    debatePro: 'deepseek-v3.2',
+    debateCon: 'llama-3.3-70b',
+    debateHostRole: 'მიუკერძოებელი მოდერატორი & მასპინძელი',
+    debateProRole: 'მომხრე / დამცველი (PRO)',
+    debateConRole: 'ოპონენტი / კრიტიკოსი (CON)',
+    debateDefaultRounds: 2
 };
 
+let _cachedSettings = null;
+
 export const Settings = {
+    /**
+     * Get synchronous cached settings snapshot
+     */
+    getCached() {
+        return _cachedSettings ? { ...DEFAULT_SETTINGS, ..._cachedSettings } : { ...DEFAULT_SETTINGS };
+    },
     /**
      * Get effective system prompt combining active persona and custom instructions
      */
@@ -338,6 +371,7 @@ export const Settings = {
                     chrome.storage.local.set({ [SETTINGS_KEY]: merged });
                 }
 
+                _cachedSettings = merged;
                 resolve(merged);
             });
         });
@@ -364,6 +398,7 @@ export const Settings = {
     async update(partial) {
         const current = await this.getAll();
         const updated = { ...current, ...partial };
+        _cachedSettings = updated;
         return new Promise((resolve) => {
             chrome.storage.local.set({ [SETTINGS_KEY]: updated }, () => {
                 resolve(updated);

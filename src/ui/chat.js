@@ -15,8 +15,12 @@ import { createIcon, getBrandLogo } from './icons.js';
 import { estimateTokens, calculateCost, calculateCostBreakdown, formatTokens, formatCost, formatSpeed, formatDuration } from '../utils/tokens.js';
 import { PromptStorage } from '../storage/prompts.js';
 import { ChainRunner, getWorkflows } from '../workflows/chain-runner.js';
+import { runAgentTask } from '../agent/agent-engine.js';
 import { ttsPlayer } from './tts-player.js';
 import { t, getLanguage, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
+import { CouncilEngine } from '../modes/council-engine.js';
+import { DebateEngine } from '../modes/debate-engine.js';
+import { COUNCIL_PRESETS, DEBATE_PRESETS, getCouncilPreset, getDebatePreset } from '../modes/presets.js';
 
 export const SUPPORTED_VOICE_LANGUAGES = [
     { code: 'ka-GE', label: 'KA', name: 'ქართული', flag: '🇬🇪', placeholder: 'გისმენთ... ისაუბრეთ ქართულად' },
@@ -57,6 +61,17 @@ export class ChatController {
         this.isIncognito = false;
         this.incognitoShortcut = 'alt-shift-n';
         this.activeCostCurrency = 'USD';
+        this.isAgentMode = false;
+        this.agentAbortController = null;
+        this.selectedSlashIndex = 0;
+
+        // AI Council & AI Debate Engine State
+        this.chatMode = 'standard'; // 'standard' | 'council' | 'debate'
+        this.councilEngine = new CouncilEngine();
+        this.debateEngine = new DebateEngine();
+        this.councilPresetId = 'custom';
+        this.debatePresetId = 'custom';
+        this.debateRounds = 2;
 
         this.cacheDOM();
         this.bindEvents();
@@ -87,6 +102,7 @@ export class ChatController {
         this.modelBadgeEl = document.getElementById('active-model-badge');
         this.quickFavoritesEl = document.getElementById('quick-favorites-bar');
         this.webSearchBtn = document.getElementById('web-search-toggle');
+        this.agentModeBtn = document.getElementById('agent-mode-toggle');
         this.newChatBtn = document.getElementById('new-chat-btn');
         this.newChatMenu = document.getElementById('new-chat-menu');
         this.menuNewNormalChat = document.getElementById('menu-new-normal-chat');
@@ -131,6 +147,21 @@ export class ChatController {
         if (this.ttsPlayerBar) {
             ttsPlayer.init(this.ttsPlayerBar);
         }
+
+        // Council & Debate Mode Elements
+        this.modeSelectorBar = document.getElementById('chat-mode-selector-bar');
+        this.modeTabStandard = document.getElementById('mode-tab-standard');
+        this.modeTabCouncil = document.getElementById('mode-tab-council');
+        this.modeTabDebate = document.getElementById('mode-tab-debate');
+        this.councilConfigBar = document.getElementById('council-config-bar');
+        this.councilPresetSelect = document.getElementById('council-preset-select');
+        this.btnConfigureCouncil = document.getElementById('btn-configure-council');
+        this.councilMembersPreview = document.getElementById('council-members-preview');
+        this.debateConfigBar = document.getElementById('debate-config-bar');
+        this.debatePresetSelect = document.getElementById('debate-preset-select');
+        this.btnConfigureDebate = document.getElementById('btn-configure-debate');
+        this.debateRoundsSelect = document.getElementById('debate-rounds-select');
+        this.debateDebatersPreview = document.getElementById('debate-debaters-preview');
     }
 
     bindEvents() {
@@ -223,13 +254,85 @@ export class ChatController {
             Settings.update({ webSearchEnabled: this.webSearchEnabled });
         };
 
+        // Agent Mode toggle
+        if (this.agentModeBtn) {
+            this.agentModeBtn.onclick = () => {
+                this.toggleAgentMode();
+            };
+        }
+
         // Send & Stop
         this.sendBtn.onclick = () => this.handleSend();
         this.stopBtn.onclick = () => this.stopGeneration();
 
-        // YouTube Timestamp Click Delegation -> Seek active YouTube video
+        // Chat Mode Selector (Standard / Council / Debate)
+        if (this.modeTabStandard) this.modeTabStandard.onclick = () => this.setMode('standard');
+        if (this.modeTabCouncil) this.modeTabCouncil.onclick = () => this.setMode('council');
+        if (this.modeTabDebate) this.modeTabDebate.onclick = () => this.setMode('debate');
+
+        // Mode preset dropdowns
+        if (this.councilPresetSelect) {
+            this.councilPresetSelect.onchange = async (e) => {
+                this.councilPresetId = e.target.value;
+                await Settings.update({ councilActivePreset: this.councilPresetId });
+                await this.renderCouncilPreview();
+            };
+        }
+        if (this.btnConfigureCouncil) {
+            this.btnConfigureCouncil.onclick = async () => {
+                this.councilPresetId = 'custom';
+                if (this.councilPresetSelect) this.councilPresetSelect.value = 'custom';
+                await Settings.update({ councilActivePreset: 'custom' });
+                await this.renderCouncilPreview();
+                if (this.onSettingsClick) this.onSettingsClick('#setting-group-council');
+            };
+        }
+        if (this.debatePresetSelect) {
+            this.debatePresetSelect.onchange = async (e) => {
+                this.debatePresetId = e.target.value;
+                await Settings.update({ debateActivePreset: this.debatePresetId });
+                await this.renderDebatePreview();
+            };
+        }
+        if (this.btnConfigureDebate) {
+            this.btnConfigureDebate.onclick = async () => {
+                this.debatePresetId = 'custom';
+                if (this.debatePresetSelect) this.debatePresetSelect.value = 'custom';
+                await Settings.update({ debateActivePreset: 'custom' });
+                await this.renderDebatePreview();
+                if (this.onSettingsClick) this.onSettingsClick('#setting-group-debate');
+            };
+        }
+        if (this.debateRoundsSelect) {
+            this.debateRoundsSelect.onchange = (e) => {
+                this.debateRounds = parseInt(e.target.value, 10) || 2;
+            };
+        }
+
+        // Inline Session Controls & YouTube Timestamp Click Delegation on chatContainer
         if (this.chatContainer) {
             this.chatContainer.addEventListener('click', async (e) => {
+                const sessionBtn = e.target.closest('.session-ctrl-btn');
+                if (sessionBtn) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const action = sessionBtn.dataset.action;
+                    if (action === 'pause-debate') {
+                        if (this.debateEngine) {
+                            if (this.debateEngine.isPaused) {
+                                this.debateEngine.resume();
+                                sessionBtn.textContent = '⏸️ Pause';
+                            } else {
+                                this.debateEngine.pause();
+                                sessionBtn.textContent = '▶️ Resume';
+                            }
+                        }
+                    } else if (action === 'stop-debate' || action === 'stop-council') {
+                        this.stopGeneration();
+                    }
+                    return;
+                }
+
                 const btn = e.target.closest('.yt-timestamp-btn');
                 if (!btn) return;
                 e.preventDefault();
@@ -278,6 +381,31 @@ export class ChatController {
 
         // Input keydown
         this.messageInput.addEventListener('keydown', (e) => {
+            // When slash menu is open, handle Arrow navigation and Enter selection
+            if (this.slashMenu && !this.slashMenu.classList.contains('hidden')) {
+                const visibleItems = Array.from(this.slashMenu.querySelectorAll('.slash-item')).filter(el => el.style.display !== 'none');
+                if (visibleItems.length > 0) {
+                    if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        this.selectedSlashIndex = (this.selectedSlashIndex + 1) % visibleItems.length;
+                        this.updateSlashMenuSelection(visibleItems);
+                        return;
+                    } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        this.selectedSlashIndex = (this.selectedSlashIndex - 1 + visibleItems.length) % visibleItems.length;
+                        this.updateSlashMenuSelection(visibleItems);
+                        return;
+                    } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+                        e.preventDefault();
+                        const selectedItem = visibleItems[this.selectedSlashIndex] || visibleItems[0];
+                        if (selectedItem) {
+                            selectedItem.click();
+                        }
+                        return;
+                    }
+                }
+            }
+
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 this.handleSend();
@@ -579,6 +707,12 @@ export class ChatController {
                 } else if (action === 'factcheck') {
                     this.pageContextExplicitlyRemoved = false;
                     this.runWorkflow('deep-research');
+                } else if (action === 'council') {
+                    this.setMode('council');
+                    this.messageInput.focus();
+                } else if (action === 'debate') {
+                    this.setMode('debate');
+                    this.messageInput.focus();
                 }
             };
         });
@@ -619,6 +753,13 @@ export class ChatController {
         this.updateWebSearchUI();
         this.updateModelUI();
         this.renderQuickFavorites();
+
+        this.councilPresetId = settings.councilActivePreset || 'custom';
+        this.debatePresetId = settings.debateActivePreset || 'custom';
+        if (this.councilPresetSelect) this.councilPresetSelect.value = this.councilPresetId;
+        if (this.debatePresetSelect) this.debatePresetSelect.value = this.debatePresetId;
+        await this.renderCouncilPreview();
+        await this.renderDebatePreview();
         await this.renderPromptButtons();
         this.voiceLang = settings.voiceLang || 'ka-GE';
         this.updateVoiceLangUI();
@@ -991,14 +1132,88 @@ export class ChatController {
         });
 
         if (visibleCount > 0) {
+            this.selectedSlashIndex = 0;
+            const visibleItems = Array.from(items).filter(el => el.style.display !== 'none');
+            this.updateSlashMenuSelection(visibleItems);
             this.slashMenu.classList.remove('hidden');
         } else {
             this.slashMenu.classList.add('hidden');
         }
     }
 
+    updateSlashMenuSelection(visibleItems = []) {
+        visibleItems.forEach((el, idx) => {
+            if (idx === this.selectedSlashIndex) {
+                el.classList.add('selected');
+                el.scrollIntoView({ block: 'nearest' });
+            } else {
+                el.classList.remove('selected');
+            }
+        });
+    }
+
+    async toggleAgentMode(forcedState = null) {
+        const nextState = forcedState !== null ? Boolean(forcedState) : !this.isAgentMode;
+        if (forcedState !== null && nextState === this.isAgentMode) return;
+
+        this.isAgentMode = nextState;
+
+        if (this.isAgentMode) {
+            // Automatically activate and show Web Search indicator when Agent Mode is enabled
+            this._preAgentWebSearchState = this.webSearchEnabled;
+            if (!this.webSearchEnabled) {
+                this.webSearchEnabled = true;
+                this.updateWebSearchUI();
+            }
+        } else {
+            // Restore previous Web Search state when Agent Mode is turned off
+            if (this._preAgentWebSearchState !== undefined) {
+                this.webSearchEnabled = this._preAgentWebSearchState;
+                this.updateWebSearchUI();
+                delete this._preAgentWebSearchState;
+            }
+        }
+
+        if (this.agentModeBtn) {
+            this.agentModeBtn.classList.toggle('active', this.isAgentMode);
+            this.agentModeBtn.title = this.isAgentMode ? t('header.agentToggleOn') : t('header.agentToggleOff');
+        }
+        if (this.messageInput) {
+            if (this.isAgentMode) {
+                const settings = await Settings.getAll().catch(() => ({}));
+                const agentModel = settings.agentModel || 'llama-3.3-70b';
+                const modelName = agentModel === 'current'
+                    ? (this.currentModelId)
+                    : (modelRegistry.getModel(agentModel)?.name || agentModel);
+                this.messageInput.placeholder = `🤖 [${modelName}] · ${t('input.agentPlaceholder') || 'დამავალეთ კვლევა, შედარება ან ამოცანა...'}`;
+            } else if (this.isIncognito) {
+                this.messageInput.placeholder = t('input.incognitoPlaceholder');
+            } else {
+                this.messageInput.placeholder = t('input.placeholder');
+            }
+        }
+    }
+
     applySlashCommand(cmd) {
-        if (cmd === '/image') {
+        if (cmd === '/council') {
+            this.setMode('council');
+            this.messageInput.value = '';
+            if (this.slashMenu) this.slashMenu.classList.add('hidden');
+            this.messageInput.focus();
+            return;
+        } else if (cmd === '/debate') {
+            this.setMode('debate');
+            this.messageInput.value = '';
+            if (this.slashMenu) this.slashMenu.classList.add('hidden');
+            this.messageInput.focus();
+            return;
+        } else if (cmd === '/agent') {
+            this.toggleAgentMode(true);
+            this.messageInput.value = '';
+            if (this.slashMenu) this.slashMenu.classList.add('hidden');
+            this.messageInput.focus();
+            return;
+        } else if (cmd === '/image') {
             if (this.onOpenImageStudio) {
                 this.onOpenImageStudio();
             } else {
@@ -1439,6 +1654,16 @@ export class ChatController {
             `;
         }
 
+        // AI Council Message
+        if (msg.isCouncil && msg.councilData) {
+            return this.renderCouncilMessageHTML(msg, index);
+        }
+
+        // AI Debate Message
+        if (msg.isDebate && msg.debateData) {
+            return this.renderDebateMessageHTML(msg, index);
+        }
+
         // Assistant Message
         const model = (msg.isImage || msg.imageMeta)
             ? (modelRegistry.getImageModel(msg.modelUsed) || { name: 'Venice Image' })
@@ -1496,10 +1721,76 @@ export class ChatController {
                 </div>
             `;
         } else {
+            let agentHtml = '';
+            if (msg.agentSteps && msg.agentSteps.length > 0) {
+                const maxStep = msg.agentSteps.reduce((max, s) => Math.max(max, s.stepIndex || 1), 1);
+                const stepsHtml = msg.agentSteps.map(step => {
+                    let itemHtml = '';
+                    if (step.type === 'thought' || step.thought) {
+                        const thoughtText = step.thought || (step.type === 'thought' ? step.thought : '');
+                        if (thoughtText) {
+                            itemHtml += `
+                                <div class="agent-step-item">
+                                    <div class="agent-step-title">💭 ${t('agent.thought') || 'Thought'} (${step.stepIndex || 1})</div>
+                                    <div class="agent-step-thought">${Markdown.escape(thoughtText)}</div>
+                                </div>
+                            `;
+                        }
+                    }
+                    if (step.type === 'action' || step.action) {
+                        const tool = step.tool || step.action?.tool;
+                        const args = step.args || step.action?.args;
+                        if (tool) {
+                            itemHtml += `
+                                <div class="agent-step-item">
+                                    <div class="agent-step-title">🛠️ ${t('agent.toolCall') || 'Tool Call'}: <code>${Markdown.escape(tool)}</code></div>
+                                    <div class="agent-step-output">${Markdown.escape(JSON.stringify(args, null, 2))}</div>
+                                </div>
+                            `;
+                        }
+                    }
+                    if (step.type === 'observation' || step.observation || step.output) {
+                        const tool = step.tool || step.action?.tool || '';
+                        const obs = step.output !== undefined ? step.output : step.observation;
+                        if (obs !== undefined && obs !== null) {
+                            let obsContent = '';
+                            if (tool === 'generate_image') {
+                                try {
+                                    const parsed = typeof obs === 'string' ? JSON.parse(obs) : obs;
+                                    if (parsed.imageUrl) {
+                                        obsContent += `<div class="agent-image-preview"><img src="${parsed.imageUrl}" alt="Generated Artwork" class="agent-image-thumbnail" /></div>`;
+                                    }
+                                } catch (_) {}
+                            }
+                            const obsDisplay = typeof obs === 'string' ? obs : JSON.stringify(obs, null, 2);
+                            obsContent += `<div class="agent-step-output">${Markdown.escape(obsDisplay.slice(0, 1000))}</div>`;
+                            itemHtml += `
+                                <div class="agent-step-item">
+                                    <div class="agent-step-title">✓ ${t('agent.observation') || 'Observation'} ${tool ? `(<code>${Markdown.escape(tool)}</code>)` : ''}</div>
+                                    ${obsContent}
+                                </div>
+                            `;
+                        }
+                    }
+                    return itemHtml;
+                }).join('');
+
+                const completedLabel = t('status.agentCompleted') || '✓ Agent Completed';
+                const formattedLabel = completedLabel.startsWith('✓') ? completedLabel : `✓ ${completedLabel}`;
+                agentHtml = `
+                    <details class="agent-process-details">
+                        <summary>
+                            <span class="agent-status-label">${formattedLabel} (${maxStep} ${t('agent.step') || 'steps'})</span>
+                        </summary>
+                        <div class="agent-steps-list">${stepsHtml}</div>
+                    </details>
+                `;
+            }
+
             const cleanContent = this.cleanSuggestionsFromText(msg.content);
             const markdownHtml = cleanContent ? Markdown.render(cleanContent, msg.citations) : statusHtml;
             const sourcesHtml = (msg.citations && msg.citations.length > 0) ? Markdown.renderSourcesBlock(msg.citations) : '';
-            bodyHtml = markdownHtml + sourcesHtml;
+            bodyHtml = agentHtml + markdownHtml + sourcesHtml;
         }
 
         let metricsHtml = '';
@@ -1803,7 +2094,37 @@ export class ChatController {
     }
 
     async handleSend() {
-        if (this.isGenerating || this.isProcessing) return;
+        if (this.isGenerating || this.isProcessing) {
+            // If active debate is running, allow user to inject an intervention directly from the main input
+            if (this.chatMode === 'debate' && this.debateEngine && this.debateEngine.isRunning) {
+                const interventionText = this.messageInput.value.trim();
+                if (interventionText) {
+                    this.messageInput.value = '';
+                    this.messageInput.style.height = 'auto';
+                    this.debateEngine.injectUserComment(interventionText);
+
+                    const isKa = getLanguage() === 'ka';
+                    const activeDebateMsg = this.currentConversation?.messages?.findLast(m => m.isDebate);
+                    if (activeDebateMsg && activeDebateMsg.debateData) {
+                        const tIdx = activeDebateMsg.debateData.turns.length;
+                        activeDebateMsg.debateData.turns.push({
+                            round: this.debateEngine.currentRound || 1,
+                            phase: 'intervention',
+                            speaker: isKa ? 'თქვენ (ჩარევა)' : 'You (Intervention)',
+                            position: 'INTERVENTION',
+                            role: isKa ? 'მომხმარებლის შეკითხვა / რეპლიკა' : 'User Remark',
+                            content: interventionText,
+                            isStreaming: false
+                        });
+                        this._updateDebateTurnDOM(activeDebateMsg, tIdx);
+                        this.scrollToBottom(true);
+                    }
+                    this.showToast(isKa ? '💬 თქვენი რეპლიკა გაიგზავნა დებატების მონაწილეებთან!' : '💬 Remark sent to debaters!', 'info');
+                    return;
+                }
+            }
+            return;
+        }
 
         // Stop any active TTS audio when sending a new message
         ttsPlayer.stopAndClose();
@@ -1856,6 +2177,37 @@ export class ChatController {
             this.isProcessing = false;
             this.pageContextExplicitlyRemoved = false;
             await this.runWorkflow('deep-research', customQuery);
+            return;
+        }
+
+        // Check for Autonomous Agent Mode (/agent command or Agent Mode active)
+        if (this.isAgentMode || rawInput === '/agent' || rawInput.startsWith('/agent ') || rawInput.startsWith('/agent')) {
+            if (this.slashMenu) this.slashMenu.classList.add('hidden');
+            const agentPrompt = rawInput.replace(/^\/agent\s*/i, '').trim();
+            this.isProcessing = false;
+            await this.handleAgentSession(agentPrompt);
+            return;
+        }
+
+        // Check for Council Mode or /council command
+        if (this.chatMode === 'council' || rawInput === '/council' || rawInput.startsWith('/council ') || rawInput.startsWith('/council')) {
+            if (this.slashMenu) this.slashMenu.classList.add('hidden');
+            const councilTopic = rawInput.replace(/^\/council\s*/i, '').trim();
+            this.messageInput.value = '';
+            this.messageInput.style.height = 'auto';
+            this.isProcessing = false;
+            await this.handleCouncilSession(councilTopic);
+            return;
+        }
+
+        // Check for Debate Mode or /debate command
+        if (this.chatMode === 'debate' || rawInput === '/debate' || rawInput.startsWith('/debate ') || rawInput.startsWith('/debate')) {
+            if (this.slashMenu) this.slashMenu.classList.add('hidden');
+            const debateTopic = rawInput.replace(/^\/debate\s*/i, '').trim();
+            this.messageInput.value = '';
+            this.messageInput.style.height = 'auto';
+            this.isProcessing = false;
+            await this.handleDebateSession(debateTopic);
             return;
         }
 
@@ -2031,12 +2383,35 @@ You must critically evaluate and verify all factual claims in this request again
             systemPrompt = systemPrompt ? `${systemPrompt}\n${factCheckInstruction}` : factCheckInstruction.trim();
         }
 
-        // Prepare messages for API
-        const apiMessages = this.currentConversation.messages.slice(0, -1).map(m => ({
-            role: m.role,
-            content: m.role === 'user' && m === userMsg ? fullPrompt : m.content,
-            images: m.images || (m === userMsg && attachedImages.length > 0 ? attachedImages : undefined)
-        }));
+        // Prepare messages for API (serializing Council and Debate sessions for context continuity)
+        const apiMessages = this.currentConversation.messages.slice(0, -1).map(m => {
+            let content = m.content;
+            if (m.isCouncil && m.councilData) {
+                let councilTxt = `[AI Council Deliberation: ${m.councilData.topic}]\n`;
+                for (const mem of m.councilData.members) {
+                    if (mem.content) councilTxt += `\n### Expert: ${mem.modelName} (${mem.role})\n${mem.content}\n`;
+                }
+                if (m.councilData.chairman?.content) {
+                    councilTxt += `\n### Chairman Verdict & Synthesis (${m.councilData.chairman.modelName}):\n${m.councilData.chairman.content}\n`;
+                }
+                content = councilTxt.trim();
+            } else if (m.isDebate && m.debateData) {
+                let debateTxt = `[AI Debate: ${m.debateData.topic}]\n`;
+                for (const turn of m.debateData.turns) {
+                    if (turn.content) debateTxt += `\n### [${turn.position}] ${turn.speaker} (${turn.role}):\n${turn.content}\n`;
+                }
+                if (m.content && !debateTxt.includes(m.content)) {
+                    debateTxt += `\n### Host Final Summary & Verdict:\n${m.content}\n`;
+                }
+                content = debateTxt.trim();
+            }
+
+            return {
+                role: m.role,
+                content: m.role === 'user' && m === userMsg ? fullPrompt : content,
+                images: m.images || (m === userMsg && attachedImages.length > 0 ? attachedImages : undefined)
+            };
+        });
 
         await veniceAPI.streamChat({
             model: this.currentModelId,
@@ -2169,6 +2544,445 @@ You must critically evaluate and verify all factual claims in this request again
         });
     }
 
+    promptAgentBudgetConfirmation({ prompt, modelId, maxSteps, budgetCap }) {
+        return new Promise((resolve) => {
+            const isKa = getLanguage() === 'ka';
+            const effectiveModelId = modelId === 'current' ? this.currentModelId : modelId;
+            const regModel = modelRegistry.getModel(effectiveModelId);
+            const modelName = modelId === 'current'
+                ? (isKa ? `🔄 მიმდინარე ჩათის მოდელი (${regModel?.name || this.currentModelId})` : `🔄 Active Chat Model (${regModel?.name || this.currentModelId})`)
+                : (regModel?.name || modelId);
+
+            const pricing = regModel?.pricing || { input: 0.50, output: 2.00 };
+            const inRate = pricing.input !== undefined ? pricing.input : 0.50;
+            const outRate = pricing.output !== undefined ? pricing.output : 2.00;
+
+            const estInputTokens = maxSteps * 1200;
+            const estOutputTokens = maxSteps * 400;
+            const estTokenCost = (estInputTokens * inRate + estOutputTokens * outRate) / 1_000_000;
+            const minCost = estTokenCost * 0.75;
+            const maxCost = (estTokenCost * 1.4) + 0.01;
+
+            const modalOverlay = document.createElement('div');
+            modalOverlay.className = 'agent-confirm-modal-overlay';
+
+            modalOverlay.innerHTML = `
+                <div class="agent-confirm-dialog" role="dialog" aria-modal="true">
+                    <div class="agent-confirm-header">
+                        <div class="agent-confirm-title-wrap">
+                            <span class="agent-confirm-icon">🤖</span>
+                            <div>
+                                <h3 class="agent-confirm-title">${t('agent.confirmTitle') || 'Confirm Autonomous Agent Task & Budget'}</h3>
+                                <p class="agent-confirm-subtitle">${t('agent.confirmSubtitle') || 'Verify selected model and estimated budget before execution'}</p>
+                            </div>
+                        </div>
+                        <button type="button" class="agent-confirm-close-btn" id="btn-agent-confirm-close">✕</button>
+                    </div>
+
+                    <div class="agent-confirm-body">
+                        <!-- Prompt Preview Card -->
+                        <div class="agent-confirm-section">
+                            <label class="agent-confirm-label">${t('agent.confirmPrompt') || 'Task Description'}:</label>
+                            <div class="agent-confirm-prompt-card">${Markdown.escape(prompt)}</div>
+                        </div>
+
+                        <!-- Configured Model & Rates -->
+                        <div class="agent-confirm-section">
+                            <label class="agent-confirm-label">${t('agent.confirmModel') || 'Agent Model'}:</label>
+                            <div class="agent-confirm-model-info" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; background: rgba(139, 92, 246, 0.1); border: 1px solid rgba(139, 92, 246, 0.25); border-radius: 8px;">
+                                <strong style="color: var(--text-primary); font-size: 13px;">${modelName}</strong>
+                                <span style="font-family: var(--font-mono, monospace); color: #38bdf8; font-size: 11.5px;">In: $${inRate.toFixed(2)} · Out: $${outRate.toFixed(2)} / 1M</span>
+                            </div>
+                        </div>
+
+                        <!-- Budget & Safeguard Breakdown Card -->
+                        <div class="agent-confirm-breakdown-card">
+                            <div class="agent-budget-row">
+                                <span class="agent-budget-key">${t('agent.confirmMaxSteps') || 'Max Steps'}:</span>
+                                <span class="agent-budget-val"><strong>${maxSteps} ${t('agent.step') || 'steps'}</strong></span>
+                            </div>
+                            <div class="agent-budget-row">
+                                <span class="agent-budget-key">${t('agent.confirmBudget') || 'Estimated Cost'}:</span>
+                                <span class="agent-budget-val">~$${minCost.toFixed(4)} - $${maxCost.toFixed(4)} USD</span>
+                            </div>
+                            <div class="agent-budget-row">
+                                <span class="agent-budget-key">${isKa ? 'ბიუჯეტის ჭერი (Budget Cap):' : 'Budget Cap:'}</span>
+                                <span class="agent-budget-val agent-budget-highlight">$${Number(budgetCap).toFixed(3)} USD</span>
+                            </div>
+                            <div class="agent-budget-hint">
+                                🛡️ ${isKa ? 'აგენტი ავტომატურად ჩერდება მიზნის მიღწევისთანავე ან ბიუჯეტის ლიმიტზე და შეაჯამებს პასუხს.' : 'Agent automatically synthesizes results once the goal is met or the budget ceiling is reached.'}
+                            </div>
+                        </div>
+
+                        <!-- Don't ask again toggle -->
+                        <div class="agent-confirm-toggle-row">
+                            <label class="agent-confirm-checkbox-label">
+                                <input type="checkbox" id="agent-confirm-dont-ask" />
+                                <span>${t('agent.confirmDontAskAgain') || "Don't ask again (remember my choice)"}</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="agent-confirm-footer">
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-agent-confirm-cancel">${t('agent.cancelBtn') || 'Cancel'}</button>
+                        <button type="button" class="btn btn-primary btn-sm btn-agent-start" id="btn-agent-confirm-start">${t('agent.confirmBtn') || '🚀 Confirm & Run Agent'}</button>
+                    </div>
+                </div>
+            `;
+
+            document.body.appendChild(modalOverlay);
+
+            const closeDialog = (result) => {
+                modalOverlay.remove();
+                document.removeEventListener('keydown', onKeyDown);
+                resolve(result);
+            };
+
+            const dontAskChk = modalOverlay.querySelector('#agent-confirm-dont-ask');
+
+            modalOverlay.querySelector('#btn-agent-confirm-close').onclick = () => closeDialog({ confirmed: false });
+            modalOverlay.querySelector('#btn-agent-confirm-cancel').onclick = () => closeDialog({ confirmed: false });
+            modalOverlay.onclick = (e) => {
+                if (e.target === modalOverlay) closeDialog({ confirmed: false });
+            };
+
+            modalOverlay.querySelector('#btn-agent-confirm-start').onclick = () => {
+                closeDialog({
+                    confirmed: true,
+                    dontAskAgain: dontAskChk?.checked || false
+                });
+            };
+
+            const onKeyDown = (e) => {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    closeDialog({ confirmed: false });
+                } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || e.target === modalOverlay.querySelector('#btn-agent-confirm-start'))) {
+                    e.preventDefault();
+                    closeDialog({
+                        confirmed: true,
+                        dontAskAgain: dontAskChk?.checked || false
+                    });
+                }
+            };
+            document.addEventListener('keydown', onKeyDown);
+        });
+    }
+
+    async handleAgentSession(rawPrompt) {
+        if (this.isGenerating || this.isProcessing) return;
+
+        const userPrompt = (rawPrompt || '').replace(/^\/agent\s*/i, '').trim();
+        if (!userPrompt && this.attachedFiles.length === 0) {
+            this.toggleAgentMode(true);
+            return;
+        }
+
+        // Ensure Agent Mode and Web Search visual indicators are active
+        if (!this.isAgentMode) {
+            this.toggleAgentMode(true);
+        } else if (!this.webSearchEnabled) {
+            this.webSearchEnabled = true;
+            this.updateWebSearchUI();
+        }
+
+        const settings = await Settings.getAll();
+        const agentConfirmBudget = settings.agentConfirmBudget !== false;
+        const selectedAgentModel = settings.agentModel || 'llama-3.3-70b';
+        const agentMaxSteps = Math.max(1, Math.min(25, Number(settings.agentMaxSteps) || 5));
+        const agentBudgetCap = Math.max(0.005, Math.min(2.0, Number(settings.agentBudgetCap) || 0.05));
+
+        if (agentConfirmBudget) {
+            const confirmation = await this.promptAgentBudgetConfirmation({
+                prompt: userPrompt,
+                modelId: selectedAgentModel,
+                maxSteps: agentMaxSteps,
+                budgetCap: agentBudgetCap
+            });
+
+            if (!confirmation || !confirmation.confirmed) {
+                // User cancelled confirmation, keep message in input
+                return;
+            }
+
+            if (confirmation.dontAskAgain) {
+                await Settings.update({ agentConfirmBudget: false });
+            }
+        }
+
+        const effectiveModel = selectedAgentModel === 'current' ? this.currentModelId : selectedAgentModel;
+
+        this.isProcessing = true;
+        this.isGenerating = true;
+        this.agentAbortController = new AbortController();
+
+        const attachedFilesCopy = [...this.attachedFiles];
+        this.messageInput.value = '';
+        this.messageInput.style.height = 'auto';
+        this.attachedFiles = [];
+        this.renderContextBar();
+        this.updateActionButtons(true);
+
+        // Pre-fetch or verify active browser page context (e.g., YouTube transcript)
+        let pageContextToUse = this.pageContext;
+        if (!this.pageContextExplicitlyRemoved) {
+            try {
+                const activeTab = await PageReader.getActiveTab();
+                if (activeTab && PageReader.detectPageType(activeTab.url) === 'youtube') {
+                    const ytContext = await PageReader.extractContext({ autoOpenTranscript: true });
+                    if (ytContext && ytContext.available) {
+                        this.pageContext = ytContext;
+                        pageContextToUse = ytContext;
+                        this.renderContextBar();
+                    }
+                } else if (!this.pageContext && activeTab) {
+                    const pageCtx = await PageReader.extractContext();
+                    if (pageCtx && pageCtx.available) {
+                        this.pageContext = pageCtx;
+                        pageContextToUse = pageCtx;
+                        this.renderContextBar();
+                    }
+                }
+            } catch (tabErr) {
+                console.warn('[ChatController] Active tab check before agent session:', tabErr);
+            }
+        }
+
+        const contextParts = [];
+        if (pageContextToUse && pageContextToUse.available && pageContextToUse.content) {
+            contextParts.push(`--- Active Browser Page Context (${pageContextToUse.title}) ---\nURL: ${pageContextToUse.url || ''}\nType: ${pageContextToUse.type || 'webpage'}\n\nContent:\n${pageContextToUse.content}`);
+        }
+        for (const file of attachedFilesCopy) {
+            if (file.text) {
+                contextParts.push(`--- Attached File (${file.name}) ---\n${file.text}`);
+            }
+        }
+        const initialContext = contextParts.join('\n\n');
+
+        const userMsg = {
+            role: 'user',
+            content: userPrompt || (attachedFilesCopy.length > 0 ? `[Attached ${attachedFilesCopy.map(f => f.name).join(', ')}]` : '')
+        };
+        this.currentConversation.messages.push(userMsg);
+
+        if (this.currentConversation.messages.length === 1) {
+            this.currentConversation.title = userPrompt.slice(0, 35) || t('status.newChatTitle');
+        }
+
+        const assistantMsgIndex = this.currentConversation.messages.length;
+        const assistantMsg = {
+            role: 'assistant',
+            content: '',
+            isAgent: true,
+            agentSteps: [],
+            statusText: t('status.agentRunning') || '🤖 Autonomous Agent running...',
+            modelUsed: effectiveModel
+        };
+        this.currentConversation.messages.push(assistantMsg);
+
+        this.renderMessages();
+        this.scrollToBottom();
+
+        if (!this.isIncognito) {
+            await db.saveConversation(this.currentConversation);
+            await Settings.setActiveConversationId(this.currentConversation.id);
+        }
+
+        const assistantEl = this.chatContainer.querySelector(`.assistant-message[data-idx="${assistantMsgIndex}"]`);
+        const bodyEl = assistantEl?.querySelector('.message-body');
+
+        if (!bodyEl) {
+            this.isProcessing = false;
+            this.isGenerating = false;
+            this.updateActionButtons(false);
+            return;
+        }
+
+        bodyEl.innerHTML = `
+            <details class="agent-process-details" open>
+                <summary>
+                    <span class="status-spinner"></span>
+                    <span class="agent-status-label">${t('status.agentRunning') || '🤖 Autonomous Agent running...'}</span>
+                </summary>
+                <div class="agent-steps-list"></div>
+            </details>
+            <div class="agent-final-content message-content"></div>
+        `;
+
+        const detailsEl = bodyEl.querySelector('.agent-process-details');
+        const summaryEl = detailsEl?.querySelector('summary');
+        const statusLabel = detailsEl?.querySelector('.agent-status-label');
+        const stepsList = detailsEl?.querySelector('.agent-steps-list');
+        const finalContentEl = bodyEl.querySelector('.agent-final-content');
+
+        const agentSteps = [];
+
+        const onStepUpdate = async (event) => {
+            if (event.type === 'thinking') {
+                if (statusLabel) {
+                    statusLabel.textContent = `🤖 ${t('agent.step') || 'Step'} ${event.stepIndex}/${event.maxSteps}: Reasoning & planning tools...`;
+                }
+            } else if (event.type === 'thought') {
+                const thoughtItem = document.createElement('div');
+                thoughtItem.className = 'agent-step-item';
+                thoughtItem.innerHTML = `
+                    <div class="agent-step-title">💭 ${t('agent.thought') || 'Thought'} (${event.stepIndex})</div>
+                    <div class="agent-step-thought">${Markdown.escape(event.thought)}</div>
+                `;
+                stepsList?.appendChild(thoughtItem);
+                agentSteps.push(event);
+                this.scrollToBottom();
+            } else if (event.type === 'action') {
+                const actionItem = document.createElement('div');
+                actionItem.className = 'agent-step-item';
+                actionItem.innerHTML = `
+                    <div class="agent-step-title">🛠️ ${t('agent.toolCall') || 'Tool Call'}: <code>${Markdown.escape(event.tool)}</code></div>
+                    <div class="agent-step-output">${Markdown.escape(JSON.stringify(event.args, null, 2))}</div>
+                `;
+                stepsList?.appendChild(actionItem);
+                agentSteps.push(event);
+                this.scrollToBottom();
+            } else if (event.type === 'observation') {
+                const obsItem = document.createElement('div');
+                obsItem.className = 'agent-step-item';
+                let obsContent = '';
+                if (event.tool === 'generate_image') {
+                    try {
+                        const parsed = typeof event.output === 'string' ? JSON.parse(event.output) : event.output;
+                        if (parsed.imageUrl) {
+                            obsContent += `<div class="agent-image-preview"><img src="${parsed.imageUrl}" alt="Generated Artwork" class="agent-image-thumbnail" /></div>`;
+                        }
+                    } catch (_) {}
+                }
+                const obsDisplay = typeof event.output === 'string' ? event.output : JSON.stringify(event.output, null, 2);
+                obsContent += `<div class="agent-step-output">${Markdown.escape(obsDisplay.slice(0, 1000))}</div>`;
+
+                obsItem.innerHTML = `
+                    <div class="agent-step-title">✓ ${t('agent.observation') || 'Observation'} (<code>${Markdown.escape(event.tool)}</code>)</div>
+                    ${obsContent}
+                `;
+                stepsList?.appendChild(obsItem);
+                agentSteps.push(event);
+                this.scrollToBottom();
+            } else if (event.type === 'synthesizing') {
+                if (statusLabel) {
+                    statusLabel.textContent = event.message || '✨ Synthesizing final answer from observations...';
+                }
+            } else if (event.type === 'budget_limit') {
+                if (statusLabel) {
+                    statusLabel.textContent = `🛡️ Budget limit reached ($${event.currentCost.toFixed(3)}). Synthesizing answer...`;
+                }
+            }
+        };
+
+        const agentStartTime = Date.now();
+        let agentResult = null;
+
+        try {
+            agentResult = await runAgentTask({
+                model: effectiveModel,
+                userPrompt,
+                conversationHistory: this.currentConversation.messages.slice(0, -2),
+                initialContext,
+                onStepUpdate,
+                signal: this.agentAbortController?.signal,
+                maxSteps: agentMaxSteps,
+                budgetCap: agentBudgetCap
+            });
+
+            if (agentResult.success) {
+                const spinner = summaryEl?.querySelector('.status-spinner');
+                if (spinner) spinner.remove();
+                if (statusLabel) {
+                    const isKa = getLanguage() === 'ka';
+                    const capNote = agentResult.budgetCapReached
+                        ? (isKa ? ' · 🛡️ მიაღწია ბიუჯეტის ჭერს' : ' · 🛡️ Budget cap reached')
+                        : '';
+                    const totalStepCount = (agentResult.steps || []).length || agentSteps.reduce((max, s) => Math.max(max, s.stepIndex || 1), 1);
+                    const completedLabel = t('status.agentCompleted') || '✓ Agent Completed';
+                    const formattedLabel = completedLabel.startsWith('✓') ? completedLabel : `✓ ${completedLabel}`;
+                    statusLabel.textContent = `${formattedLabel} (${totalStepCount} ${t('agent.step') || 'steps'}${capNote})`;
+                }
+                detailsEl?.removeAttribute('open');
+
+                const renderedFinal = Markdown.render(agentResult.finalAnswer || '');
+                if (finalContentEl) {
+                    finalContentEl.innerHTML = renderedFinal;
+                }
+
+                assistantMsg.content = agentResult.finalAnswer || '';
+                assistantMsg.agentSteps = agentSteps.length > 0 ? agentSteps : (agentResult.steps || []);
+                delete assistantMsg.statusText;
+            } else {
+                const spinner = summaryEl?.querySelector('.status-spinner');
+                if (spinner) spinner.remove();
+                if (statusLabel) {
+                    statusLabel.textContent = `❌ ${agentResult.error || 'Agent execution failed'}`;
+                }
+                if (finalContentEl) {
+                    finalContentEl.innerHTML = `<div class="text-error" style="padding: 8px 0; color: #ef4444;">${Markdown.escape(agentResult.error || 'Agent encountered an error')}</div>`;
+                }
+                assistantMsg.content = `Error: ${agentResult.error}`;
+                assistantMsg.agentSteps = agentSteps.length > 0 ? agentSteps : (agentResult.steps || []);
+                delete assistantMsg.statusText;
+            }
+
+            // Compute and attach complete metrics
+            const promptTokens = agentResult.metrics?.promptTokens || estimateTokens(userPrompt);
+            const completionTokens = agentResult.metrics?.completionTokens || estimateTokens(assistantMsg.content || '');
+            const totalTokens = promptTokens + completionTokens;
+            const effectiveDurationMs = agentResult.metrics?.durationMs || (Date.now() - agentStartTime) || 1200;
+            const speed = effectiveDurationMs > 0 ? (completionTokens / (effectiveDurationMs / 1000)) : 0;
+            const costDetails = calculateCostBreakdown(
+                effectiveModel,
+                promptTokens,
+                completionTokens,
+                agentResult.metrics?.cost > 0 ? agentResult.metrics.cost : null,
+                0,
+                { searchCount: agentResult.metrics?.searchCount || 0 }
+            );
+
+            assistantMsg.metrics = {
+                promptTokens,
+                completionTokens,
+                cachedTokens: 0,
+                totalTokens,
+                speed,
+                durationMs: effectiveDurationMs,
+                cost: costDetails.totalCost,
+                tokenCost: costDetails.tokenCost,
+                searchCost: costDetails.searchCost,
+                searchCount: costDetails.searchCount
+            };
+        } catch (err) {
+            const spinner = summaryEl?.querySelector('.status-spinner');
+            if (spinner) spinner.remove();
+            if (statusLabel) {
+                statusLabel.textContent = `❌ Error: ${err.message}`;
+            }
+            if (finalContentEl) {
+                finalContentEl.innerHTML = `<div class="text-error" style="padding: 8px 0; color: #ef4444;">${Markdown.escape(err.message)}</div>`;
+            }
+            assistantMsg.content = `Error: ${err.message}`;
+            delete assistantMsg.statusText;
+        } finally {
+            this.isGenerating = false;
+            this.isProcessing = false;
+            this.agentAbortController = null;
+            this.updateActionButtons(false);
+            delete assistantMsg.statusText;
+
+            // Render complete card including metrics bar and bind actions
+            this.renderMessages();
+            this.bindMessageActionEvents();
+
+            if (!this.isIncognito) {
+                await db.saveConversation(this.currentConversation).catch(() => {});
+            }
+            this.scrollToBottom();
+        }
+    }
+
     async handleImageGeneration(prompt, options = {}) {
         if (!prompt) return;
 
@@ -2283,9 +3097,9 @@ You must critically evaluate and verify all factual claims in this request again
         ttsPlayer.stopAndClose();
         if (this.isProcessing) {
             this.isProcessing = false;
-            // Pop the pending placeholder assistant message if it was still empty
+            // Pop the pending placeholder assistant message if it was still empty (never pop council or debate sessions)
             const lastMsg = this.currentConversation?.messages[this.currentConversation.messages.length - 1];
-            if (lastMsg && lastMsg.role === 'assistant' && !lastMsg.content && !lastMsg.thinking) {
+            if (lastMsg && lastMsg.role === 'assistant' && !lastMsg.isCouncil && !lastMsg.isDebate && !lastMsg.content && !lastMsg.thinking) {
                 this.currentConversation.messages.pop();
                 this.renderMessages();
             }
@@ -2294,6 +3108,16 @@ You must critically evaluate and verify all factual claims in this request again
         if (this.chainRunner) {
             this.chainRunner.cancel();
         }
+        if (this.councilEngine) {
+            this.councilEngine.cancel();
+        }
+        if (this.debateEngine) {
+            this.debateEngine.cancel();
+        }
+        if (this.agentAbortController) {
+            this.agentAbortController.abort();
+            this.agentAbortController = null;
+        }
         this.isGenerating = false;
         this.updateActionButtons(false);
 
@@ -2301,10 +3125,17 @@ You must critically evaluate and verify all factual claims in this request again
             const lastMsg = this.currentConversation.messages[this.currentConversation.messages.length - 1];
             if (lastMsg && lastMsg.role === 'assistant') {
                 delete lastMsg.statusText;
-                if (!lastMsg.content && !lastMsg.thinking) {
-                    this.currentConversation.messages.pop();
-                    this.renderMessages();
+                if (lastMsg.isCouncil && lastMsg.councilData) {
+                    lastMsg.councilData.members.forEach(m => { m.isStreaming = false; });
+                    if (lastMsg.councilData.chairman) lastMsg.councilData.chairman.isStreaming = false;
                 }
+                if (lastMsg.isDebate && lastMsg.debateData) {
+                    lastMsg.debateData.turns.forEach(t => { t.isStreaming = false; });
+                }
+                if (!lastMsg.isCouncil && !lastMsg.isDebate && !lastMsg.content && !lastMsg.thinking) {
+                    this.currentConversation.messages.pop();
+                }
+                this.renderMessages();
             }
             if (!this.isIncognito) {
                 db.saveConversation(this.currentConversation).catch(() => {});
@@ -2313,16 +3144,32 @@ You must critically evaluate and verify all factual claims in this request again
     }
 
     updateActionButtons(isStreaming) {
+        document.body.classList.toggle('is-generating', Boolean(isStreaming));
+
         if (isStreaming) {
             this.sendBtn.classList.add('hidden');
             this.stopBtn.classList.remove('hidden');
             const pills = this.promptButtonsContainer?.querySelectorAll('.prompt-pill');
             if (pills) pills.forEach(p => p.classList.add('disabled'));
+
+            if (this.chatMode === 'debate') {
+                this.messageInput.placeholder = getLanguage() === 'ka' 
+                    ? '💬 ჩაერთეთ დებატებში თქვენი შეკითხვით ან რეპლიკით (Enter)...'
+                    : '💬 Intervene in debate with your question or remark (Enter)...';
+            }
         } else {
             this.sendBtn.classList.remove('hidden');
             this.stopBtn.classList.add('hidden');
             const pills = this.promptButtonsContainer?.querySelectorAll('.prompt-pill');
             if (pills) pills.forEach(p => p.classList.remove('disabled'));
+
+            if (this.chatMode === 'debate') {
+                this.messageInput.placeholder = t('modes.debatePlaceholder') || '⚔️ [AI Debate] State a proposition or topic for adversarial debate...';
+            } else if (this.chatMode === 'council') {
+                this.messageInput.placeholder = t('modes.councilPlaceholder') || '🏛️ [AI Council] Enter complex question or strategic decision...';
+            } else {
+                this.messageInput.placeholder = t('input.placeholder') || 'Ask anything, type / for commands, or drop files...';
+            }
         }
     }
 
@@ -2369,8 +3216,13 @@ You must critically evaluate and verify all factual claims in this request again
         await this.handleSend();
     }
 
-    scrollToBottom() {
-        this.chatContainer.scrollTop = this.chatContainer.scrollHeight;
+    scrollToBottom(force = false) {
+        if (!this.chatContainer) return;
+        const threshold = 180;
+        const isNearBottom = this.chatContainer.scrollHeight - this.chatContainer.scrollTop - this.chatContainer.clientHeight <= threshold;
+        if (force || isNearBottom) {
+            this.chatContainer.scrollTop = this.chatContainer.scrollHeight;
+        }
     }
 
     async updateContextMeter() {
@@ -2839,30 +3691,14 @@ You must critically evaluate and verify all factual claims in this request again
         const filename = `${title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}_${cleanDate}`;
 
         if (format === 'copy-markdown') {
-            let md = `# ${title}\n\n*Exported from Venice AI Assistant on ${new Date().toLocaleString()}*\n\n---\n\n`;
-            for (const msg of this.currentConversation.messages) {
-                const role = msg.role === 'user' ? 'User' : (msg.modelUsed || 'Assistant');
-                md += `### ${role}\n\n`;
-                if (msg.thinking) {
-                    md += `> **Reasoning:**\n> ${msg.thinking.replace(/\n/g, '\n> ')}\n\n`;
-                }
-                md += `${msg.content}\n\n`;
-            }
+            const md = this.generateMarkdownExport(this.currentConversation);
             await navigator.clipboard.writeText(md);
             alert('Full conversation copied to clipboard as Markdown!');
             return;
         }
 
         if (format === 'download-md') {
-            let md = `# ${title}\n\n*Exported from Venice AI Assistant on ${new Date().toLocaleString()}*\n\n---\n\n`;
-            for (const msg of this.currentConversation.messages) {
-                const role = msg.role === 'user' ? 'User' : (msg.modelUsed || 'Assistant');
-                md += `### ${role}\n\n`;
-                if (msg.thinking) {
-                    md += `> **Reasoning:**\n> ${msg.thinking.replace(/\n/g, '\n> ')}\n\n`;
-                }
-                md += `${msg.content}\n\n`;
-            }
+            const md = this.generateMarkdownExport(this.currentConversation);
             this.triggerFileDownload(`${filename}.md`, md, 'text/markdown');
             return;
         }
@@ -3337,6 +4173,880 @@ You must critically evaluate and verify all factual claims in this request again
             }
         }
         return questions.slice(0, 3);
+    }
+
+    // =========================================================================
+    // AI Council & AI Debate Mode Management & Handlers
+    // =========================================================================
+
+    setMode(mode = 'standard') {
+        this.chatMode = mode;
+
+        if (this.modeTabStandard) this.modeTabStandard.classList.toggle('active', mode === 'standard');
+        if (this.modeTabCouncil) this.modeTabCouncil.classList.toggle('active', mode === 'council');
+        if (this.modeTabDebate) this.modeTabDebate.classList.toggle('active', mode === 'debate');
+
+        if (this.councilConfigBar) this.councilConfigBar.classList.toggle('hidden', mode !== 'council');
+        if (this.debateConfigBar) this.debateConfigBar.classList.toggle('hidden', mode !== 'debate');
+
+        if (mode === 'council') {
+            this.renderCouncilPreview();
+            this.messageInput.placeholder = t('modes.councilPlaceholder') || '🏛️ [AI Council] Present a complex issue for multi-expert deliberation...';
+        } else if (mode === 'debate') {
+            this.renderDebatePreview();
+            this.messageInput.placeholder = t('modes.debatePlaceholder') || '⚔️ [AI Debate] State a proposition or topic for adversarial debate...';
+        } else {
+            this.messageInput.placeholder = this.isIncognito ? t('input.incognitoPlaceholder') : t('input.placeholder');
+        }
+    }
+
+    async syncModePresetsFromSettings() {
+        const settings = await Settings.getAll();
+        this.councilPresetId = settings.councilActivePreset || 'custom';
+        this.debatePresetId = settings.debateActivePreset || 'custom';
+        if (this.councilPresetSelect) this.councilPresetSelect.value = this.councilPresetId;
+        if (this.debatePresetSelect) this.debatePresetSelect.value = this.debatePresetId;
+        await this.renderCouncilPreview();
+        await this.renderDebatePreview();
+    }
+
+    async renderCouncilPreview() {
+        if (!this.councilMembersPreview) return;
+        const lang = getLanguage();
+        const isKa = lang === 'ka';
+        const settings = await Settings.getAll();
+        const preset = getCouncilPreset(this.councilPresetId, settings);
+
+        const chairmanName = modelRegistry.getModel(preset.chairman.modelId)?.name || preset.chairman.modelId;
+        let html = `
+            <span class="mode-badge chairman" title="${isKa ? preset.chairman.roleKa : preset.chairman.roleEn}">
+                🏛️ ${isKa ? 'თავმჯდომარე' : 'Chairman'}: ${chairmanName}
+            </span>
+        `;
+
+        for (const m of preset.members) {
+            const mName = modelRegistry.getModel(m.modelId)?.name || m.modelId;
+            const role = isKa ? m.roleKa : m.roleEn;
+            html += `
+                <span class="mode-badge" title="${role}">
+                    👤 ${mName} (${role.split(' ')[0]})
+                </span>
+            `;
+        }
+        this.councilMembersPreview.innerHTML = html;
+    }
+
+    async renderDebatePreview() {
+        if (!this.debateDebatersPreview) return;
+        const lang = getLanguage();
+        const isKa = lang === 'ka';
+        const settings = await Settings.getAll();
+        const preset = getDebatePreset(this.debatePresetId, settings);
+
+        const hostName = modelRegistry.getModel(preset.host.modelId)?.name || preset.host.modelId;
+        const proName = modelRegistry.getModel(preset.pro.modelId)?.name || preset.pro.modelId;
+        const conName = modelRegistry.getModel(preset.con.modelId)?.name || preset.con.modelId;
+
+        this.debateDebatersPreview.innerHTML = `
+            <span class="mode-badge host" title="${isKa ? preset.host.roleKa : preset.host.roleEn}">
+                🎤 Host: ${hostName}
+            </span>
+            <span class="mode-badge pro" title="${isKa ? preset.pro.roleKa : preset.pro.roleEn}">
+                🟢 PRO: ${proName}
+            </span>
+            <span class="mode-badge con" title="${isKa ? preset.con.roleKa : preset.con.roleEn}">
+                🔴 CON: ${conName}
+            </span>
+        `;
+    }
+
+    async _gatherSessionContext(updateStatus = () => {}) {
+        let pageContextToUse = this.pageContext;
+
+        if (!this.pageContextExplicitlyRemoved) {
+            try {
+                const activeTab = await PageReader.getActiveTab();
+                if (activeTab && PageReader.detectPageType(activeTab.url) === 'youtube') {
+                    const videoId = PageReader.getYouTubeVideoId(activeTab.url);
+                    const isCached = videoId && PageReader.transcriptCache.has(videoId);
+
+                    if (!isCached && (!this.pageContext || !this.pageContext.hasTranscript || this.pageContext.tabId !== activeTab.id)) {
+                        updateStatus(t('status.analyzingVideo') || 'ვიდეოს ტრანსკრიპტის ამოღება...');
+                    }
+
+                    const ytContext = await PageReader.extractContext({ autoOpenTranscript: true });
+                    if (ytContext && ytContext.available) {
+                        this.pageContext = ytContext;
+                        pageContextToUse = ytContext;
+                        this.renderContextBar();
+                    }
+                } else if (!this.pageContext && activeTab) {
+                    updateStatus(t('status.analyzingPage') || 'გვერდის ანალიზი...');
+                    const pageCtx = await PageReader.extractContext();
+                    if (pageCtx && pageCtx.available) {
+                        this.pageContext = pageCtx;
+                        pageContextToUse = pageCtx;
+                        this.renderContextBar();
+                    }
+                }
+            } catch (tabErr) {
+                console.warn('[ChatController] Session context check error:', tabErr);
+            }
+        }
+
+        let contextText = '';
+        if (pageContextToUse && pageContextToUse.available && pageContextToUse.content) {
+            const pageType = pageContextToUse.type === 'youtube' ? 'YouTube Video Context' : 'Web Page Context';
+            contextText += `[${pageType}: ${pageContextToUse.title || ''} (${pageContextToUse.url || ''})]\n${pageContextToUse.content.slice(0, 50000)}\n\n`;
+        }
+
+        if (this.attachedFiles && this.attachedFiles.length > 0) {
+            for (const f of this.attachedFiles) {
+                if (f.text) {
+                    contextText += `[Attached File: ${f.name}]\n${f.text.slice(0, 15000)}\n\n`;
+                }
+            }
+        }
+
+        if (this.multiTabContexts && this.multiTabContexts.length > 0) {
+            for (const mt of this.multiTabContexts) {
+                if (mt.content) {
+                    contextText += `[Attached Tab: ${mt.title || ''} (${mt.url || ''})]\n${mt.content.slice(0, 15000)}\n\n`;
+                }
+            }
+        }
+
+        return contextText;
+    }
+
+    async handleCouncilSession(customTopic = '') {
+        const lang = getLanguage();
+        const isKa = lang === 'ka';
+        const settings = await Settings.getAll();
+        const preset = getCouncilPreset(this.councilPresetId, settings);
+
+        let topic = (customTopic || this.messageInput.value || '').trim();
+        if (!topic && this.pageContext?.title) {
+            topic = this.pageContext.title;
+        }
+        if (!topic) {
+            this.showToast(isKa ? 'გთხოვთ ჩაწეროთ საკითხი კონსილიუმისთვის' : 'Please provide a topic for the council', 'warning');
+            return;
+        }
+
+        this.messageInput.value = '';
+        this.messageInput.style.height = 'auto';
+        this.isGenerating = true;
+        this.isProcessing = true;
+        this.updateActionButtons(true);
+
+        const userMsg = {
+            role: 'user',
+            content: `🏛️ [${isKa ? 'კონსილიუმი' : 'Council'}: ${isKa ? preset.nameKa : preset.nameEn}] ${topic}`
+        };
+        this.currentConversation.messages.push(userMsg);
+        if (this.currentConversation.messages.length === 1) {
+            this.currentConversation.title = `🏛️ ${topic.slice(0, 30)}`;
+        }
+
+        const councilMsg = {
+            role: 'assistant',
+            modelUsed: preset.chairman.modelId,
+            isCouncil: true,
+            statusText: isKa ? 'კონსილიუმის ინიციალიზაცია...' : 'Initializing AI Council...',
+            councilData: {
+                topic,
+                presetId: preset.id,
+                presetName: isKa ? preset.nameKa : preset.nameEn,
+                members: preset.members.map(m => ({
+                    modelId: m.modelId,
+                    modelName: modelRegistry.getModel(m.modelId)?.name || m.modelId,
+                    role: isKa ? m.roleKa : m.roleEn,
+                    content: '',
+                    thinking: '',
+                    tokens: 0,
+                    costUsd: 0,
+                    isStreaming: true
+                })),
+                chairman: {
+                    modelId: preset.chairman.modelId,
+                    modelName: modelRegistry.getModel(preset.chairman.modelId)?.name || preset.chairman.modelId,
+                    role: isKa ? preset.chairman.roleKa : preset.chairman.roleEn,
+                    content: '',
+                    thinking: '',
+                    tokens: 0,
+                    costUsd: 0,
+                    isStreaming: false
+                }
+            },
+            content: '',
+            thinking: ''
+        };
+        this.currentConversation.messages.push(councilMsg);
+        this.renderMessages();
+        this.scrollToBottom(true);
+
+        let contextText = await this._gatherSessionContext((status) => {
+            councilMsg.statusText = status;
+            this._updateCouncilDOMStatus(councilMsg, status);
+        });
+
+        try {
+            const sessionResult = await this.councilEngine.runSession({
+                topic,
+                members: preset.members,
+                chairman: preset.chairman,
+                context: contextText,
+                webSearch: this.webSearchEnabled,
+                lang,
+                onStageChange: (stage, statusText) => {
+                    councilMsg.statusText = statusText;
+                    this._updateCouncilDOMStatus(councilMsg, statusText);
+                },
+                onMemberStart: (index, member) => {
+                    if (councilMsg.councilData?.members[index]) {
+                        councilMsg.councilData.members[index].isStreaming = true;
+                        this._updateCouncilMemberDOM(councilMsg, index);
+                        this.scrollToBottom();
+                    }
+                },
+                onMemberChunk: (index, delta, full) => {
+                    if (councilMsg.councilData?.members[index]) {
+                        councilMsg.councilData.members[index].content = full;
+                        this._updateCouncilMemberDOM(councilMsg, index);
+                        this.scrollToBottom();
+                    }
+                },
+                onMemberThinking: (index, thinking) => {
+                    if (councilMsg.councilData?.members[index]) {
+                        councilMsg.councilData.members[index].thinking = thinking;
+                        this._updateCouncilMemberDOM(councilMsg, index);
+                        this.scrollToBottom();
+                    }
+                },
+                onMemberDone: (index, result) => {
+                    if (councilMsg.councilData?.members[index]) {
+                        councilMsg.councilData.members[index].isStreaming = false;
+                        councilMsg.councilData.members[index].content = result.content;
+                        councilMsg.councilData.members[index].thinking = result.thinking;
+                        councilMsg.councilData.members[index].tokens = result.tokens;
+                        councilMsg.councilData.members[index].costUsd = result.costUsd;
+                        this._updateCouncilMemberDOM(councilMsg, index);
+                    }
+                },
+                onChairmanStart: (chairman) => {
+                    if (councilMsg.councilData?.chairman) {
+                        councilMsg.councilData.chairman.isStreaming = true;
+                        this._updateCouncilChairmanDOM(councilMsg);
+                        this.scrollToBottom();
+                    }
+                },
+                onChairmanChunk: (delta, full) => {
+                    if (councilMsg.councilData?.chairman) {
+                        councilMsg.councilData.chairman.content = full;
+                        councilMsg.content = full;
+                        this._updateCouncilChairmanDOM(councilMsg);
+                        this.scrollToBottom();
+                    }
+                },
+                onChairmanThinking: (thinking) => {
+                    if (councilMsg.councilData?.chairman) {
+                        councilMsg.councilData.chairman.thinking = thinking;
+                        councilMsg.thinking = thinking;
+                        this._updateCouncilChairmanDOM(councilMsg);
+                        this.scrollToBottom();
+                    }
+                },
+                onChairmanDone: (result) => {
+                    if (councilMsg.councilData?.chairman) {
+                        councilMsg.councilData.chairman.isStreaming = false;
+                        councilMsg.councilData.chairman.content = result.content;
+                        councilMsg.councilData.chairman.thinking = result.thinking;
+                        councilMsg.councilData.chairman.tokens = result.tokens;
+                        councilMsg.councilData.chairman.costUsd = result.costUsd;
+                        councilMsg.content = result.content;
+                        councilMsg.thinking = result.thinking;
+                        this._updateCouncilChairmanDOM(councilMsg);
+                    }
+                }
+            });
+
+            if (sessionResult) {
+                delete councilMsg.statusText;
+                councilMsg.metrics = {
+                    totalTokens: sessionResult.totalTokens,
+                    promptTokens: Math.round(sessionResult.totalTokens * 0.4),
+                    completionTokens: Math.round(sessionResult.totalTokens * 0.6),
+                    cost: sessionResult.totalCostUsd,
+                    tokenCost: sessionResult.totalCostUsd,
+                    speed: 45,
+                    durationMs: sessionResult.durationMs
+                };
+            }
+        } catch (err) {
+            console.error('[ChatController] Council error:', err);
+            councilMsg.content = `⚠️ შეცდომა კონსილიუმის მსვლელობისას: ${err.message}`;
+            delete councilMsg.statusText;
+        } finally {
+            this.isGenerating = false;
+            this.isProcessing = false;
+            this.updateActionButtons(false);
+            this.renderMessages();
+            this.scrollToBottom(true);
+            if (!this.isIncognito) {
+                await db.saveConversation(this.currentConversation);
+            }
+            this.onActivityComplete?.();
+        }
+    }
+
+    async handleDebateSession(customTopic = '') {
+        const lang = getLanguage();
+        const isKa = lang === 'ka';
+        const settings = await Settings.getAll();
+        const preset = getDebatePreset(this.debatePresetId, settings);
+
+        let topic = (customTopic || this.messageInput.value || '').trim();
+        if (!topic && this.pageContext?.title) {
+            topic = this.pageContext.title;
+        }
+        if (!topic) {
+            this.showToast(isKa ? 'გთხოვთ ჩაწეროთ სადებატო თემა' : 'Please provide a topic for the debate', 'warning');
+            return;
+        }
+
+        this.messageInput.value = '';
+        this.messageInput.style.height = 'auto';
+        this.isGenerating = true;
+        this.isProcessing = true;
+        this.updateActionButtons(true);
+
+        const userMsg = {
+            role: 'user',
+            content: `⚔️ [${isKa ? 'დებატები' : 'Debate'}: ${isKa ? preset.nameKa : preset.nameEn}] ${topic}`
+        };
+        this.currentConversation.messages.push(userMsg);
+        if (this.currentConversation.messages.length === 1) {
+            this.currentConversation.title = `⚔️ ${topic.slice(0, 30)}`;
+        }
+
+        const debateMsg = {
+            role: 'assistant',
+            modelUsed: preset.host.modelId,
+            isDebate: true,
+            statusText: isKa ? 'დებატების დაწყება...' : 'Starting debate...',
+            debateData: {
+                topic,
+                presetId: preset.id,
+                presetName: isKa ? preset.nameKa : preset.nameEn,
+                host: preset.host,
+                pro: preset.pro,
+                con: preset.con,
+                rounds: this.debateRounds,
+                turns: []
+            },
+            content: '',
+            thinking: ''
+        };
+        this.currentConversation.messages.push(debateMsg);
+        this.renderMessages();
+        this.scrollToBottom(true);
+
+        let contextText = await this._gatherSessionContext((status) => {
+            debateMsg.statusText = status;
+            this._updateDebateDOMStatus(debateMsg, status);
+        });
+
+        let currentTurnIndex = -1;
+
+        try {
+            const sessionResult = await this.debateEngine.runDebate({
+                topic,
+                host: preset.host,
+                pro: preset.pro,
+                con: preset.con,
+                rounds: this.debateRounds,
+                context: contextText,
+                webSearch: this.webSearchEnabled,
+                lang,
+                onPhaseChange: ({ phase, statusText }) => {
+                    debateMsg.statusText = statusText;
+                    this._updateDebateDOMStatus(debateMsg, statusText);
+                },
+                onTurnStart: (turn) => {
+                    currentTurnIndex = debateMsg.debateData.turns.length;
+                    debateMsg.debateData.turns.push({
+                        ...turn,
+                        content: '',
+                        thinking: '',
+                        isStreaming: true
+                    });
+                    this._updateDebateTurnDOM(debateMsg, currentTurnIndex);
+                    this.scrollToBottom();
+                },
+                onTurnChunk: (delta, fullText) => {
+                    if (currentTurnIndex >= 0 && debateMsg.debateData.turns[currentTurnIndex]) {
+                        debateMsg.debateData.turns[currentTurnIndex].content = fullText;
+                        this._updateDebateTurnDOM(debateMsg, currentTurnIndex);
+                        this.scrollToBottom();
+                    }
+                },
+                onTurnThinking: (thinkingText) => {
+                    if (currentTurnIndex >= 0 && debateMsg.debateData.turns[currentTurnIndex]) {
+                        debateMsg.debateData.turns[currentTurnIndex].thinking = thinkingText;
+                        this._updateDebateTurnDOM(debateMsg, currentTurnIndex);
+                        this.scrollToBottom();
+                    }
+                },
+                onTurnDone: (turnResult) => {
+                    if (currentTurnIndex >= 0 && debateMsg.debateData.turns[currentTurnIndex]) {
+                        debateMsg.debateData.turns[currentTurnIndex] = {
+                            ...debateMsg.debateData.turns[currentTurnIndex],
+                            ...turnResult,
+                            isStreaming: false
+                        };
+                        this._updateDebateTurnDOM(debateMsg, currentTurnIndex);
+                    }
+                },
+                onComplete: (data) => {
+                    debateMsg.content = data.summary;
+                    delete debateMsg.statusText;
+                    this.renderMessages();
+                }
+            });
+
+            if (sessionResult) {
+                debateMsg.content = sessionResult.summary;
+                debateMsg.metrics = {
+                    totalTokens: sessionResult.totalTokens,
+                    promptTokens: Math.round(sessionResult.totalTokens * 0.4),
+                    completionTokens: Math.round(sessionResult.totalTokens * 0.6),
+                    cost: sessionResult.totalCostUsd,
+                    tokenCost: sessionResult.totalCostUsd,
+                    speed: 40,
+                    durationMs: sessionResult.durationMs
+                };
+            }
+        } catch (err) {
+            console.error('[ChatController] Debate error:', err);
+            debateMsg.content = `⚠️ შეცდომა დებატების მსვლელობისას: ${err.message}`;
+            delete debateMsg.statusText;
+        } finally {
+            this.isGenerating = false;
+            this.isProcessing = false;
+            this.updateActionButtons(false);
+            this.renderMessages();
+            this.scrollToBottom(true);
+            if (!this.isIncognito) {
+                await db.saveConversation(this.currentConversation);
+            }
+            this.onActivityComplete?.();
+        }
+    }
+
+    _updateCouncilDOMStatus(councilMsg, text) {
+        const msgEl = this.chatContainer?.querySelector(`.council-message[data-idx="${this.currentConversation.messages.indexOf(councilMsg)}"]`);
+        const statusEl = msgEl?.querySelector('.message-status-indicator span:nth-child(2)');
+        if (statusEl) statusEl.textContent = text;
+        const livePill = msgEl?.querySelector('.session-live-status-pill .status-text');
+        if (livePill) livePill.textContent = text;
+    }
+
+    _updateDebateDOMStatus(debateMsg, text) {
+        const msgEl = this.chatContainer?.querySelector(`.debate-message[data-idx="${this.currentConversation.messages.indexOf(debateMsg)}"]`);
+        const statusEl = msgEl?.querySelector('.message-status-indicator span:nth-child(2)');
+        if (statusEl) statusEl.textContent = text;
+        const livePill = msgEl?.querySelector('.session-live-status-pill .status-text');
+        if (livePill) livePill.textContent = text;
+    }
+
+    _updateCouncilMemberDOM(councilMsg, memberIndex) {
+        const msgEl = this.chatContainer?.querySelector(`.council-message[data-idx="${this.currentConversation.messages.indexOf(councilMsg)}"]`);
+        if (!msgEl) return;
+        const member = councilMsg.councilData.members[memberIndex];
+        const cardEl = msgEl.querySelector(`.council-member-card[data-member-idx="${memberIndex}"]`);
+        if (cardEl) {
+            if (member.isStreaming) {
+                cardEl.classList.add('card-streaming-pulse');
+            } else {
+                cardEl.classList.remove('card-streaming-pulse');
+            }
+
+            let thinkingEl = cardEl.querySelector('.thinking-accordion');
+            if (member.thinking) {
+                if (!thinkingEl) {
+                    const div = document.createElement('div');
+                    div.innerHTML = Markdown.renderThinking(member.thinking, member.isStreaming);
+                    const body = cardEl.querySelector('.council-member-body');
+                    cardEl.insertBefore(div.firstElementChild, body);
+                } else {
+                    const pre = thinkingEl.querySelector('.thinking-content pre');
+                    if (pre) pre.textContent = member.thinking;
+                    if (!member.isStreaming) thinkingEl.removeAttribute('open');
+                }
+            }
+
+            const bodyEl = cardEl.querySelector('.council-member-body');
+            if (bodyEl) {
+                if (member.content) {
+                    bodyEl.innerHTML = Markdown.render(member.content);
+                } else if (member.isStreaming) {
+                    bodyEl.innerHTML = `<div class="message-status-indicator"><span class="status-spinner"></span><span>${this.escape(member.modelName)} ${t('chat.thinking')}...</span></div>`;
+                }
+            }
+
+            if (member.costUsd && !cardEl.querySelector('.mode-badge-cost')) {
+                const header = cardEl.querySelector('.council-member-header');
+                const span = document.createElement('span');
+                span.className = 'mode-badge mode-badge-cost';
+                span.textContent = formatCost(member.costUsd, this.activeCostCurrency);
+                header?.appendChild(span);
+            }
+        }
+    }
+
+    _updateCouncilChairmanDOM(councilMsg) {
+        const msgEl = this.chatContainer?.querySelector(`.council-message[data-idx="${this.currentConversation.messages.indexOf(councilMsg)}"]`);
+        if (!msgEl) return;
+        const ch = councilMsg.councilData.chairman;
+        const cardEl = msgEl.querySelector('.council-chairman-card');
+        if (cardEl) {
+            if (ch.isStreaming) {
+                cardEl.classList.add('card-streaming-pulse');
+            } else {
+                cardEl.classList.remove('card-streaming-pulse');
+            }
+
+            let thinkingEl = cardEl.querySelector('.thinking-accordion');
+            if (ch.thinking) {
+                if (!thinkingEl) {
+                    const div = document.createElement('div');
+                    div.innerHTML = Markdown.renderThinking(ch.thinking, ch.isStreaming);
+                    const body = cardEl.querySelector('.council-chairman-body');
+                    cardEl.insertBefore(div.firstElementChild, body);
+                } else {
+                    const pre = thinkingEl.querySelector('.thinking-content pre');
+                    if (pre) pre.textContent = ch.thinking;
+                    if (!ch.isStreaming) thinkingEl.removeAttribute('open');
+                }
+            }
+
+            const bodyEl = cardEl.querySelector('.council-chairman-body');
+            if (bodyEl) {
+                if (ch.content) {
+                    bodyEl.innerHTML = Markdown.render(ch.content);
+                } else if (ch.isStreaming) {
+                    bodyEl.innerHTML = `<div class="message-status-indicator"><span class="status-spinner"></span><span>${this.escape(ch.modelName)} ${t('modes.chairmanSynthesis')}...</span></div>`;
+                }
+            }
+
+            if (ch.costUsd && !cardEl.querySelector('.mode-badge-cost')) {
+                const header = cardEl.querySelector('.council-chairman-header');
+                const span = document.createElement('span');
+                span.className = 'mode-badge chairman mode-badge-cost';
+                span.textContent = formatCost(ch.costUsd, this.activeCostCurrency);
+                header?.appendChild(span);
+            }
+        }
+    }
+
+    _updateDebateTurnDOM(debateMsg, turnIndex) {
+        const msgEl = this.chatContainer?.querySelector(`.debate-message[data-idx="${this.currentConversation.messages.indexOf(debateMsg)}"]`);
+        if (!msgEl) return;
+        const turn = debateMsg.debateData.turns[turnIndex];
+        let cardEl = msgEl.querySelector(`.debate-turn-card[data-turn-idx="${turnIndex}"]`);
+        if (!cardEl) {
+            const container = msgEl.querySelector('.debate-turns-container');
+            if (!container) return;
+            const badgeClass = turn.position === 'PRO' ? 'pro' : (turn.position === 'CON' ? 'con' : (turn.position === 'HOST' ? 'host' : 'intervention'));
+            const icon = turn.position === 'PRO' ? '🟢' : (turn.position === 'CON' ? '🔴' : (turn.position === 'HOST' ? '🎤' : '💬'));
+            const div = document.createElement('div');
+            div.className = `debate-turn-card ${badgeClass} ${turn.isStreaming ? 'card-streaming-pulse' : ''}`;
+            div.dataset.turnIdx = turnIndex;
+            div.innerHTML = `
+                <div class="debate-turn-header">
+                    <span class="mode-badge ${badgeClass}">${icon} [${turn.position}] ${this.escape(turn.speaker)} — <em>${this.escape(turn.role)}</em></span>
+                </div>
+                <div class="debate-turn-body markdown-body">
+                    ${turn.isStreaming ? `<div class="message-status-indicator"><span class="status-spinner"></span><span>${this.escape(turn.speaker)} ${t('chat.thinking')}...</span></div>` : ''}
+                </div>
+            `;
+            container.appendChild(div);
+            cardEl = div;
+        }
+
+        if (turn.isStreaming) {
+            cardEl.classList.add('card-streaming-pulse');
+        } else {
+            cardEl.classList.remove('card-streaming-pulse');
+        }
+
+        let thinkingEl = cardEl.querySelector('.thinking-accordion');
+        if (turn.thinking) {
+            if (!thinkingEl) {
+                const div = document.createElement('div');
+                div.innerHTML = Markdown.renderThinking(turn.thinking, turn.isStreaming);
+                const body = cardEl.querySelector('.debate-turn-body');
+                cardEl.insertBefore(div.firstElementChild, body);
+            } else {
+                const pre = thinkingEl.querySelector('.thinking-content pre');
+                if (pre) pre.textContent = turn.thinking;
+                if (!turn.isStreaming) thinkingEl.removeAttribute('open');
+            }
+        }
+
+        const bodyEl = cardEl.querySelector('.debate-turn-body');
+        if (bodyEl) {
+            if (turn.content) {
+                bodyEl.innerHTML = Markdown.render(turn.content);
+            } else if (turn.isStreaming) {
+                bodyEl.innerHTML = `<div class="message-status-indicator"><span class="status-spinner"></span><span>${this.escape(turn.speaker)} ${t('chat.thinking')}...</span></div>`;
+            }
+        }
+
+        if (turn.costUsd && !cardEl.querySelector('.mode-badge-cost')) {
+            const header = cardEl.querySelector('.debate-turn-header');
+            const span = document.createElement('span');
+            span.className = `mode-badge ${turn.position === 'PRO' ? 'pro' : (turn.position === 'CON' ? 'con' : (turn.position === 'HOST' ? 'host' : ''))} mode-badge-cost`;
+            span.textContent = formatCost(turn.costUsd, this.activeCostCurrency);
+            header?.appendChild(span);
+        }
+    }
+
+    renderCouncilMessageHTML(msg, index) {
+        const cd = msg.councilData;
+        const lang = getLanguage();
+        const isKa = lang === 'ka';
+        const membersHtml = cd.members.map((m, mIdx) => {
+            const thinkingHtml = m.thinking ? Markdown.renderThinking(m.thinking, m.isStreaming) : '';
+            const contentHtml = m.content ? Markdown.render(m.content) : (m.isStreaming ? `<div class="message-status-indicator"><span class="status-spinner"></span><span>${this.escape(m.modelName)} ${t('chat.thinking')}...</span></div>` : '');
+            return `
+                <div class="council-member-card ${m.isStreaming ? 'card-streaming-pulse' : ''}" data-member-idx="${mIdx}">
+                    <div class="council-member-header">
+                        <span class="mode-badge">👤 ${this.escape(m.modelName)} — <em>${this.escape(m.role)}</em></span>
+                        ${m.costUsd ? `<span class="mode-badge mode-badge-cost">${formatCost(m.costUsd, this.activeCostCurrency)}</span>` : ''}
+                    </div>
+                    ${thinkingHtml}
+                    <div class="council-member-body markdown-body">${contentHtml}</div>
+                </div>
+            `;
+        }).join('');
+
+        let chairmanHtml = '';
+        if (cd.chairman) {
+            const ch = cd.chairman;
+            const chThinkingHtml = ch.thinking ? Markdown.renderThinking(ch.thinking, ch.isStreaming) : '';
+            const chContentHtml = ch.content ? Markdown.render(ch.content) : (ch.isStreaming ? `<div class="message-status-indicator"><span class="status-spinner"></span><span>${this.escape(ch.modelName)} ${t('modes.chairmanSynthesis')}...</span></div>` : '');
+            chairmanHtml = `
+                <div class="council-chairman-card ${ch.isStreaming ? 'card-streaming-pulse' : ''}">
+                    <div class="council-chairman-header">
+                        <span class="mode-badge chairman">🏛️ ${t('modes.chairmanSynthesis')} — ${this.escape(ch.modelName)}</span>
+                        ${ch.costUsd ? `<span class="mode-badge chairman mode-badge-cost">${formatCost(ch.costUsd, this.activeCostCurrency)}</span>` : ''}
+                    </div>
+                    ${chThinkingHtml}
+                    <div class="council-chairman-body markdown-body">${chContentHtml}</div>
+                </div>
+            `;
+        }
+
+        const metricsHtml = msg.metrics ? this.renderMetricsHTML(msg.metrics) : '';
+        const isSessionActive = Boolean(this.isGenerating && msg.statusText);
+        const headerControlsHtml = isSessionActive ? `
+            <div class="session-inline-controls">
+                <span class="session-live-status-pill" title="${this.escape(msg.statusText)}"><span class="status-spinner"></span> <span class="status-text">${this.escape(msg.statusText)}</span></span>
+                <button type="button" class="session-ctrl-btn btn-danger" data-action="stop-council" title="Stop Council">⏹️ Stop</button>
+            </div>
+        ` : `<span class="session-rounds-badge">✅ ${isKa ? 'დასრულებულია' : 'Completed'}</span>`;
+
+        return `
+            <div class="message assistant-message council-message" data-idx="${index}">
+                <div class="message-header">
+                    <div class="message-model-info">
+                        <span class="message-model-name">🏛️ ${this.escape(cd.presetName || 'AI Council')}</span>
+                    </div>
+                </div>
+                <div class="message-body">
+                    <div class="council-session-card">
+                        <div class="session-meta-header">
+                            <div class="session-meta-left">
+                                <span class="session-brand-badge">🏛️ ${this.escape(cd.presetName || 'AI Council')}</span>
+                                <span class="session-rounds-badge">${cd.members.length} ${isKa ? 'ექსპერტი' : 'Experts'}</span>
+                            </div>
+                            ${headerControlsHtml}
+                        </div>
+                        <div class="session-topic-box">
+                            <div class="topic-box-header">
+                                <span class="topic-icon">📌</span>
+                                <span class="topic-label">${isKa ? 'საკონსილიუმო საკითხი' : 'Council Topic'}</span>
+                            </div>
+                            <div class="topic-box-content">${this.escape(cd.topic)}</div>
+                        </div>
+                        <div class="council-members-container">${membersHtml}</div>
+                        ${chairmanHtml}
+                    </div>
+                </div>
+                ${metricsHtml}
+            </div>
+        `;
+    }
+
+    renderDebateMessageHTML(msg, index) {
+        const dd = msg.debateData;
+        const lang = getLanguage();
+        const isKa = lang === 'ka';
+        const turnsHtml = dd.turns.map((turn, tIdx) => {
+            const thinkingHtml = turn.thinking ? Markdown.renderThinking(turn.thinking, turn.isStreaming) : '';
+            const contentHtml = turn.content ? Markdown.render(turn.content) : (turn.isStreaming ? `<div class="message-status-indicator"><span class="status-spinner"></span><span>${this.escape(turn.speaker)} ${t('chat.thinking')}...</span></div>` : '');
+            const badgeClass = turn.position === 'PRO' ? 'pro' : (turn.position === 'CON' ? 'con' : (turn.position === 'HOST' ? 'host' : 'intervention'));
+            const icon = turn.position === 'PRO' ? '🟢' : (turn.position === 'CON' ? '🔴' : (turn.position === 'HOST' ? '🎤' : '💬'));
+            return `
+                <div class="debate-turn-card ${badgeClass} ${turn.isStreaming ? 'card-streaming-pulse' : ''}" data-turn-idx="${tIdx}">
+                    <div class="debate-turn-header">
+                        <span class="mode-badge ${badgeClass}">${icon} [${turn.position}] ${this.escape(turn.speaker)} — <em>${this.escape(turn.role)}</em></span>
+                        ${turn.costUsd ? `<span class="mode-badge ${badgeClass} mode-badge-cost">${formatCost(turn.costUsd, this.activeCostCurrency)}</span>` : ''}
+                    </div>
+                    ${thinkingHtml}
+                    <div class="debate-turn-body markdown-body">${contentHtml}</div>
+                </div>
+            `;
+        }).join('');
+
+        const metricsHtml = msg.metrics ? this.renderMetricsHTML(msg.metrics) : '';
+        const isSessionActive = Boolean(this.isGenerating && msg.statusText);
+        const isPaused = Boolean(this.debateEngine?.isPaused);
+        const headerControlsHtml = isSessionActive ? `
+            <div class="session-inline-controls">
+                <span class="session-live-status-pill" title="${this.escape(msg.statusText)}"><span class="status-spinner"></span> <span class="status-text">${this.escape(msg.statusText)}</span></span>
+                <button type="button" class="session-ctrl-btn" data-action="pause-debate" title="Pause / Resume">${isPaused ? '▶️ Resume' : '⏸️ Pause'}</button>
+                <button type="button" class="session-ctrl-btn btn-danger" data-action="stop-debate" title="Stop Debate">⏹️ Stop</button>
+            </div>
+        ` : `<span class="session-rounds-badge">✅ ${isKa ? 'დასრულებულია' : 'Completed'}</span>`;
+
+        const hostModelName = modelRegistry.getModel(dd.host?.modelId)?.name || dd.host?.modelId || 'Host';
+        const proModelName = modelRegistry.getModel(dd.pro?.modelId)?.name || dd.pro?.modelId || 'PRO';
+        const conModelName = modelRegistry.getModel(dd.con?.modelId)?.name || dd.con?.modelId || 'CON';
+
+        return `
+            <div class="message assistant-message debate-message" data-idx="${index}">
+                <div class="message-header">
+                    <div class="message-model-info">
+                        <span class="message-model-name">⚔️ ${this.escape(dd.presetName || 'AI Debate')}</span>
+                    </div>
+                </div>
+                <div class="message-body">
+                    <div class="debate-session-card">
+                        <div class="session-meta-header">
+                            <div class="session-meta-left">
+                                <span class="session-brand-badge">⚔️ ${this.escape(dd.presetName || 'AI Debate')}</span>
+                                <span class="session-rounds-badge">${dd.rounds} ${isKa ? 'რაუნდი' : 'Rounds'}</span>
+                            </div>
+                            ${headerControlsHtml}
+                        </div>
+                        <div class="session-topic-box">
+                            <div class="topic-box-header">
+                                <span class="topic-icon">📌</span>
+                                <span class="topic-label">${isKa ? 'სადებატო თემა / საკითხი' : 'Debate Proposition'}</span>
+                            </div>
+                            <div class="topic-box-content">${this.escape(dd.topic)}</div>
+                        </div>
+                        <div class="session-participants-bar">
+                            <span class="participant-chip host" title="${isKa ? dd.host?.roleKa : dd.host?.roleEn}">
+                                🎤 <strong>${this.escape(hostModelName)}</strong> <span class="chip-role">(${isKa ? 'მოდერატორი' : 'Host'})</span>
+                            </span>
+                            <span class="participant-chip pro" title="${isKa ? dd.pro?.roleKa : dd.pro?.roleEn}">
+                                🟢 <strong>${this.escape(proModelName)}</strong> <span class="chip-role">(PRO)</span>
+                            </span>
+                            <span class="participant-chip con" title="${isKa ? dd.con?.roleKa : dd.con?.roleEn}">
+                                🔴 <strong>${this.escape(conModelName)}</strong> <span class="chip-role">(CON)</span>
+                            </span>
+                        </div>
+                        <div class="debate-turns-container">${turnsHtml}</div>
+                    </div>
+                </div>
+                ${metricsHtml}
+            </div>
+        `;
+    }
+
+    renderMetricsHTML(m) {
+        if (!m) return '';
+        const currency = this.activeCostCurrency || 'USD';
+        const tokenStr = formatTokens(m.totalTokens || 0);
+        const promptTokStr = formatTokens(m.promptTokens || 0);
+        const compTokStr = formatTokens(m.completionTokens || 0);
+        const speedStr = formatSpeed(m.speed || 40);
+        const costStr = formatCost(m.cost || 0, currency);
+        const durationStr = formatDuration(m.durationMs || 0);
+
+        return `
+            <div class="message-metrics" title="Tokens: ${promptTokStr} in · ${compTokStr} out (Total: ${tokenStr}) | Time: ${durationStr}">
+                <span class="metric-item metric-tokens" title="Prompt: ${promptTokStr} · Completion: ${compTokStr}">
+                    ${createIcon('zap', 12)}
+                    <span>${tokenStr} tok</span>
+                </span>
+                <span class="metric-separator">•</span>
+                <span class="metric-item metric-speed" title="Speed: ${speedStr} (${durationStr})">
+                    ${createIcon('gauge', 12)}
+                    <span>${speedStr}</span>
+                </span>
+                <span class="metric-separator">•</span>
+                <span class="metric-item metric-cost" title="Cost: ${costStr}">
+                    ${createIcon('coins', 12)}
+                    <span>${costStr}</span>
+                </span>
+            </div>
+        `;
+    }
+
+    generateMarkdownExport(conversation) {
+        const title = conversation.title || 'Venice AI Conversation';
+        let md = `# ${title}\n\n*Exported from Venice AI Assistant on ${new Date().toLocaleString()}*\n\n---\n\n`;
+
+        for (const msg of conversation.messages) {
+            if (msg.isCouncil && msg.councilData) {
+                const cd = msg.councilData;
+                md += `## 🏛️ AI Council Deliberation: ${cd.topic}\n\n`;
+                md += `*Preset: ${cd.presetName}*\n\n`;
+                for (const member of cd.members) {
+                    md += `### 👤 Expert: ${member.modelName} — ${member.role}\n\n`;
+                    if (member.thinking) {
+                        md += `> **Expert Reasoning Trace:**\n> ${member.thinking.replace(/\n/g, '\n> ')}\n\n`;
+                    }
+                    md += `${member.content}\n\n---\n\n`;
+                }
+                if (cd.chairman) {
+                    md += `### 🏛️ Chairman Synthesis: ${cd.chairman.modelName} — ${cd.chairman.role}\n\n`;
+                    if (cd.chairman.thinking) {
+                        md += `> **Chairman Reasoning:**\n> ${cd.chairman.thinking.replace(/\n/g, '\n> ')}\n\n`;
+                    }
+                    md += `${cd.chairman.content}\n\n---\n\n`;
+                }
+                continue;
+            }
+
+            if (msg.isDebate && msg.debateData) {
+                const dd = msg.debateData;
+                md += `## ⚔️ AI Debate: ${dd.topic}\n\n`;
+                md += `*Preset: ${dd.presetName} | Rounds: ${dd.rounds}*\n\n`;
+                for (const turn of dd.turns) {
+                    md += `### [${turn.position}] ${turn.speaker} (${turn.role})\n\n`;
+                    if (turn.thinking) {
+                        md += `> **Debater Reasoning Trace:**\n> ${turn.thinking.replace(/\n/g, '\n> ')}\n\n`;
+                    }
+                    md += `${turn.content}\n\n---\n\n`;
+                }
+                continue;
+            }
+
+            const role = msg.role === 'user' ? 'User' : (msg.modelUsed || 'Assistant');
+            md += `### ${role}\n\n`;
+            if (msg.thinking) {
+                md += `> **Reasoning Trace:**\n> ${msg.thinking.replace(/\n/g, '\n> ')}\n\n`;
+            }
+            md += `${msg.content}\n\n---\n\n`;
+        }
+
+        return md;
     }
 
     truncate(str = '', max = 25) {

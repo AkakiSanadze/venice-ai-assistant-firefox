@@ -13,6 +13,7 @@ import { ImageModal } from './src/ui/image-modal.js';
 import { WorkflowModal } from './src/ui/workflow-modal.js';
 import { PriceModal } from './src/ui/price-modal.js';
 import { BalanceWidget } from './src/ui/balance-widget.js';
+import { CommandPalette } from './src/ui/command-palette.js';
 import { runPriceCheck } from './src/models/price-monitor.js';
 import { veniceAPI } from './src/api/venice.js';
 import { Settings, Theme } from './src/storage/settings.js';
@@ -29,6 +30,7 @@ class VeniceAssistantApp {
         this.workflowModal = null;
         this.priceModal = null;
         this.balanceWidget = null;
+        this.commandPalette = null;
     }
 
     async init() {
@@ -126,6 +128,7 @@ class VeniceAssistantApp {
                 await this.chat.syncSuggestedQuestionsFromSettings();
                 await this.chat.syncIncognitoSettings();
                 await this.chat.updateCostCurrency();
+                await this.chat.syncModePresetsFromSettings();
                 veniceAPI.fetchModels(true);
                 this.balanceWidget?.fetchAndRender(true);
             },
@@ -184,8 +187,12 @@ class VeniceAssistantApp {
             onHistoryClick: () => {
                 this.historyModal.open();
             },
-            onSettingsClick: () => {
-                this.settingsModal.open();
+            onSettingsClick: (section) => {
+                if (section && this.settingsModal?.openToSection) {
+                    this.settingsModal.openToSection(section);
+                } else {
+                    this.settingsModal?.open();
+                }
             },
             onManagePrompts: () => {
                 this.promptModal.open();
@@ -202,6 +209,41 @@ class VeniceAssistantApp {
         });
 
         await this.chat.init();
+
+        // 5. Initialize Command Palette (Cmd+K / Ctrl+K)
+        this.commandPalette = new CommandPalette({
+            onToggleAgent: () => this.chat.toggleAgentMode(),
+            onToggleWebSearch: () => {
+                this.chat.webSearchEnabled = !this.chat.webSearchEnabled;
+                this.chat.updateWebSearchUI();
+                Settings.update({ webSearchEnabled: this.chat.webSearchEnabled });
+            },
+            onToggleIncognito: () => this.chat.startIncognitoChat(),
+            onNewChat: () => this.chat.startNewChat(),
+            onOpenModels: () => this.modelModal.open(this.chat.currentModelId),
+            onOpenWorkflows: () => this.workflowModal.open(''),
+            onOpenImageStudio: () => this.imageModal.open(''),
+            onOpenHistory: () => this.historyModal.open(),
+            onOpenPrompts: () => this.promptModal.open(),
+            onOpenSettings: (section) => {
+                if (section && this.settingsModal?.openToSection) {
+                    this.settingsModal.openToSection(section);
+                } else {
+                    this.settingsModal?.open();
+                }
+            },
+            onExportChat: (format) => this.chat.exportChat(format),
+            onSummarizePage: () => {
+                this.chat.messageInput.value = t('prompts.slashSummary');
+                this.chat.handleSend();
+            },
+            onFactCheckPage: () => {
+                this.chat.runWorkflow('deep-research');
+            },
+            onSwitchMode: (mode) => {
+                this.chat.setMode(mode);
+            }
+        });
 
         // Check if a model was selected via notification click
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {

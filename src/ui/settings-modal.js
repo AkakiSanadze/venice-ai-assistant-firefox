@@ -437,6 +437,150 @@ export class SettingsModal {
                         </div>
                     </div>
 
+                    <!-- Autonomous Agent Settings Section -->
+                    <div class="setting-group agent-settings-group">
+                        <label class="setting-label" data-i18n="settings.agentSectionTitle">🤖 ${t('settings.agentSectionTitle') || 'Autonomous Agent (ReAct)'}</label>
+                        
+                        <div style="margin-bottom: 10px;">
+                            <label for="setting-agent-model" class="setting-sublabel" data-i18n="settings.agentModelLabel" style="display:block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">${t('settings.agentModelLabel') || 'Agent Primary Model'}</label>
+                            <select id="setting-agent-model" class="setting-select">
+                                <!-- Populated dynamically with all available Venice models -->
+                            </select>
+                            <div id="setting-agent-model-card" class="agent-model-info-badge" style="margin-top: 6px; padding: 6px 10px; border-radius: 6px; background: rgba(139, 92, 246, 0.1); border: 1px solid rgba(139, 92, 246, 0.25); font-size: 11.5px; color: var(--text-secondary);">
+                                <!-- Live model pricing and specs -->
+                            </div>
+                        </div>
+
+                        <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+                            <div style="flex: 1;">
+                                <label for="setting-agent-max-steps" class="setting-sublabel" data-i18n="settings.agentMaxStepsLabel" style="display:block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">${t('settings.agentMaxStepsLabel') || 'Max Steps'}</label>
+                                <input type="number" id="setting-agent-max-steps" class="setting-input" min="1" max="25" step="1" value="5" style="width: 100%; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary); font-size: 13px;">
+                            </div>
+                            <div style="flex: 1;">
+                                <label for="setting-agent-budget-cap" class="setting-sublabel" data-i18n="settings.agentBudgetCapLabel" style="display:block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">${t('settings.agentBudgetCapLabel') || 'Budget Cap ($ USD)'}</label>
+                                <input type="number" id="setting-agent-budget-cap" class="setting-input" min="0.005" max="2.000" step="0.005" value="0.05" style="width: 100%; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary); font-size: 13px;">
+                            </div>
+                        </div>
+
+                        <div id="setting-agent-estimate-card" style="margin-bottom: 10px; padding: 7px 10px; border-radius: 6px; background: rgba(16, 185, 129, 0.08); border: 1px dashed rgba(16, 185, 129, 0.3); font-size: 11.5px; color: #34d399; line-height: 1.4;">
+                            <!-- Live calculated estimate -->
+                        </div>
+
+                        <div class="setting-toggle-row">
+                            <div class="setting-toggle-info">
+                                <label class="setting-label" style="font-size: 13px;" data-i18n="settings.agentConfirmBudget">${t('settings.agentConfirmBudget') || 'Confirm Model & Budget Before Execution'}</label>
+                                <span class="setting-hint" data-i18n="settings.agentConfirmBudgetHint">${t('settings.agentConfirmBudgetHint') || 'Show interactive verification dialog before running agent task.'}</span>
+                            </div>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="setting-agent-confirm-budget" checked>
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- AI Council Custom Configuration Section -->
+                    <div class="setting-group" id="setting-group-council" style="padding-top: 10px; border-top: 1px solid var(--border-color);">
+                        <label class="setting-label" data-i18n="settings.councilSectionTitle">${t('settings.councilSectionTitle') || '🏛️ AI კონსილიუმის მოდელები (Council Setup)'}</label>
+                        <span class="setting-hint" data-i18n="settings.councilSectionDesc" style="margin-bottom: 8px;">${t('settings.councilSectionDesc') || 'აირჩიეთ კონსილიუმის თავმჯდომარე (Chairman), მონაწილე ექსპერტი მოდელები და მათი პროფესიული როლები.'}</span>
+
+                        <!-- Chairman -->
+                        <div class="mode-settings-card" style="margin-bottom: 8px; padding: 10px; border-radius: 8px; background: rgba(139, 92, 246, 0.06); border: 1px solid rgba(139, 92, 246, 0.25);">
+                            <label for="setting-council-chairman" class="setting-sublabel" style="display:block; font-size: 12px; font-weight: 600; color: #a78bfa; margin-bottom: 6px;" data-i18n="settings.councilChairmanLabel">
+                                🏛️ ${t('settings.councilChairmanLabel') || 'კონსილიუმის თავმჯდომარე (Chairman & Synthesis)'}
+                            </label>
+                            <select id="setting-council-chairman" class="setting-select" style="margin-bottom: 6px; width: 100%;">
+                                <!-- Dynamic Venice Models -->
+                            </select>
+                            <input type="text" id="setting-council-chairman-role" class="setting-input" style="width: 100%; padding: 5px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary);" placeholder="${t('settings.councilRolePlaceholder') || 'როლის აღწერა'}" data-i18n-placeholder="settings.councilRolePlaceholder">
+                        </div>
+
+                        <!-- Member 1 -->
+                        <div class="mode-settings-card" style="margin-bottom: 8px; padding: 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color);">
+                            <label for="setting-council-member1" class="setting-sublabel" style="display:block; font-size: 12px; font-weight: 500; color: var(--text-secondary); margin-bottom: 6px;">
+                                👤 ექსპერტი 1 (Member 1)
+                            </label>
+                            <select id="setting-council-member1" class="setting-select" style="margin-bottom: 6px; width: 100%;">
+                                <!-- Dynamic Venice Models -->
+                            </select>
+                            <input type="text" id="setting-council-member1-role" class="setting-input" style="width: 100%; padding: 5px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary);" placeholder="როლი (მაგ. მთავარი ანალიტიკოსი & ლოგიკოსი)">
+                        </div>
+
+                        <!-- Member 2 -->
+                        <div class="mode-settings-card" style="margin-bottom: 8px; padding: 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color);">
+                            <label for="setting-council-member2" class="setting-sublabel" style="display:block; font-size: 12px; font-weight: 500; color: var(--text-secondary); margin-bottom: 6px;">
+                                👤 ექსპერტი 2 (Member 2)
+                            </label>
+                            <select id="setting-council-member2" class="setting-select" style="margin-bottom: 6px; width: 100%;">
+                                <!-- Dynamic Venice Models -->
+                            </select>
+                            <input type="text" id="setting-council-member2-role" class="setting-input" style="width: 100%; padding: 5px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary);" placeholder="როლი (მაგ. სტრატეგი & ორგანიზაციული ლიდერი)">
+                        </div>
+
+                        <!-- Member 3 -->
+                        <div class="mode-settings-card" style="margin-bottom: 8px; padding: 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color);">
+                            <label for="setting-council-member3" class="setting-sublabel" style="display:block; font-size: 12px; font-weight: 500; color: var(--text-secondary); margin-bottom: 6px;">
+                                👤 ექსპერტი 3 (Member 3)
+                            </label>
+                            <select id="setting-council-member3" class="setting-select" style="margin-bottom: 6px; width: 100%;">
+                                <!-- Dynamic Venice Models -->
+                            </select>
+                            <input type="text" id="setting-council-member3-role" class="setting-input" style="width: 100%; padding: 5px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary);" placeholder="როლი (მაგ. კრიტიკოსი & რისკების შემფასებელი)">
+                        </div>
+                    </div>
+
+                    <!-- AI Debate Custom Configuration Section -->
+                    <div class="setting-group" id="setting-group-debate" style="padding-top: 10px; border-top: 1px solid var(--border-color);">
+                        <label class="setting-label" data-i18n="settings.debateSectionTitle">${t('settings.debateSectionTitle') || '⚔️ AI დებატების მოდელები (Debate Setup)'}</label>
+                        <span class="setting-hint" data-i18n="settings.debateSectionDesc" style="margin-bottom: 8px;">${t('settings.debateSectionDesc') || 'აირჩიეთ მიუკერძოებელი მოდერატორი (Host), მომხრე (PRO) და ოპონენტი (CON) მოდელები.'}</span>
+
+                        <!-- Host -->
+                        <div class="mode-settings-card" style="margin-bottom: 8px; padding: 10px; border-radius: 8px; background: rgba(245, 158, 11, 0.06); border: 1px solid rgba(245, 158, 11, 0.25);">
+                            <label for="setting-debate-host" class="setting-sublabel" style="display:block; font-size: 12px; font-weight: 600; color: #fbbf24; margin-bottom: 6px;" data-i18n="settings.debateHostLabel">
+                                🎤 ${t('settings.debateHostLabel') || 'დებატების მოდერატორი & მასპინძელი (Host)'}
+                            </label>
+                            <select id="setting-debate-host" class="setting-select" style="margin-bottom: 6px; width: 100%;">
+                                <!-- Dynamic Venice Models -->
+                            </select>
+                            <input type="text" id="setting-debate-host-role" class="setting-input" style="width: 100%; padding: 5px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary);" placeholder="მოდერატორის როლი">
+                        </div>
+
+                        <!-- PRO Debater -->
+                        <div class="mode-settings-card" style="margin-bottom: 8px; padding: 10px; border-radius: 8px; background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.25);">
+                            <label for="setting-debate-pro" class="setting-sublabel" style="display:block; font-size: 12px; font-weight: 600; color: #34d399; margin-bottom: 6px;" data-i18n="settings.debateProLabel">
+                                🟢 ${t('settings.debateProLabel') || 'მომხრე / დამცველი (PRO Debater)'}
+                            </label>
+                            <select id="setting-debate-pro" class="setting-select" style="margin-bottom: 6px; width: 100%;">
+                                <!-- Dynamic Venice Models -->
+                            </select>
+                            <input type="text" id="setting-debate-pro-role" class="setting-input" style="width: 100%; padding: 5px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary);" placeholder="მომხრის როლი და პოზიცია">
+                        </div>
+
+                        <!-- CON Debater -->
+                        <div class="mode-settings-card" style="margin-bottom: 8px; padding: 10px; border-radius: 8px; background: rgba(239, 68, 68, 0.06); border: 1px solid rgba(239, 68, 68, 0.25);">
+                            <label for="setting-debate-con" class="setting-sublabel" style="display:block; font-size: 12px; font-weight: 600; color: #f87171; margin-bottom: 6px;" data-i18n="settings.debateConLabel">
+                                🔴 ${t('settings.debateConLabel') || 'ოპონენტი / კრიტიკოსი (CON Debater)'}
+                            </label>
+                            <select id="setting-debate-con" class="setting-select" style="margin-bottom: 6px; width: 100%;">
+                                <!-- Dynamic Venice Models -->
+                            </select>
+                            <input type="text" id="setting-debate-con-role" class="setting-input" style="width: 100%; padding: 5px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary);" placeholder="ოპონენტის როლი და პოზიცია">
+                        </div>
+
+                        <!-- Debate Default Rounds -->
+                        <div style="margin-bottom: 8px;">
+                            <label for="setting-debate-rounds" class="setting-sublabel" style="display:block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;" data-i18n="settings.debateRoundsLabel">
+                                🔄 ${t('settings.debateRoundsLabel') || 'ნაგულისხმევი რაუნდების რაოდენობა'}
+                            </label>
+                            <select id="setting-debate-rounds" class="setting-select" style="width: 100%;">
+                                <option value="1">1 რაუნდი (სწრაფი გაცვლა)</option>
+                                <option value="2">2 რაუნდი (სტანდარტული დებატი)</option>
+                                <option value="3">3 რაუნდი (ღრმა დაპირისპირება)</option>
+                                <option value="4">4 რაუნდი (გაფართოებული)</option>
+                                <option value="5">5 რაუნდი (მარათონი)</option>
+                            </select>
+                        </div>
+                    </div>
+
                     <!-- Data Backup Section -->
                     <div class="setting-group">
                         <label class="setting-label" data-i18n="settings.dataManagement">${t('settings.dataManagement')}</label>
@@ -499,6 +643,31 @@ export class SettingsModal {
         this.imageSafeModeToggle = this.modalEl.querySelector('#setting-image-safemode');
         this.incognitoShortcutSelect = this.modalEl.querySelector('#setting-incognito-shortcut');
         this.costCurrencySelect = this.modalEl.querySelector('#setting-cost-currency');
+        this.agentModelSelect = this.modalEl.querySelector('#setting-agent-model');
+        this.agentModelCard = this.modalEl.querySelector('#setting-agent-model-card');
+        this.agentMaxStepsInput = this.modalEl.querySelector('#setting-agent-max-steps');
+        this.agentBudgetCapInput = this.modalEl.querySelector('#setting-agent-budget-cap');
+        this.agentEstimateCard = this.modalEl.querySelector('#setting-agent-estimate-card');
+        this.agentConfirmBudgetToggle = this.modalEl.querySelector('#setting-agent-confirm-budget');
+
+        // AI Council Elements
+        this.councilChairmanSelect = this.modalEl.querySelector('#setting-council-chairman');
+        this.councilChairmanRoleInput = this.modalEl.querySelector('#setting-council-chairman-role');
+        this.councilMember1Select = this.modalEl.querySelector('#setting-council-member1');
+        this.councilMember1RoleInput = this.modalEl.querySelector('#setting-council-member1-role');
+        this.councilMember2Select = this.modalEl.querySelector('#setting-council-member2');
+        this.councilMember2RoleInput = this.modalEl.querySelector('#setting-council-member2-role');
+        this.councilMember3Select = this.modalEl.querySelector('#setting-council-member3');
+        this.councilMember3RoleInput = this.modalEl.querySelector('#setting-council-member3-role');
+
+        // AI Debate Elements
+        this.debateHostSelect = this.modalEl.querySelector('#setting-debate-host');
+        this.debateHostRoleInput = this.modalEl.querySelector('#setting-debate-host-role');
+        this.debateProSelect = this.modalEl.querySelector('#setting-debate-pro');
+        this.debateProRoleInput = this.modalEl.querySelector('#setting-debate-pro-role');
+        this.debateConSelect = this.modalEl.querySelector('#setting-debate-con');
+        this.debateConRoleInput = this.modalEl.querySelector('#setting-debate-con-role');
+        this.debateRoundsSelect = this.modalEl.querySelector('#setting-debate-rounds');
         this.activeSidebarShortcutEl = this.modalEl.querySelector('#active-sidebar-shortcut');
         this.configureShortcutsBtn = this.modalEl.querySelector('#btn-configure-shortcuts');
         this.importInput = this.modalEl.querySelector('#import-backup-input');
@@ -844,6 +1013,88 @@ export class SettingsModal {
             };
         }
 
+        if (this.agentModelSelect) {
+            this.agentModelSelect.onchange = async () => {
+                await Settings.update({ agentModel: this.agentModelSelect.value });
+                this.updateAgentLiveEstimate();
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
+        if (this.agentMaxStepsInput) {
+            this.agentMaxStepsInput.onchange = async () => {
+                const val = Math.max(1, Math.min(25, parseInt(this.agentMaxStepsInput.value, 10) || 5));
+                this.agentMaxStepsInput.value = val;
+                await Settings.update({ agentMaxSteps: val });
+                this.updateAgentLiveEstimate();
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
+        if (this.agentBudgetCapInput) {
+            this.agentBudgetCapInput.onchange = async () => {
+                const val = Math.max(0.005, Math.min(2.0, parseFloat(this.agentBudgetCapInput.value) || 0.05));
+                this.agentBudgetCapInput.value = val.toFixed(3);
+                await Settings.update({ agentBudgetCap: val });
+                this.updateAgentLiveEstimate();
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
+        if (this.agentConfirmBudgetToggle) {
+            this.agentConfirmBudgetToggle.onchange = async () => {
+                await Settings.update({ agentConfirmBudget: this.agentConfirmBudgetToggle.checked });
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
+        // Council & Debate Model Bindings
+        const bindSettingInput = (el, settingKey, isDebate = false) => {
+            if (!el) return;
+            el.onchange = async () => {
+                const patch = { [settingKey]: el.value.trim() };
+                if (isDebate) {
+                    patch.debateActivePreset = 'custom';
+                } else {
+                    patch.councilActivePreset = 'custom';
+                }
+                await Settings.update(patch);
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        };
+
+        const bindSettingSelect = (el, settingKey, isNumber = false, isDebate = false) => {
+            if (!el) return;
+            el.onchange = async () => {
+                const val = isNumber ? (parseInt(el.value, 10) || 2) : el.value;
+                const patch = { [settingKey]: val };
+                if (isDebate) {
+                    patch.debateActivePreset = 'custom';
+                } else {
+                    patch.councilActivePreset = 'custom';
+                }
+                await Settings.update(patch);
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        };
+
+        bindSettingSelect(this.councilChairmanSelect, 'councilChairman', false, false);
+        bindSettingInput(this.councilChairmanRoleInput, 'councilChairmanRole', false);
+        bindSettingSelect(this.councilMember1Select, 'councilMember1', false, false);
+        bindSettingInput(this.councilMember1RoleInput, 'councilMember1Role', false);
+        bindSettingSelect(this.councilMember2Select, 'councilMember2', false, false);
+        bindSettingInput(this.councilMember2RoleInput, 'councilMember2Role', false);
+        bindSettingSelect(this.councilMember3Select, 'councilMember3', false, false);
+        bindSettingInput(this.councilMember3RoleInput, 'councilMember3Role', false);
+
+        bindSettingSelect(this.debateHostSelect, 'debateHost', false, true);
+        bindSettingInput(this.debateHostRoleInput, 'debateHostRole', true);
+        bindSettingSelect(this.debateProSelect, 'debatePro', false, true);
+        bindSettingInput(this.debateProRoleInput, 'debateProRole', true);
+        bindSettingSelect(this.debateConSelect, 'debateCon', false, true);
+        bindSettingInput(this.debateConRoleInput, 'debateConRole', true);
+        bindSettingSelect(this.debateRoundsSelect, 'debateDefaultRounds', true, true);
+
         // Export data
         this.modalEl.querySelector('#export-backup-btn').onclick = async () => {
             try {
@@ -1042,6 +1293,70 @@ export class SettingsModal {
             this.costCurrencySelect.value = settings.costCurrency || 'auto';
         }
 
+        // Populate Autonomous Agent Settings
+        if (this.agentModelSelect) {
+            const currentAgentModel = settings.agentModel || 'llama-3.3-70b';
+            const allModels = modelRegistry.getModels ? modelRegistry.getModels() : [];
+            const isKa = getLanguage() === 'ka';
+
+            let html = '';
+            // Dynamic Active Chat Model option
+            html += `<optgroup label="── 🔄 ${isKa ? 'დინამიური სინქრონიზაცია' : 'Dynamic Sync'} ──">`;
+            html += `<option value="current" ${currentAgentModel === 'current' ? 'selected' : ''}>${isKa ? '🔄 მიმდინარე ჩათის მოდელი (Active Chat Model)' : '🔄 Active Chat Model'}</option>`;
+            html += `</optgroup>`;
+
+            // All active text models dynamically from registry
+            const textModels = allModels.filter(m => !m.isImage);
+            html += `<optgroup label="── 🌐 ${isKa ? 'ყველა ხელმისაწვდომი Venice მოდელი' : 'All Available Venice Models'} (${textModels.length}) ──">`;
+            textModels.forEach(m => {
+                const inRate = m.pricing?.input !== undefined ? `$${m.pricing.input.toFixed(2)}` : '$0.50';
+                const outRate = m.pricing?.output !== undefined ? `$${m.pricing.output.toFixed(2)}` : '$2.00';
+                const provider = m.provider ? ` · ${m.provider}` : '';
+                const reasoningTag = m.isReasoning ? ' 🧠' : '';
+                const uncensoredTag = m.uncensored ? ' 🔓' : '';
+                html += `<option value="${m.id}" ${m.id === currentAgentModel ? 'selected' : ''}>${m.name}${reasoningTag}${uncensoredTag} [In: ${inRate} / Out: ${outRate}]${provider}</option>`;
+            });
+            html += `</optgroup>`;
+
+            this.agentModelSelect.innerHTML = html;
+            this.agentModelSelect.value = currentAgentModel;
+        }
+
+        if (this.agentMaxStepsInput) {
+            this.agentMaxStepsInput.value = String(settings.agentMaxSteps || 5);
+        }
+
+        if (this.agentBudgetCapInput) {
+            this.agentBudgetCapInput.value = Number(settings.agentBudgetCap || 0.05).toFixed(3);
+        }
+
+        if (this.agentConfirmBudgetToggle) {
+            this.agentConfirmBudgetToggle.checked = settings.agentConfirmBudget !== false;
+        }
+
+        // Populate AI Council Custom Configuration
+        this._populateModelSelect(this.councilChairmanSelect, settings.councilChairman || 'deepseek-v3.2');
+        this._populateModelSelect(this.councilMember1Select, settings.councilMember1 || 'deepseek-v4-flash');
+        this._populateModelSelect(this.councilMember2Select, settings.councilMember2 || 'llama-3.3-70b');
+        this._populateModelSelect(this.councilMember3Select, settings.councilMember3 || 'kimi-k2-thinking');
+
+        if (this.councilChairmanRoleInput) this.councilChairmanRoleInput.value = settings.councilChairmanRole || '';
+        if (this.councilMember1RoleInput) this.councilMember1RoleInput.value = settings.councilMember1Role || '';
+        if (this.councilMember2RoleInput) this.councilMember2RoleInput.value = settings.councilMember2Role || '';
+        if (this.councilMember3RoleInput) this.councilMember3RoleInput.value = settings.councilMember3Role || '';
+
+        // Populate AI Debate Custom Configuration
+        this._populateModelSelect(this.debateHostSelect, settings.debateHost || 'deepseek-v4-flash');
+        this._populateModelSelect(this.debateProSelect, settings.debatePro || 'deepseek-v3.2');
+        this._populateModelSelect(this.debateConSelect, settings.debateCon || 'llama-3.3-70b');
+
+        if (this.debateHostRoleInput) this.debateHostRoleInput.value = settings.debateHostRole || '';
+        if (this.debateProRoleInput) this.debateProRoleInput.value = settings.debateProRole || '';
+        if (this.debateConRoleInput) this.debateConRoleInput.value = settings.debateConRole || '';
+        if (this.debateRoundsSelect) this.debateRoundsSelect.value = String(settings.debateDefaultRounds || 2);
+
+        this.updateAgentLiveEstimate();
+
         // Populate Typography Settings
         const currentFont = settings.fontFamily || 'system';
         const currentCustomFont = settings.customFontFamily || '';
@@ -1067,6 +1382,90 @@ export class SettingsModal {
         this.updateThemePills(settings.theme || 'system');
         this.updateLangPills(getLanguage());
         await this.updateShortcutsUI();
+    }
+
+    async openToSection(sectionId) {
+        await this.open();
+        if (sectionId) {
+            setTimeout(() => {
+                const el = this.modalEl.querySelector(sectionId);
+                if (el) {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    el.classList.add('highlight-pulse');
+                    setTimeout(() => el.classList.remove('highlight-pulse'), 2000);
+                }
+            }, 80);
+        }
+    }
+
+    _populateModelSelect(selectEl, selectedId) {
+        if (!selectEl) return;
+        const allModels = modelRegistry.getModels ? modelRegistry.getModels() : [];
+        const textModels = allModels.filter(m => !m.isImage);
+
+        let html = '';
+        textModels.forEach(m => {
+            const inRate = m.pricing?.input !== undefined ? `$${m.pricing.input.toFixed(2)}` : '';
+            const outRate = m.pricing?.output !== undefined ? `$${m.pricing.output.toFixed(2)}` : '';
+            const priceStr = inRate && outRate ? ` [${inRate}/${outRate}]` : '';
+            const reasoningTag = m.isReasoning ? ' 🧠' : '';
+            const uncensoredTag = m.uncensored ? ' 🔓' : '';
+            const teeTag = m.isE2EE || m.isTEE ? ' 🛡️' : '';
+            html += `<option value="${m.id}" ${m.id === selectedId ? 'selected' : ''}>${m.name}${reasoningTag}${uncensoredTag}${teeTag}${priceStr}</option>`;
+        });
+
+        selectEl.innerHTML = html;
+        if (selectedId) {
+            selectEl.value = selectedId;
+        }
+    }
+
+    updateAgentLiveEstimate() {
+        if (!this.agentModelSelect || !this.agentEstimateCard) return;
+        const isKa = getLanguage() === 'ka';
+        const modelId = this.agentModelSelect.value;
+        const maxSteps = Math.max(1, Math.min(25, parseInt(this.agentMaxStepsInput?.value, 10) || 5));
+        const budgetCap = Math.max(0.005, Math.min(2.0, parseFloat(this.agentBudgetCapInput?.value) || 0.05));
+
+        const effectiveModelId = modelId === 'current' ? (this.defaultModelSelect?.value || 'deepseek-v4-flash') : modelId;
+        const model = modelRegistry.getModel(effectiveModelId);
+        const pricing = model?.pricing || { input: 0.50, output: 2.00 };
+        const inRate = pricing.input !== undefined ? pricing.input : 0.50;
+        const outRate = pricing.output !== undefined ? pricing.output : 2.00;
+
+        // Model Card specs
+        if (this.agentModelCard) {
+            const contextStr = model?.contextLimit ? `${Math.round(model.contextLimit / 1000)}k Context` : '128k Context';
+            const reasoningBadge = model?.isReasoning ? (isKa ? '🧠 მსჯელობა' : '🧠 Reasoning') : (isKa ? '⚡ სტანდარტული' : '⚡ General');
+            const providerStr = model?.provider ? ` · ${model.provider}` : '';
+            this.agentModelCard.innerHTML = `
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
+                    <strong style="color: var(--text-primary);">${model?.name || modelId}</strong>
+                    <span style="font-family: var(--font-mono, monospace); color: #38bdf8;">In: $${inRate.toFixed(2)} · Out: $${outRate.toFixed(2)} / 1M</span>
+                </div>
+                <div style="color: var(--text-secondary);">${reasoningBadge} · ${contextStr}${providerStr}</div>
+            `;
+        }
+
+        // Real-time calculation: ~1,200 prompt tokens + ~400 completion tokens per step
+        const estPrompt = maxSteps * 1200;
+        const estComp = maxSteps * 400;
+        const estTokenCost = (estPrompt * inRate + estComp * outRate) / 1_000_000;
+        const estMin = estTokenCost * 0.75;
+        const estMax = (estTokenCost * 1.4) + 0.01; // includes potential web search
+
+        const alertStyle = estMax > budgetCap ? 'color: #f59e0b;' : 'color: #34d399;';
+        const warningNote = estMax > budgetCap
+            ? (isKa ? `⚠️ გაფრთხილება: ${maxSteps} ნაბიჯის მაქსიმალურმა ხარჯმა (~$${estMax.toFixed(3)}) შეიძლება მიაღწიოს ბიუჯეტის ჭერს ($${budgetCap.toFixed(3)}). აგენტი შეჩერდება ლიმიტის მიღწევისთანავე.` : `⚠️ Note: Max expected cost (~$${estMax.toFixed(3)}) may reach budget cap ($${budgetCap.toFixed(3)}). Agent halts gracefully at ceiling.`)
+            : (isKa ? `✓ ბიუჯეტის ფარგლებშია. მიღწევისას აგენტი ავტომატურად შეაჯამებს პასუხს.` : `✓ Within budget. Execution will synthesize answer if ceiling is reached.`);
+
+        this.agentEstimateCard.innerHTML = `
+            <div style="display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 2px;">
+                <span>${isKa ? 'სავარაუდო ხარჯი:' : 'Estimated Cost:'} ~$${estMin.toFixed(4)} - $${estMax.toFixed(4)} USD</span>
+                <span style="${alertStyle}">${isKa ? 'ჭერი:' : 'Cap:'} $${budgetCap.toFixed(3)}</span>
+            </div>
+            <div style="font-size: 10.5px; opacity: 0.9;">${warningNote}</div>
+        `;
     }
 
     close() {

@@ -6,7 +6,7 @@
   <!-- Badges -->
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="#"><img src="https://img.shields.io/badge/Firefox-WebExtension%20(MV3)-orange.svg" alt="Firefox WebExtension MV3"></a>
-  <a href="#"><img src="https://img.shields.io/badge/Version-4.6.0-informational.svg" alt="Version 4.6.0"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Version-5.3.0-informational.svg" alt="Version 5.3.0"></a>
   <a href="https://venice.ai"><img src="https://img.shields.io/badge/Powered_by-Venice_AI-purple.svg" alt="Venice AI"></a>
   <a href="#"><img src="https://img.shields.io/badge/Architecture-Modular_ESM-brightgreen.svg" alt="Modular ESM"></a>
   <a href="#"><img src="https://img.shields.io/badge/Privacy-100%25_Local_Storage-success.svg" alt="Privacy First"></a>
@@ -14,17 +14,36 @@
 
 ---
 
-## 🚀 Elevate Your Browsing Experience in Firefox
+## 🌟 What's New in v5.3.0 & v5.2.x
 
-The **Venice AI Assistant (Firefox Edition)** is an open-source, privacy-first Firefox WebExtension (Manifest V3) built with pure ECMAScript Modules (ESM). It integrates the power of Venice AI's uncensored, state-of-the-art models directly into Firefox's native Sidebar via `sidebar_action`.
+### 🏛️ Native AI Council & Deliberation Engine (v5.3.0)
+- **Multi-Expert Parallel Deliberation:** Coordinates 2–4 specialized Venice models (e.g., DeepSeek V3.2, Llama 3.3 70B, Kimi K2, Qwen 2.5 Coder) analyzing complex questions concurrently.
+- **100% Verifiable & Transparent Reasoning:** Each expert's internal thinking process (`<think>` reasoning trace) is displayed openly and verbatim in the chat, allowing complete fact-checking of the logic.
+- **Authoritative Chairman Synthesis:** The Council Chairman synthesizes points of consensus, pinpoints irreconcilable tensions, evaluates evidentiary strength, and provides an actionable final recommendation.
+- **Smart Expert Presets:** Includes 1-click curated teams for Strategic Executive Board, Software Architecture Audit, Scientific Empirical Research, and Hardware-Isolated TEE enclaves.
+- **Multimodal & Web Grounding:** Analyzes active web tabs, YouTube transcripts, uploaded PDFs/code, with optional live Venice web search.
 
-Whether you are conducting research across multiple open tabs, capturing screenshots for multimodal vision analysis, listening to messages with real-time sentence highlighting (ElevenReader style), executing multi-step reasoning workflows, extracting transcripts from 2-hour YouTube videos, querying local PDF/DOCX documents, generating artwork, or dictating prompts via voice, Venice AI Assistant delivers an uncompromising AI experience right alongside your browsing.
+### ⚔️ Interactive AI Debate Engine (v5.3.0)
+- **Adversarial Intellectual Clash:** Pits Pro (Affirmative) and Con (Opposition) models against each other under the guidance of an impartial AI Moderator (Host).
+- **Structured 5-Phase Debate Flow:**
+  1. *Host Introduction:* Core stakes & 3 incisive debate questions.
+  2. *Opening Statements:* Foundational theses & strategic arguments.
+  3. *Rebuttal Rounds (1–3 rounds):* Direct counter-attacks addressing opponent arguments.
+  4. *Closing Statements:* Decisive summaries of enduring points.
+  5. *Host Balanced Synthesis:* Impartial evaluation of argument strengths without superficial winner declarations.
+- **Live Controls & User Interventions:** Real-time `Pause ⏸️`, `Resume ▶️`, `Next Turn ⏭️`, `Stop ⏹️` controls, plus the ability for the user to intervene with audience questions/comments that debaters immediately address.
+- **Comprehensive Verbatim Markdown Export:** 1-click export containing all debater and council turns, reasoning traces, citations, and syntheses.
+
+### 🤖 Autonomous ReAct Browser Agent & Command Palette (v5.2.0 – v5.2.6)
+- **Autonomous Multi-Step ReAct Loop:** Executes tool calls (`read_active_tab`, `search_web`, `list_open_tabs`, `read_tab_by_id`, `scrape_url`, `calculate`, `generate_image`) with iterative self-correction.
+- **Command Palette (`Cmd+K` / `Ctrl+K`):** Instant keyboard launcher to switch models, trigger workflows, start incognito chats, or toggle agent/webSearch modes.
+- **Budget Ceiling & Confirmation Dialog:** Pre-flight cost estimation dialog with customizable max steps (1–25) and budget cap ($ USD) to prevent unexpected token spend.
 
 ---
 
 ## 🦊 Firefox Features & Optimizations
 
-- 🦊 **Native Firefox Sidebar (`sidebar_action`):** Fits cleanly into Firefox's native sidebar panel, accessible with `Ctrl+Shift+Y` (Win/Linux) or `Cmd+Shift+Y` (Mac).
+- 🦊 **Native Firefox Sidebar (`sidebar_action`):** Fits cleanly into Firefox's native sidebar panel, accessible with `Ctrl+Shift+K` (Win/Linux) or `Cmd+Shift+K` (Mac).
 - 🎙️ **Free Neural TTS Engine (v4.6.0):** 100% Free Neural Text-to-Speech powered by Edge Neural Voices (0 Venice Tokens). Includes high-fidelity Georgian voices (**🇬🇪 ეკა** and **🇬🇪 გიორგი**), multi-language auto-detection, and a voice test button.
 - 🔤 **Custom Typography & Font Size Controls (v4.6.0):** Comprehensive font customization including Georgian-optimized presets (FiraGO, Noto Sans Georgian, BPG Classic), modern UI fonts (Inter, Roboto), monospace (JetBrains Mono/Fira Code), custom font entry, font size slider (11–22px), and keyboard shortcuts (`Cmd/Ctrl+Shift++/-`).
 - 🎧 **Advanced TTS Audio Player:** ElevenReader-style real-time sentence highlighting, timeline scrubbing, interactive click-to-seek, speed control, gapless audio merging, and cost breakdown (marked FREE for neural voices).
