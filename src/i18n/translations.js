@@ -438,7 +438,9 @@ export const TRANSLATIONS = {
             contextExplain: 'გთხოვთ, დეტალურად განმარტოთ ეს კონცეფცია/კოდი ქართულ ენაზე:\n\n',
             contextTranslate: 'გთხოვთ, თარგმნოთ ეს ტექსტი ქართულ ენაზე (ან განმარტოთ, თუ უკვე ქართულადაა):\n\n',
             contextFactcheck: 'გთხოვთ, კრიტიკულად გადაამოწმოთ და შეაფასოთ შემდეგი ფაქტობრივი მტკიცებულებები ქართულ ენაზე:\n\n',
-            defaultAnalyzeContext: 'გააანალიზეთ და შეაჯამეთ თანდართული მასალა ქართულ ენაზე.'
+            defaultAnalyzeContext: 'გააანალიზეთ და შეაჯამეთ თანდართული მასალა ქართულ ენაზე.',
+            council: 'გთხოვთ, AI კონსილიუმის წევრებმა მრავალმხრივად და სიღრმისეულად გააანალიზოთ ამ მასალის/გვერდის შინაარსი: სტრატეგიული, პრაქტიკული და კრიტიკული კუთხით. გამოავლინოთ ძლიერი და სუსტი მხარეები, ფარული რისკები და თავმჯდომარემ წარმოადგინოს შეჯერებული ვერდიქტი და მოქმედების კონკრეტული გეგმა ქართულ ენაზე.',
+            debate: 'გთხოვთ, გამართოთ მწვავე და არგუმენტირებული დებატები ამ მასალაში/გვერდზე წამოჭრილ მთავარ თეზისებსა და საკამათო იდეებზე. მომხრე (PRO) და მოწინააღმდეგე (CON) მხარეებმა წარმოადგინონ მკაფიო არგუმენტები და კონტრარგუმენტები, ხოლო მოდერატორმა შეაფასოს პოზიციების სიმყარე და შეაჯამოს დებატები ქართულ ენაზე.'
         },
         status: {
             analyzingVideo: '📺 ვიდეოს ანალიზი & ტრანსკრიპტის ამოღება...',
@@ -930,7 +932,9 @@ export const TRANSLATIONS = {
             contextExplain: 'Please explain this concept/code in detail:\n\n',
             contextTranslate: 'Please translate this text into English (or explain if already English):\n\n',
             contextFactcheck: 'Please critically fact-check the following claims:\n\n',
-            defaultAnalyzeContext: 'Analyze and summarize the attached content.'
+            defaultAnalyzeContext: 'Analyze and summarize the attached content.',
+            council: 'Please have the AI Council conduct a comprehensive, multi-perspective strategic analysis of this content: assess key takeaways, strategic value, hidden risks, and practical implications, concluding with a synthesized verdict and actionable roadmap.',
+            debate: 'Please hold a rigorous adversarial debate on the central propositions, controversial claims, and core ideas presented in this content. The PRO and CON sides should present sharp arguments and rebuttals, followed by an objective synthesis and evaluation by the moderator.'
         },
         status: {
             analyzingVideo: '📺 Analyzing video & fetching transcript...',

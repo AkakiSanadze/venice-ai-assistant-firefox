@@ -266,9 +266,26 @@ export class ChatController {
         this.stopBtn.onclick = () => this.stopGeneration();
 
         // Chat Mode Selector (Standard / Council / Debate)
-        if (this.modeTabStandard) this.modeTabStandard.onclick = () => this.setMode('standard');
-        if (this.modeTabCouncil) this.modeTabCouncil.onclick = () => this.setMode('council');
-        if (this.modeTabDebate) this.modeTabDebate.onclick = () => this.setMode('debate');
+        if (this.modeTabStandard) this.modeTabStandard.onclick = () => {
+            this.setMode('standard');
+            this.messageInput.focus();
+        };
+        if (this.modeTabCouncil) this.modeTabCouncil.onclick = () => {
+            const currentVal = (this.messageInput.value || '').trim();
+            if (currentVal === t('prompts.debate') || currentVal === t('prompts.council')) {
+                this.messageInput.value = '';
+            }
+            this.setMode('council');
+            this.messageInput.focus();
+        };
+        if (this.modeTabDebate) this.modeTabDebate.onclick = () => {
+            const currentVal = (this.messageInput.value || '').trim();
+            if (currentVal === t('prompts.debate') || currentVal === t('prompts.council')) {
+                this.messageInput.value = '';
+            }
+            this.setMode('debate');
+            this.messageInput.focus();
+        };
 
         // Mode preset dropdowns
         if (this.councilPresetSelect) {
@@ -708,11 +725,29 @@ export class ChatController {
                     this.pageContextExplicitlyRemoved = false;
                     this.runWorkflow('deep-research');
                 } else if (action === 'council') {
+                    const hasContext = !!(this.pageContext && this.pageContext.available && this.pageContext.content) || (this.attachedFiles && this.attachedFiles.length > 0);
                     this.setMode('council');
-                    this.messageInput.focus();
+                    if (!hasContext) {
+                        this.messageInput.value = '';
+                        this.messageInput.focus();
+                        this.showToast(getLanguage() === 'ka' ? 'გთხოვთ ჩაწეროთ საკითხი კონსილიუმისთვის ან გახსნათ ვებგვერდი' : 'Please enter a topic for the council or open a webpage', 'info');
+                        return;
+                    }
+                    this.pageContextExplicitlyRemoved = false;
+                    this.messageInput.value = t('prompts.council');
+                    this.handleSend();
                 } else if (action === 'debate') {
+                    const hasContext = !!(this.pageContext && this.pageContext.available && this.pageContext.content) || (this.attachedFiles && this.attachedFiles.length > 0);
                     this.setMode('debate');
-                    this.messageInput.focus();
+                    if (!hasContext) {
+                        this.messageInput.value = '';
+                        this.messageInput.focus();
+                        this.showToast(getLanguage() === 'ka' ? 'გთხოვთ ჩაწეროთ სადებატო თემა ან გახსნათ ვებგვერდი' : 'Please enter a topic for the debate or open a webpage', 'info');
+                        return;
+                    }
+                    this.pageContextExplicitlyRemoved = false;
+                    this.messageInput.value = t('prompts.debate');
+                    this.handleSend();
                 }
             };
         });
@@ -1949,9 +1984,69 @@ export class ChatController {
                 const idx = Number(btn.dataset.copyIdx);
                 const msg = this.currentConversation.messages[idx];
                 if (msg) {
-                    navigator.clipboard.writeText(msg.content);
+                    let text = msg.content || '';
+                    if (!text && msg.isCouncil && msg.councilData?.chairman?.content) {
+                        text = msg.councilData.chairman.content;
+                    }
+                    if (!text && msg.isDebate && msg.debateData) {
+                        text = msg.debateData.summary || (msg.debateData.turns?.length ? msg.debateData.turns[msg.debateData.turns.length - 1].content : '');
+                    }
+                    if (text) {
+                        navigator.clipboard.writeText(text);
+                        btn.innerHTML = createIcon('check', 14);
+                        setTimeout(() => btn.innerHTML = createIcon('copy', 14), 2000);
+                    }
+                }
+            };
+        });
+
+        // Copy Full Session (Council / Debate) in Markdown
+        this.chatContainer.querySelectorAll('.copy-full-session-btn').forEach(btn => {
+            btn.onclick = () => {
+                const idx = Number(btn.dataset.sessionIdx);
+                const msg = this.currentConversation.messages[idx];
+                if (!msg) return;
+
+                let fullText = '';
+                if (msg.isCouncil && msg.councilData) {
+                    const cd = msg.councilData;
+                    fullText = `# 🏛️ AI კონსილიუმი: ${cd.topic}\n\n`;
+                    for (const m of cd.members) {
+                        fullText += `## 👤 ექსპერტი: ${m.modelName} (${m.role})\n\n${m.content}\n\n---\n\n`;
+                    }
+                    if (cd.chairman) {
+                        fullText += `## 🏛️ თავმჯდომარის სინთეზი (${cd.chairman.modelName})\n\n${cd.chairman.content}\n`;
+                    }
+                } else if (msg.isDebate && msg.debateData) {
+                    const dd = msg.debateData;
+                    fullText = `# ⚔️ AI დებატები: ${dd.topic}\n\n`;
+                    for (const turn of dd.turns) {
+                        fullText += `## [${turn.position}] ${turn.speaker} (${turn.role})\n\n${turn.content}\n\n---\n\n`;
+                    }
+                    if (dd.summary) {
+                        fullText += `## 🎤 მოდერატორის შეჯამება\n\n${dd.summary}\n`;
+                    }
+                }
+
+                if (fullText) {
+                    navigator.clipboard.writeText(fullText.trim());
                     btn.innerHTML = createIcon('check', 14);
-                    setTimeout(() => btn.innerHTML = createIcon('copy', 14), 2000);
+                    setTimeout(() => btn.innerHTML = createIcon('fileText', 14), 2000);
+                }
+            };
+        });
+
+        // Copy Specific Card (Individual Expert, Chairman or Debate Turn)
+        this.chatContainer.querySelectorAll('.card-copy-btn').forEach(btn => {
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                const card = btn.closest('.council-member-card, .council-chairman-card, .debate-turn-card');
+                const body = card?.querySelector('.markdown-body');
+                const text = body ? body.innerText.trim() : '';
+                if (text) {
+                    navigator.clipboard.writeText(text);
+                    btn.innerHTML = createIcon('check', 12);
+                    setTimeout(() => btn.innerHTML = createIcon('copy', 12), 2000);
                 }
             };
         });
@@ -1962,7 +2057,16 @@ export class ChatController {
                 const idx = Number(btn.dataset.ttsIdx);
                 const msg = this.currentConversation.messages[idx];
                 if (msg) {
-                    await this.playTTS(msg.ttsContent || msg.content, idx, btn);
+                    let textToPlay = msg.ttsContent || msg.content || '';
+                    if (!textToPlay && msg.isCouncil && msg.councilData?.chairman?.content) {
+                        textToPlay = msg.councilData.chairman.content;
+                    }
+                    if (!textToPlay && msg.isDebate && msg.debateData?.summary) {
+                        textToPlay = msg.debateData.summary;
+                    }
+                    if (textToPlay) {
+                        await this.playTTS(textToPlay, idx, btn);
+                    }
                 }
             };
         });
@@ -4326,11 +4430,9 @@ You must critically evaluate and verify all factual claims in this request again
         const preset = getCouncilPreset(this.councilPresetId, settings);
 
         let topic = (customTopic || this.messageInput.value || '').trim();
-        if (!topic && this.pageContext?.title) {
-            topic = this.pageContext.title;
-        }
         if (!topic) {
-            this.showToast(isKa ? 'გთხოვთ ჩაწეროთ საკითხი კონსილიუმისთვის' : 'Please provide a topic for the council', 'warning');
+            this.showToast(isKa ? 'გთხოვთ ჩაწეროთ საკითხი კონსილიუმისთვის' : 'Please enter a topic for the council', 'warning');
+            this.messageInput.focus();
             return;
         }
 
@@ -4346,7 +4448,8 @@ You must critically evaluate and verify all factual claims in this request again
         };
         this.currentConversation.messages.push(userMsg);
         if (this.currentConversation.messages.length === 1) {
-            this.currentConversation.title = `🏛️ ${topic.slice(0, 30)}`;
+            const displayTitle = this.pageContext?.title ? this.pageContext.title.slice(0, 30) : topic.slice(0, 30);
+            this.currentConversation.title = `🏛️ ${displayTitle}`;
         }
 
         const councilMsg = {
@@ -4507,11 +4610,9 @@ You must critically evaluate and verify all factual claims in this request again
         const preset = getDebatePreset(this.debatePresetId, settings);
 
         let topic = (customTopic || this.messageInput.value || '').trim();
-        if (!topic && this.pageContext?.title) {
-            topic = this.pageContext.title;
-        }
         if (!topic) {
-            this.showToast(isKa ? 'გთხოვთ ჩაწეროთ სადებატო თემა' : 'Please provide a topic for the debate', 'warning');
+            this.showToast(isKa ? 'გთხოვთ ჩაწეროთ სადებატო თემა' : 'Please enter a topic for the debate', 'warning');
+            this.messageInput.focus();
             return;
         }
 
@@ -4527,7 +4628,8 @@ You must critically evaluate and verify all factual claims in this request again
         };
         this.currentConversation.messages.push(userMsg);
         if (this.currentConversation.messages.length === 1) {
-            this.currentConversation.title = `⚔️ ${topic.slice(0, 30)}`;
+            const displayTitle = this.pageContext?.title ? this.pageContext.title.slice(0, 30) : topic.slice(0, 30);
+            this.currentConversation.title = `⚔️ ${displayTitle}`;
         }
 
         const debateMsg = {
@@ -4824,7 +4926,12 @@ You must critically evaluate and verify all factual claims in this request again
                 <div class="council-member-card ${m.isStreaming ? 'card-streaming-pulse' : ''}" data-member-idx="${mIdx}">
                     <div class="council-member-header">
                         <span class="mode-badge">👤 ${this.escape(m.modelName)} — <em>${this.escape(m.role)}</em></span>
-                        ${m.costUsd ? `<span class="mode-badge mode-badge-cost">${formatCost(m.costUsd, this.activeCostCurrency)}</span>` : ''}
+                        <div class="card-header-actions">
+                            ${m.costUsd ? `<span class="mode-badge mode-badge-cost">${formatCost(m.costUsd, this.activeCostCurrency)}</span>` : ''}
+                            <button type="button" class="card-copy-btn" title="${isKa ? 'ექსპერტის პასუხის კოპირება' : 'Copy response'}">
+                                ${createIcon('copy', 12)}
+                            </button>
+                        </div>
                     </div>
                     ${thinkingHtml}
                     <div class="council-member-body markdown-body">${contentHtml}</div>
@@ -4841,7 +4948,12 @@ You must critically evaluate and verify all factual claims in this request again
                 <div class="council-chairman-card ${ch.isStreaming ? 'card-streaming-pulse' : ''}">
                     <div class="council-chairman-header">
                         <span class="mode-badge chairman">🏛️ ${t('modes.chairmanSynthesis')} — ${this.escape(ch.modelName)}</span>
-                        ${ch.costUsd ? `<span class="mode-badge chairman mode-badge-cost">${formatCost(ch.costUsd, this.activeCostCurrency)}</span>` : ''}
+                        <div class="card-header-actions">
+                            ${ch.costUsd ? `<span class="mode-badge chairman mode-badge-cost">${formatCost(ch.costUsd, this.activeCostCurrency)}</span>` : ''}
+                            <button type="button" class="card-copy-btn" title="${isKa ? 'საბოლოო ვერდიქტის კოპირება' : 'Copy verdict'}">
+                                ${createIcon('copy', 13)}
+                            </button>
+                        </div>
                     </div>
                     ${chThinkingHtml}
                     <div class="council-chairman-body markdown-body">${chContentHtml}</div>
@@ -4885,7 +4997,20 @@ You must critically evaluate and verify all factual claims in this request again
                         ${chairmanHtml}
                     </div>
                 </div>
-                ${metricsHtml}
+                <div class="message-footer">
+                    ${metricsHtml}
+                    <div class="message-actions">
+                        <button class="action-btn copy-msg-btn" title="${isKa ? 'საბოლოო ვერდიქტის კოპირება' : 'Copy Final Verdict'}" data-copy-idx="${index}">
+                            ${createIcon('copy', 14)}
+                        </button>
+                        <button class="action-btn copy-full-session-btn" title="${isKa ? 'სრული კონსილიუმის კოპირება (Markdown)' : 'Copy Full Deliberation (Markdown)'}" data-session-idx="${index}">
+                            ${createIcon('fileText', 14)}
+                        </button>
+                        <button class="action-btn tts-msg-btn" title="${t('chat.listenTTS')}" data-tts-idx="${index}">
+                            ${createIcon('volume', 14)}
+                        </button>
+                    </div>
+                </div>
             </div>
         `;
     }
@@ -4903,7 +5028,12 @@ You must critically evaluate and verify all factual claims in this request again
                 <div class="debate-turn-card ${badgeClass} ${turn.isStreaming ? 'card-streaming-pulse' : ''}" data-turn-idx="${tIdx}">
                     <div class="debate-turn-header">
                         <span class="mode-badge ${badgeClass}">${icon} [${turn.position}] ${this.escape(turn.speaker)} — <em>${this.escape(turn.role)}</em></span>
-                        ${turn.costUsd ? `<span class="mode-badge ${badgeClass} mode-badge-cost">${formatCost(turn.costUsd, this.activeCostCurrency)}</span>` : ''}
+                        <div class="card-header-actions">
+                            ${turn.costUsd ? `<span class="mode-badge ${badgeClass} mode-badge-cost">${formatCost(turn.costUsd, this.activeCostCurrency)}</span>` : ''}
+                            <button type="button" class="card-copy-btn" title="${isKa ? 'ამ პოზიციის კოპირება' : 'Copy turn'}">
+                                ${createIcon('copy', 13)}
+                            </button>
+                        </div>
                     </div>
                     ${thinkingHtml}
                     <div class="debate-turn-body markdown-body">${contentHtml}</div>
@@ -4963,7 +5093,20 @@ You must critically evaluate and verify all factual claims in this request again
                         <div class="debate-turns-container">${turnsHtml}</div>
                     </div>
                 </div>
-                ${metricsHtml}
+                <div class="message-footer">
+                    ${metricsHtml}
+                    <div class="message-actions">
+                        <button class="action-btn copy-msg-btn" title="${isKa ? 'დებატების შეჯამების კოპირება' : 'Copy Debate Summary'}" data-copy-idx="${index}">
+                            ${createIcon('copy', 14)}
+                        </button>
+                        <button class="action-btn copy-full-session-btn" title="${isKa ? 'სრული დებატების კოპირება (Markdown)' : 'Copy Full Debate (Markdown)'}" data-session-idx="${index}">
+                            ${createIcon('fileText', 14)}
+                        </button>
+                        <button class="action-btn tts-msg-btn" title="${t('chat.listenTTS')}" data-tts-idx="${index}">
+                            ${createIcon('volume', 14)}
+                        </button>
+                    </div>
+                </div>
             </div>
         `;
     }

@@ -33,6 +33,7 @@
 :root[data-theme="dark"] {
   --bg-app: #0f1117;
   --bg-surface: #171923;
+  --bg-secondary: #171923;
   --bg-elevated: #212433;
   --bg-hover: #2a2e40;
   --bg-input: #1b1e2b;
@@ -65,6 +66,7 @@
 :root[data-theme="light"] {
   --bg-app: #f8fafc;
   --bg-surface: #ffffff;
+  --bg-secondary: #f1f5f9;
   --bg-elevated: #f1f5f9;
   --bg-hover: #e2e8f0;
   --bg-input: #ffffff;
@@ -97,6 +99,7 @@
 :root[data-theme="sepia"] {
   --bg-app: #fbf5e8;
   --bg-surface: #f4ecd8;
+  --bg-secondary: #ede3cc;
   --bg-elevated: #ede3cc;
   --bg-hover: #e3d6bc;
   --bg-input: #fdfaf2;
@@ -129,6 +132,7 @@
 :root[data-theme="oled"] {
   --bg-app: #000000;
   --bg-surface: #0a0a0c;
+  --bg-secondary: #0a0a0c;
   --bg-elevated: #141418;
   --bg-hover: #1f1f26;
   --bg-input: #0c0c0f;
@@ -161,6 +165,7 @@
 :root[data-theme="nord"] {
   --bg-app: #242933;
   --bg-surface: #2e3440;
+  --bg-secondary: #2e3440;
   --bg-elevated: #3b4252;
   --bg-hover: #434c5e;
   --bg-input: #292f3d;
@@ -193,6 +198,7 @@
 :root[data-theme="forest"] {
   --bg-app: #0d1612;
   --bg-surface: #13201a;
+  --bg-secondary: #13201a;
   --bg-elevated: #1a2b23;
   --bg-hover: #22372c;
   --bg-input: #101c16;
@@ -6732,9 +6738,9 @@ li.tts-sentence.tts-active-reading {
   display: flex;
   gap: 4px;
   padding: 4px;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--bg-elevated);
   border-radius: 10px;
-  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--border-subtle);
   margin: 6px 12px 4px;
 }
 
@@ -6750,15 +6756,15 @@ li.tts-sentence.tts-active-reading {
   border-radius: 7px;
   border: none;
   background: transparent;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary);
   cursor: pointer;
   transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
   user-select: none;
 }
 
 .mode-tab-btn:hover {
-  color: var(--text-primary, #ffffff);
-  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  background: var(--bg-hover);
 }
 
 .mode-tab-btn.active {
@@ -6774,8 +6780,8 @@ li.tts-sentence.tts-active-reading {
   gap: 8px;
   padding: 8px 12px;
   margin: 4px 12px;
-  background: rgba(139, 92, 246, 0.06);
-  border: 1px solid rgba(139, 92, 246, 0.25);
+  background: var(--accent-subtle, rgba(139, 92, 246, 0.08));
+  border: 1px solid var(--border-focus, rgba(139, 92, 246, 0.25));
   border-radius: 8px;
   animation: fadeInDown 0.2s ease-out;
 }
@@ -6790,16 +6796,16 @@ li.tts-sentence.tts-active-reading {
 .mode-config-label {
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
 .mode-preset-select,
 .debate-rounds-select {
-  background: var(--bg-secondary, #181825);
-  color: var(--text-primary, #f8fafc);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--bg-input, var(--bg-surface));
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 4px 8px;
   font-size: 12px;
@@ -6807,7 +6813,7 @@ li.tts-sentence.tts-active-reading {
   flex: 1;
   min-width: 140px;
   cursor: pointer;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 
 .mode-preset-select:focus,
@@ -6815,13 +6821,19 @@ li.tts-sentence.tts-active-reading {
   border-color: #8b5cf6;
 }
 
+.mode-preset-select option,
+.debate-rounds-select option {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
 .mode-config-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background: rgba(139, 92, 246, 0.15);
-  color: #c4b5fd;
-  border: 1px solid rgba(139, 92, 246, 0.35);
+  background: var(--accent-subtle, rgba(139, 92, 246, 0.15));
+  color: var(--accent-text, #c4b5fd);
+  border: 1px solid var(--border-focus, rgba(139, 92, 246, 0.35));
   border-radius: 6px;
   padding: 4px 9px;
   font-size: 11.5px;
@@ -6867,9 +6879,9 @@ li.tts-sentence.tts-active-reading {
   padding: 3px 8px;
   border-radius: 12px;
   font-size: 11px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-secondary, #94a3b8);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
 }
 
 .mode-badge.chairman {
@@ -6898,6 +6910,91 @@ li.tts-sentence.tts-active-reading {
   color: #fcd34d;
   border-color: rgba(245, 158, 11, 0.35);
   font-weight: 600;
+}
+
+/* Theme Contrast Overrides for Light & Sepia */
+:root[data-theme="light"] .chat-mode-selector-bar,
+:root[data-theme="sepia"] .chat-mode-selector-bar {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+:root[data-theme="light"] .mode-config-bar,
+:root[data-theme="sepia"] .mode-config-bar {
+  background: rgba(139, 92, 246, 0.08);
+  border-color: rgba(139, 92, 246, 0.3);
+}
+
+:root[data-theme="light"] .mode-preset-select,
+:root[data-theme="light"] .debate-rounds-select,
+:root[data-theme="sepia"] .mode-preset-select,
+:root[data-theme="sepia"] .debate-rounds-select {
+  background: var(--bg-input, #ffffff);
+  color: var(--text-primary, #0f172a);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .mode-preset-select option,
+:root[data-theme="light"] .debate-rounds-select option,
+:root[data-theme="sepia"] .mode-preset-select option,
+:root[data-theme="sepia"] .debate-rounds-select option {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .mode-config-btn,
+:root[data-theme="sepia"] .mode-config-btn {
+  background: #ede9fe;
+  color: #5b21b6;
+  border-color: #a78bfa;
+  font-weight: 600;
+}
+
+:root[data-theme="light"] .mode-config-btn:hover,
+:root[data-theme="sepia"] .mode-config-btn:hover {
+  background: #7c3aed;
+  color: #ffffff;
+  border-color: #7c3aed;
+}
+
+:root[data-theme="light"] .mode-badge,
+:root[data-theme="sepia"] .mode-badge {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .mode-badge.chairman,
+:root[data-theme="sepia"] .mode-badge.chairman {
+  background: #ede9fe;
+  color: #4c1d95;
+  border-color: #a78bfa;
+  font-weight: 700;
+}
+
+:root[data-theme="light"] .mode-badge.host,
+:root[data-theme="sepia"] .mode-badge.host {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #f59e0b;
+  font-weight: 700;
+}
+
+:root[data-theme="light"] .mode-badge.pro,
+:root[data-theme="sepia"] .mode-badge.pro {
+  background: #d1fae5;
+  color: #065f46;
+  border-color: #34d399;
+  font-weight: 700;
+}
+
+:root[data-theme="light"] .mode-badge.con,
+:root[data-theme="sepia"] .mode-badge.con {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #f87171;
+  font-weight: 700;
 }
 
 /* Council & Debate Session Meta Header & Inline Controls */
@@ -7151,6 +7248,44 @@ body.is-generating .input-section {
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
+.card-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all var(--duration-fast);
+  padding: 0;
+}
+
+.card-copy-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="light"] .card-copy-btn,
+:root[data-theme="sepia"] .card-copy-btn {
+  color: var(--text-secondary);
+}
+
+:root[data-theme="light"] .card-copy-btn:hover,
+:root[data-theme="sepia"] .card-copy-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text-primary);
+}
+
 .council-chairman-card {
   border-radius: 10px;
   padding: 14px 16px;
@@ -7192,3 +7327,112 @@ body.is-generating .input-section {
 .thinking-accordion {
   margin: 6px 0 10px;
 }
+
+/* Card & Session Header Contrast Overrides for Light & Sepia Themes */
+:root[data-theme="light"] .session-meta-header,
+:root[data-theme="sepia"] .session-meta-header {
+  background: var(--bg-elevated);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="light"] .session-topic-box,
+:root[data-theme="sepia"] .session-topic-box {
+  background: var(--bg-elevated);
+  border-color: var(--border-subtle);
+  border-left-color: var(--accent);
+}
+
+:root[data-theme="light"] .topic-box-header,
+:root[data-theme="sepia"] .topic-box-header {
+  color: var(--accent-text);
+}
+
+:root[data-theme="light"] .session-ctrl-btn,
+:root[data-theme="sepia"] .session-ctrl-btn {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] .session-ctrl-btn:hover,
+:root[data-theme="sepia"] .session-ctrl-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .session-ctrl-btn.btn-danger,
+:root[data-theme="sepia"] .session-ctrl-btn.btn-danger {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #fca5a5;
+}
+
+:root[data-theme="light"] .participant-chip,
+:root[data-theme="sepia"] .participant-chip {
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="light"] .participant-chip.host,
+:root[data-theme="sepia"] .participant-chip.host {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #f59e0b;
+  font-weight: 600;
+}
+
+:root[data-theme="light"] .participant-chip.pro,
+:root[data-theme="sepia"] .participant-chip.pro {
+  background: #d1fae5;
+  color: #065f46;
+  border-color: #34d399;
+  font-weight: 600;
+}
+
+:root[data-theme="light"] .participant-chip.con,
+:root[data-theme="sepia"] .participant-chip.con {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #f87171;
+  font-weight: 600;
+}
+
+:root[data-theme="light"] .participant-chip.chairman,
+:root[data-theme="sepia"] .participant-chip.chairman {
+  background: #ede9fe;
+  color: #4c1d95;
+  border-color: #a78bfa;
+  font-weight: 600;
+}
+
+:root[data-theme="light"] .council-member-card,
+:root[data-theme="light"] .debate-turn-card,
+:root[data-theme="sepia"] .council-member-card,
+:root[data-theme="sepia"] .debate-turn-card {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+}
+
+:root[data-theme="light"] .council-member-header,
+:root[data-theme="light"] .debate-turn-header,
+:root[data-theme="sepia"] .council-member-header,
+:root[data-theme="sepia"] .debate-turn-header {
+  border-bottom-color: var(--border-subtle);
+}
+
+:root[data-theme="light"] .session-live-status-pill,
+:root[data-theme="sepia"] .session-live-status-pill {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #f59e0b;
+}
+
+:root[data-theme="light"] .council-chairman-card,
+:root[data-theme="sepia"] .council-chairman-card {
+  background: linear-gradient(180deg, rgba(139, 92, 246, 0.10) 0%, rgba(139, 92, 246, 0.03) 100%);
+  border-color: rgba(139, 92, 246, 0.4);
+  box-shadow: 0 4px 16px rgba(139, 92, 246, 0.10);
+}
+
