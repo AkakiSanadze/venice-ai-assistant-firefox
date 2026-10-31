@@ -6,11 +6,28 @@
   <!-- Badges -->
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="#"><img src="https://img.shields.io/badge/Firefox-WebExtension%20(MV3)-orange.svg" alt="Firefox WebExtension MV3"></a>
-  <a href="#"><img src="https://img.shields.io/badge/Version-5.4.0-informational.svg" alt="Version 5.4.0"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Version-5.7.0-informational.svg" alt="Version 5.7.0"></a>
   <a href="https://venice.ai"><img src="https://img.shields.io/badge/Powered_by-Venice_AI-purple.svg" alt="Venice AI"></a>
   <a href="#"><img src="https://img.shields.io/badge/Architecture-Modular_ESM-brightgreen.svg" alt="Modular ESM"></a>
   <a href="#"><img src="https://img.shields.io/badge/Privacy-100%25_Local_Storage-success.svg" alt="Privacy First"></a>
 </div>
+
+---
+
+## 🌟 What's New in v5.7.0 & v5.5.x
+
+### 👁️ Dedicated Vision Model & Facebook Integration (v5.7.0)
+- **Dedicated Vision Model Fallback:** Automatically switches to an ultra-fast vision model (`e2ee-glm-5-3-flash` by default) whenever social media posts contain images or diagrams, even when the user's active chat model is text-only.
+- **Facebook Post & Comment Analysis:** Extracts post text, author handle, engagement metrics (reactions, comments, shares), multi-image galleries, and audience discussions.
+- **Visual OCR & Image Descriptions:** Verbatim transcription and visual understanding integrated into prompt context without manual image re-uploading.
+
+### 🎵 TikTok Captions, Comments & Audio Transcription (v5.6.0)
+- **TikTok Metadata & Native Subtitles:** Extracts creator info, caption, metrics (likes, comments, shares), and native closed captions (CC / WebVTT).
+- **Whisper Transcription Option:** When native closed captions are unavailable, optionally transcribes TikTok audio streams via Venice Whisper Large v3.
+
+### 🎙️ Video Transcription with Whisper Large v3 (v5.5.0)
+- **Audio/Video Stream Transcription:** Directly downloads media audio/video and transcribes timestamped segments via Venice ASR (`openai/whisper-large-v3`).
+- **Interactive Cost Confirmation Dialog:** Displays duration and estimated cost (~$0.006/min) with *Transcribe & Analyze* or *Skip Video* options before initiating API calls.
 
 ---
 

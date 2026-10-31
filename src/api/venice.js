@@ -258,9 +258,21 @@ export class VeniceAPI {
             formattedMessages.push({ role: 'system', content: systemPrompt.trim() });
         }
         for (const msg of messages) {
+            let messageContent = msg.content;
+            if (msg.role === 'user' && msg.images && Array.isArray(msg.images) && msg.images.length > 0) {
+                messageContent = [
+                    { type: 'text', text: typeof msg.content === 'string' ? msg.content : '' },
+                    ...msg.images.map(img => ({
+                        type: 'image_url',
+                        image_url: {
+                            url: typeof img === 'string' ? img : (img.dataUrl || img.url)
+                        }
+                    }))
+                ];
+            }
             formattedMessages.push({
                 role: msg.role === 'system' ? 'system' : (msg.role === 'assistant' ? 'assistant' : 'user'),
-                content: msg.content
+                content: messageContent
             });
         }
 
@@ -301,6 +313,28 @@ export class VeniceAPI {
             usage: data.usage,
             cost: data.cost
         };
+    }
+
+    /**
+     * Analyze image(s) using a Vision model
+     * @param {Object} options - { model, images, prompt }
+     * @returns {Promise<string>} Structured visual description & transcription
+     */
+    async analyzeImages({ model = 'e2ee-glm-5-3-flash', images = [], prompt = '' }) {
+        if (!images || images.length === 0) return '';
+        const defaultPrompt = 'Analyze the attached image(s) in detail. Describe visual contents, scene, people, charts, infographics, memes, and transcribe any visible text verbatim in a clear, structured summary.';
+        const res = await this.chatCompletion({
+            model: model || 'e2ee-glm-5-3-flash',
+            messages: [
+                {
+                    role: 'user',
+                    content: prompt || defaultPrompt,
+                    images
+                }
+            ],
+            temperature: 0.2
+        });
+        return res?.content?.trim() || '';
     }
 
     /**
@@ -760,6 +794,55 @@ export class VeniceAPI {
             toString() { return url; },
             valueOf() { return url; }
         };
+    }
+
+    /**
+     * Transcribe audio/video using Venice ASR API
+     * POST /api/v1/audio/transcriptions
+     * @param {Blob|File} file - Audio or video file (wav, mp3, mp4, m4a, webm, etc., max 25 MB)
+     * @param {Object} options
+     * @param {string} options.model - ASR model ('openai/whisper-large-v3' default)
+     * @param {string} options.language - Optional ISO 639-1 language code (e.g. 'ka', 'ru', 'en')
+     * @param {boolean} options.timestamps - Request segment timestamps (true by default)
+     */
+    async transcribeAudio(file, options = {}) {
+        const apiKey = await this.getApiKey();
+        if (!apiKey) {
+            throw new Error('Venice API Key is required for audio transcription.');
+        }
+
+        const model = options.model || 'openai/whisper-large-v3';
+        const formData = new FormData();
+        const fileName = file.name || (file.type?.includes('mp4') ? 'video.mp4' : 'audio.mp4');
+        formData.append('file', file, fileName);
+        formData.append('model', model);
+        formData.append('response_format', 'json');
+        formData.append('timestamps', options.timestamps !== false ? 'true' : 'false');
+        if (options.language) {
+            formData.append('language', options.language);
+        }
+
+        const response = await fetch(`${this.baseUrl}/audio/transcriptions`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${apiKey}`
+            },
+            body: formData,
+            signal: options.signal
+        });
+
+        if (!response.ok) {
+            let errorDetail = '';
+            try {
+                const errJson = await response.json();
+                errorDetail = errJson.error?.message || errJson.error || JSON.stringify(errJson);
+            } catch {
+                errorDetail = await response.text().catch(() => response.statusText);
+            }
+            throw new Error(`Transcription failed (${response.status}): ${errorDetail || 'Unknown error'}`);
+        }
+
+        return await response.json();
     }
 }
 

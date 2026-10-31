@@ -1,4 +1,5 @@
 import { DocumentReader } from './document-reader.js';
+import { veniceAPI } from '../api/venice.js';
 
 export const PageReader = {
     // Memory cache for extracted transcripts by YouTube video ID
@@ -86,6 +87,12 @@ export const PageReader = {
             }
             if (u.hostname.includes('twitter.com') || u.hostname.includes('x.com')) {
                 return 'twitter';
+            }
+            if (u.hostname.includes('tiktok.com')) {
+                return 'tiktok';
+            }
+            if (u.hostname.includes('facebook.com')) {
+                return 'facebook';
             }
             if (url.startsWith('chrome://') || url.startsWith('chrome-extension://') || url.startsWith('moz-extension://') || url.startsWith('about:') || url.startsWith('resource://') || url.startsWith('view-source:')) {
                 return 'internal';
@@ -798,6 +805,12 @@ export const PageReader = {
 
                 let content = `[X/Twitter Post by ${authorStr}]:\n${mainTweet.text}\n${metricsStr}`;
 
+                const images = mainTweet.media?.images || [];
+                if (images.length > 0) {
+                    content += `\n\n[Post Images (${images.length})]:\n` +
+                        images.map((img, i) => `${i + 1}. ${typeof img === 'object' && img.alt ? img.alt : (img.url || img)}`).join('\n');
+                }
+
                 if (comments.length > 0) {
                     content += `\n\n[Top Comments & Replies (${comments.length})]:\n` +
                         comments.map((c, i) => {
@@ -805,6 +818,17 @@ export const PageReader = {
                             const cLikes = c.stats?.likes ? ` (${c.stats.likes} likes)` : '';
                             return `${i + 1}. ${cAuthor}${cLikes}: "${c.text.slice(0, 300)}"`;
                         }).join('\n');
+                }
+
+                const videoInfo = mainTweet.media?.video || null;
+                let videoNeedsTranscription = false;
+
+                if (videoInfo && videoInfo.hasVideo) {
+                    if (videoInfo.subtitles) {
+                        content += `\n\n[X/Twitter Video Subtitles (CC)]:\n${videoInfo.subtitles}`;
+                    } else if (videoInfo.mediaUrl) {
+                        videoNeedsTranscription = true;
+                    }
                 }
 
                 const tokenEstimate = Math.ceil(content.length / 4);
@@ -818,8 +842,11 @@ export const PageReader = {
                     url,
                     content,
                     comments,
+                    images,
+                    videoInfo,
+                    videoNeedsTranscription,
                     tokenEstimate,
-                    hasTranscript: false,
+                    hasTranscript: !!(videoInfo?.subtitles),
                     summary: `📱 X/Twitter: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
                 };
             }
@@ -856,6 +883,277 @@ export const PageReader = {
     },
 
     /**
+     * Parse WebVTT or JSON subtitles into readable timestamped text
+     */
+    parseWebVTT(vttText = '') {
+        if (!vttText) return '';
+        // Check if JSON format
+        if (vttText.trim().startsWith('{') || vttText.trim().startsWith('[')) {
+            try {
+                const parsed = JSON.parse(vttText);
+                const list = Array.isArray(parsed) ? parsed : (parsed.body || parsed.utterances || []);
+                if (list.length > 0) {
+                    return list.map(item => {
+                        const start = (item.start_time || item.start || 0) / (item.start_time > 1000 ? 1000 : 1);
+                        const m = Math.floor(start / 60);
+                        const s = Math.floor(start % 60);
+                        return `[${m}:${s.toString().padStart(2, '0')}] ${item.text || item.lines || ''}`;
+                    }).join('\n');
+                }
+            } catch (_) {}
+        }
+        // Standard WebVTT
+        const lines = vttText.split(/\r?\n/);
+        const result = [];
+        let currentTime = '';
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed === 'WEBVTT' || /^\d+$/.test(trimmed)) continue;
+            const timeMatch = trimmed.match(/^(\d{2}:)?(\d{2}):(\d{2})[.,]\d{3}\s*-->/);
+            if (timeMatch) {
+                const m = timeMatch[2] || '00';
+                const s = timeMatch[3] || '00';
+                currentTime = `[${m}:${s}]`;
+            } else if (currentTime && !trimmed.startsWith('NOTE') && !trimmed.startsWith('STYLE')) {
+                result.push(`${currentTime} ${trimmed.replace(/<[^>]+>/g, '')}`);
+                currentTime = '';
+            }
+        }
+        return result.join('\n');
+    },
+
+    /**
+     * Extract TikTok video caption, subtitles, metrics and comments
+     */
+    async extractTikTokContext(tabId, url, fallbackTitle = '', options = {}) {
+        try {
+            const response = await this.sendMessageToTab(tabId, { action: 'getTikTokData' });
+            if (response && response.data) {
+                const tt = response.data;
+                const authorStr = tt.handle ? `@${tt.handle} (${tt.creator || 'Creator'})` : (tt.creator || 'TikTok Creator');
+                let metricsStr = '';
+                if (tt.metrics && (tt.metrics.likes || tt.metrics.comments)) {
+                    metricsStr = `[Metrics: ${tt.metrics.likes || 0} Likes, ${tt.metrics.comments || 0} Comments, ${tt.metrics.shares || 0} Shares]`;
+                }
+
+                let content = `[TikTok Video by ${authorStr}]:\nCaption: ${tt.desc || fallbackTitle || 'No caption'}\n${metricsStr}`;
+
+                // Check for subtitles
+                let subtitles = tt.subtitles || '';
+                if (!subtitles && tt.subtitlesUrl) {
+                    try {
+                        const subResp = await fetch(tt.subtitlesUrl);
+                        if (subResp.ok) {
+                            const subText = await subResp.text();
+                            subtitles = this.parseWebVTT(subText);
+                        }
+                    } catch (subErr) {
+                        console.warn('[PageReader] Failed to fetch TikTok subtitle URL:', subErr);
+                    }
+                }
+
+                let videoNeedsTranscription = false;
+                const videoInfo = {
+                    hasVideo: true,
+                    duration: tt.duration || 0,
+                    mediaUrl: tt.mediaUrl || null,
+                    platform: 'TikTok'
+                };
+
+                if (subtitles) {
+                    content += `\n\n[TikTok Video Subtitles (CC)]:\n${subtitles}`;
+                } else if (tt.mediaUrl) {
+                    videoNeedsTranscription = true;
+                }
+
+                if (tt.comments && tt.comments.length > 0) {
+                    content += `\n\n[Top Comments & Reactions (${tt.comments.length})]:\n` +
+                        tt.comments.slice(0, 15).map((c, i) => `${i + 1}. ${c.author} (${c.likes} likes): "${c.text.slice(0, 300)}"`).join('\n');
+                }
+
+                const tokenEstimate = Math.ceil(content.length / 4);
+                const title = tt.desc ? this.truncate(tt.desc, 40) : (fallbackTitle || 'TikTok Video');
+
+                return {
+                    available: true,
+                    tabId,
+                    type: 'tiktok',
+                    title,
+                    url,
+                    content,
+                    comments: tt.comments || [],
+                    videoInfo,
+                    videoNeedsTranscription,
+                    tokenEstimate,
+                    hasTranscript: !!subtitles,
+                    summary: `🎵 TikTok: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
+                };
+            }
+        } catch (ttErr) {
+            console.warn('[PageReader] getTikTokData failed, attempting generic extraction:', ttErr);
+        }
+
+        // Fallback: try standard getPageContent
+        try {
+            const pageResp = await this.sendMessageToTab(tabId, { action: 'getPageContent' });
+            if (pageResp && pageResp.content) {
+                const tokenEstimate = Math.ceil(pageResp.content.length / 4);
+                return {
+                    available: true,
+                    tabId,
+                    type: 'tiktok',
+                    title: pageResp.title || fallbackTitle,
+                    url: pageResp.url || url,
+                    content: pageResp.content,
+                    tokenEstimate,
+                    hasTranscript: false,
+                    summary: `🎵 TikTok: ${this.truncate(pageResp.title || fallbackTitle, 35)} (~${this.formatTokens(tokenEstimate)})`
+                };
+            }
+        } catch (_) {}
+
+        return {
+            available: false,
+            type: 'tiktok',
+            title: fallbackTitle,
+            url,
+            reason: 'Could not extract TikTok content'
+        };
+    },
+
+    /**
+     * Extract Facebook post, images, metrics, and comments
+     */
+    async extractFacebookContext(tabId, url, fallbackTitle = '', options = {}) {
+        try {
+            const response = await this.sendMessageToTab(tabId, { action: 'getFacebookData' });
+            if (response && response.data) {
+                const fb = response.data;
+                const authorStr = fb.authorHandle ? `${fb.author} (${fb.authorHandle})` : (fb.author || 'Facebook User');
+                let metricsStr = '';
+                if (fb.metrics && (fb.metrics.reactions || fb.metrics.comments || fb.metrics.shares)) {
+                    metricsStr = `[Metrics: ${fb.metrics.reactions || 0} Reactions, ${fb.metrics.comments || 0} Comments, ${fb.metrics.shares || 0} Shares]`;
+                }
+
+                let content = `[Facebook Post by ${authorStr}]:\n${fb.text || fallbackTitle || 'No text'}\n${metricsStr}`;
+
+                const images = fb.images || [];
+                if (images.length > 0) {
+                    content += `\n\n[Post Images (${images.length})]:\n` +
+                        images.map((img, i) => `${i + 1}. ${typeof img === 'object' && img.alt ? img.alt : (img.url || img)}`).join('\n');
+                }
+
+                if (fb.comments && fb.comments.length > 0) {
+                    content += `\n\n[Top Comments & Reactions (${fb.comments.length})]:\n` +
+                        fb.comments.slice(0, 15).map((c, i) => `${i + 1}. ${c.author} (${c.likes} likes): "${c.text.slice(0, 300)}"`).join('\n');
+                }
+
+                const videoInfo = fb.video || null;
+                let videoNeedsTranscription = false;
+
+                if (videoInfo && videoInfo.hasVideo) {
+                    if (videoInfo.subtitles) {
+                        content += `\n\n[Facebook Video Subtitles (CC)]:\n${videoInfo.subtitles}`;
+                    } else if (videoInfo.mediaUrl) {
+                        videoNeedsTranscription = true;
+                    }
+                }
+
+                const tokenEstimate = Math.ceil(content.length / 4);
+                const title = fb.text ? this.truncate(fb.text, 40) : (fallbackTitle || 'Facebook Post');
+
+                return {
+                    available: true,
+                    tabId,
+                    type: 'facebook',
+                    title,
+                    url,
+                    content,
+                    comments: fb.comments || [],
+                    images,
+                    videoInfo,
+                    videoNeedsTranscription,
+                    tokenEstimate,
+                    hasTranscript: !!(videoInfo?.subtitles),
+                    summary: `📘 Facebook: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
+                };
+            }
+        } catch (fbErr) {
+            console.warn('[PageReader] getFacebookData failed, attempting generic extraction:', fbErr);
+        }
+
+        // Fallback: try standard getPageContent
+        try {
+            const pageResp = await this.sendMessageToTab(tabId, { action: 'getPageContent' });
+            if (pageResp && pageResp.content) {
+                const tokenEstimate = Math.ceil(pageResp.content.length / 4);
+                return {
+                    available: true,
+                    tabId,
+                    type: 'facebook',
+                    title: pageResp.title || fallbackTitle,
+                    url: pageResp.url || url,
+                    content: pageResp.content,
+                    tokenEstimate,
+                    hasTranscript: false,
+                    summary: `📘 Facebook: ${this.truncate(pageResp.title || fallbackTitle, 35)} (~${this.formatTokens(tokenEstimate)})`
+                };
+            }
+        } catch (_) {}
+
+        return {
+            available: false,
+            type: 'facebook',
+            title: fallbackTitle,
+            url,
+            reason: 'Could not extract Facebook content'
+        };
+    },
+
+    /**
+     * Transcribe video stream (Twitter, TikTok, etc.) using Venice ASR API (OpenAI Whisper Large v3)
+     * @param {Object} videoInfo - { mediaUrl, duration, platform }
+     * @returns {Promise<string>} Formatted transcript with timestamps
+     */
+    async transcribeMediaVideo(videoInfo) {
+        if (!videoInfo || !videoInfo.mediaUrl) {
+            throw new Error('No video stream URL found for transcription');
+        }
+
+        const platformName = videoInfo.platform || 'Media';
+        console.log(`[PageReader] Downloading ${platformName} video stream for transcription:`, videoInfo.mediaUrl);
+        const resp = await fetch(videoInfo.mediaUrl);
+        if (!resp.ok) {
+            throw new Error(`Failed to download ${platformName} video stream (${resp.status})`);
+        }
+        const blob = await resp.blob();
+
+        console.log(`[PageReader] Sending ${platformName} video blob to Venice ASR API, size:`, (blob.size / 1024 / 1024).toFixed(2), 'MB');
+        const asrResult = await veniceAPI.transcribeAudio(blob, {
+            model: 'openai/whisper-large-v3',
+            timestamps: true
+        });
+
+        if (asrResult && asrResult.timestamps?.segment && asrResult.timestamps.segment.length > 0) {
+            return asrResult.timestamps.segment.map(seg => {
+                const sec = Math.floor(seg.start || 0);
+                const m = Math.floor(sec / 60);
+                const s = sec % 60;
+                return `[${m}:${s.toString().padStart(2, '0')}] ${seg.text?.trim() || ''}`;
+            }).filter(Boolean).join('\n');
+        }
+
+        return asrResult?.text?.trim() || '';
+    },
+
+    /**
+     * Transcribe X/Twitter video using Venice ASR API (backward compatibility alias)
+     */
+    async transcribeTwitterVideo(videoInfo) {
+        return this.transcribeMediaVideo(videoInfo);
+    },
+
+    /**
      * Extract context from active tab
      * @param {Object} options
      * @param {boolean} options.autoOpenTranscript
@@ -887,6 +1185,14 @@ export const PageReader = {
 
         if (type === 'twitter') {
             return await this.extractTwitterContext(tab.id, tab.url, tab.title, options);
+        }
+
+        if (type === 'tiktok') {
+            return await this.extractTikTokContext(tab.id, tab.url, tab.title, options);
+        }
+
+        if (type === 'facebook') {
+            return await this.extractFacebookContext(tab.id, tab.url, tab.title, options);
         }
 
         // Standard web page extraction
@@ -1056,6 +1362,22 @@ export const PageReader = {
             }
         }
 
+        // Check if tab is a TikTok video
+        if (type === 'tiktok') {
+            const ttContext = await this.extractTikTokContext(tab.id, tab.url, tab.title, options);
+            if (ttContext && ttContext.available && ttContext.content) {
+                return ttContext;
+            }
+        }
+
+        // Check if tab is a Facebook post
+        if (type === 'facebook') {
+            const fbContext = await this.extractFacebookContext(tab.id, tab.url, tab.title, options);
+            if (fbContext && fbContext.available && fbContext.content) {
+                return fbContext;
+            }
+        }
+
         try {
             const resp = await this.sendMessageToTab(tab.id, { action: 'getPageContent' });
             if (resp && resp.content) {
@@ -1114,6 +1436,8 @@ export const PageReader = {
             case 'youtube': return '📺 YouTube';
             case 'github': return '🐙 GitHub';
             case 'twitter': return '📱 X/Twitter';
+            case 'tiktok': return '🎵 TikTok';
+            case 'facebook': return '📘 Facebook';
             default: return '📄 Page';
         }
     },

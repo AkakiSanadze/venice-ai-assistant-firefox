@@ -276,6 +276,9 @@ export const TRANSLATIONS = {
             costCurrencyDiem: '💎 DIEM (დადებული VVV-ს დღიური ბალანსი)',
             costCurrencyUsd: '💵 USD ($ დოლარი / წინასწარ შევსებული დეპოზიტი)',
             costCurrencyHint: 'აირჩიეთ, როგორ გამოისახოს შეტყობინებების, ვებ-ძიებისა (0.01) და სურათების ხარჯი. ავტომატურ რეჟიმში Venice-ის პრიორიტეტის მიხედვით ჯერ იხარჯება DIEM.',
+            visionSectionTitle: 'Vision მოდელი (სურათების ანალიზი)',
+            visionModelLabel: 'სურათების ანალიზის მოდელი',
+            visionModelHint: 'გამოიყენება სოციალური ქსელების (X, Facebook) პოსტების სურათების გასაანალიზებლად, ან როდესაც თქვენს ჩათის მოდელს არ აქვს სურათების მხარდაჭერა.',
             agentSectionTitle: 'ავტონომიური აგენტი (Autonomous Agent)',
             agentModelLabel: 'აგენტის მთავარი მოდელი',
             agentModelHint: 'მოდელი, რომელიც გამოიყენება ხელსაწყოების (Web Search, Tab Reader, Image Studio) გამოსაძახებლად და ამოცანების გადასაწყვეტად.',
@@ -428,10 +431,10 @@ export const TRANSLATIONS = {
             seekTitle: 'დააკლიკეთ აქედან მოსასმენად'
         },
         prompts: {
-            summarize: 'გთხოვთ, მოკლედ და სტრუქტურირებულად შეაჯამოთ ამ მასალის (ვიდეოს/გვერდის/პოსტის) მთავარი იდეები, ძირითადი მიგნებები და საკვანძო დასკვნები.\n\nთუ მასალას ახლავს კომენტარები ან აუდიტორიის გამოხმაურებები (მაგ. YouTube ან X/Twitter), აუცილებლად დაამატეთ ცალკე გამოყოფილი სექცია „კომენტარებისა და აუდიტორიის რეაქციის ანალიზი“, სადაც მიმოიხილავთ საზოგადოების ძირითად განწყობას, ყველაზე პოპულარულ მოსაზრებებს, სადავო საკითხებსა და საინტერესო კითხვებს.\n\nპასუხი აუცილებლად და სრულად ქართულ ენაზე მომაწოდეთ (მიუხედავად იმისა, რა ენაზეა თავად მასალა).',
+            summarize: 'გთხოვთ, მოკლედ და სტრუქტურირებულად შეაჯამოთ ამ მასალის (ვიდეოს/გვერდის/პოსტის) მთავარი იდეები, ძირითადი მიგნებები და საკვანძო დასკვნები.\n\nთუ მასალას ახლავს კომენტარები ან აუდიტორიის გამოხმაურებები (მაგ. YouTube, X/Twitter, TikTok ან Facebook), აუცილებლად დაამატეთ ცალკე გამოყოფილი სექცია „კომენტარებისა და აუდიტორიის რეაქციის ანალიზი“, სადაც მიმოიხილავთ საზოგადოების ძირითად განწყობას, ყველაზე პოპულარულ მოსაზრებებს, სადავო საკითხებსა და საინტერესო კითხვებს.\n\nპასუხი აუცილებლად და სრულად ქართულ ენაზე მომაწოდეთ (მიუხედავად იმისა, რა ენაზეა თავად მასალა).',
             factcheck: 'გააანალიზეთ ამ გვერდზე / ვიდეოში გაჟღერებული ძირითადი მტკიცებულებები და არგუმენტები. რამდენად არის ისინი ფაქტობრივად გამყარებული? გამოავლინეთ დაუსაბუთებელი მოსაზრებები ან შესაძლო მიკერძოება. პასუხი სრულად ქართულ ენაზე მომაწოდეთ.',
             code: 'გააანალიზეთ ამ გვერდზე მოცემული კოდი: ახსენით მისი არქიტექტურა, იპოვეთ შესაძლო ხარვეზები (ბაგები) ან ოპტიმიზაციის შესაძლებლობები და განმარტეთ მისი მუშაობის პრინციპი ქართულ ენაზე.',
-            slashSummary: 'მოამზადეთ თანდართული შინაარსის სტრუქტურირებული შეჯამება მთავარი მიგნებებითა და დასკვნებით. თუ მასალას ახლავს კომენტარები (მაგ. YouTube ან X/Twitter), ცალკე გამოყავით აუდიტორიის რეაქციისა და კომენტარების ანალიზი. პასუხი სრულად ქართულ ენაზე წარმოადგინეთ.',
+            slashSummary: 'მოამზადეთ თანდართული შინაარსის სტრუქტურირებული შეჯამება მთავარი მიგნებებითა და დასკვნებით. თუ მასალას ახლავს კომენტარები (მაგ. YouTube, X/Twitter, TikTok ან Facebook), ცალკე გამოყავით აუდიტორიის რეაქციისა და კომენტარების ანალიზი. პასუხი სრულად ქართულ ენაზე წარმოადგინეთ.',
             slashFactcheck: 'გადაამოწმეთ და კრიტიკულად შეაფასეთ ამ შინაარსში მოყვანილი არგუმენტები და ფაქტები. გამოავლინეთ მიკერძოება და დაუდასტურებელი განცხადებები ქართულ ენაზე.',
             slashCode: 'გააანალიზეთ კოდი: ახსენით არქიტექტურა, დააფიქსირეთ პოტენციური ხარვეზები და შემოგვთავაზეთ სუფთა რეფაქტორინგი ქართულ ენაზე.',
             contextSummarize: 'გთხოვთ, გარკვევით და სტრუქტურირებულად შეაჯამოთ მონიშნული ტექსტი ქართულ ენაზე:\n\n',
@@ -445,12 +448,26 @@ export const TRANSLATIONS = {
         status: {
             analyzingVideo: '📺 ვიდეოს ანალიზი & ტრანსკრიპტის ამოღება...',
             analyzingTwitter: '📱 X/Twitter პოსტისა და კომენტარების ანალიზი...',
+            analyzingTikTok: '🎵 TikTok ვიდეოსა და კომენტარების ანალიზი...',
+            analyzingFacebook: '📘 Facebook პოსტისა და კომენტარების ანალიზი...',
+            analyzingImages: '👁️ სურათების ანალიზი Vision მოდელით...',
+            transcribingVideo: '🎙️ ვიდეოს ტრანსკრიბირება (Whisper Large v3)...',
             analyzingPage: 'გვერდის შინაარსის ანალიზი...',
             thinking: 'ფიქრობს...',
             agentRunning: '🤖 ავტონომიური აგენტი მუშაობს...',
             agentCompleted: '✓ აგენტის დავალება დასრულდა',
             agentStopped: '⏹️ აგენტის მუშაობა შეჩერებულია მომხმარებლის მიერ',
             newChatTitle: 'ახალი საუბარი'
+        },
+        videoTranscription: {
+            confirmTitle: '🎬 ვიდეოს ტრანსკრიფციის დადასტურება',
+            confirmSubtitle: 'ამ ვიდეოსთვის მზა სუბტიტრები არ მოიძებნა. გსურთ Venice AI-ს აუდიო ტრანსკრიფცია?',
+            duration: 'ვიდეოს ხანგრძლივობა',
+            model: 'ტრანსკრიფციის მოდელი',
+            languages: 'მხარდაჭერილი ენები',
+            estCost: 'საორიენტაციო ღირებულება',
+            confirmBtn: '✓ ტრანსკრიფცია & ანალიზი',
+            skipBtn: '✕ გამოტოვება (მხოლოდ პოსტი და კომენტარები)'
         },
         agent: {
             thought: 'ფიქრი',
@@ -771,6 +788,9 @@ export const TRANSLATIONS = {
             costCurrencyDiem: '💎 DIEM (Staked VVV Daily Allocation)',
             costCurrencyUsd: '💵 USD ($ Dollar / Prepaid Deposit)',
             costCurrencyHint: 'Choose how message tokens, web search ($0.01/0.01 DIEM), and image generation costs are displayed. In Auto mode, DIEM is displayed when available.',
+            visionSectionTitle: 'Vision Model (Image Analysis)',
+            visionModelLabel: 'Dedicated Vision Model',
+            visionModelHint: 'Automatically used to analyze images in social media posts (X, Facebook) or when your active chat model does not support image input.',
             agentSectionTitle: 'Autonomous Agent Settings',
             agentModelLabel: 'Autonomous Agent Model',
             agentModelHint: 'Dedicated model used for browser tool-calling, tab research, and multi-step reasoning.',
@@ -923,10 +943,10 @@ export const TRANSLATIONS = {
             seekTitle: 'Click to listen from here'
         },
         prompts: {
-            summarize: 'Please provide a clear and structured summary of the main ideas, key insights, and takeaways of this content (video/page/post).\n\nIf comments or audience reactions are included (such as on YouTube or X/Twitter), explicitly provide a dedicated section titled "Audience Reaction & Comments Analysis", summarizing overall sentiment, top opinions, controversies, and notable questions.\n\nDeliver your response fully in Georgian (or the user requested language).',
+            summarize: 'Please provide a clear and structured summary of the main ideas, key insights, and takeaways of this content (video/page/post).\n\nIf comments or audience reactions are included (such as on YouTube, X/Twitter, TikTok, or Facebook), explicitly provide a dedicated section titled "Audience Reaction & Comments Analysis", summarizing overall sentiment, top opinions, controversies, and notable questions.\n\nDeliver your response fully in Georgian (or the user requested language).',
             factcheck: 'Analyze the claims made on this page. Are they factually supported? Flag any unsupported assertions or biases.',
             code: 'Explain the code on this page, identify any bugs or optimizations, and explain how it works.',
-            slashSummary: 'Provide a structured summary of the attached content with key takeaways and conclusions. If comments are present (such as on YouTube or X/Twitter), include a dedicated section analyzing audience reaction and top comments.',
+            slashSummary: 'Provide a structured summary of the attached content with key takeaways and conclusions. If comments are present (such as on YouTube, X/Twitter, TikTok, or Facebook), include a dedicated section analyzing audience reaction and top comments.',
             slashFactcheck: 'Fact-check and critically evaluate the arguments and claims in this content.',
             slashCode: 'Analyze the code: explain architecture, catch potential edge cases, and propose clean refactorings.',
             contextSummarize: 'Please summarize the following selection clearly:\n\n',
@@ -940,12 +960,26 @@ export const TRANSLATIONS = {
         status: {
             analyzingVideo: '📺 Analyzing video & fetching transcript...',
             analyzingTwitter: '📱 Analyzing X/Twitter post & comments...',
+            analyzingTikTok: '🎵 Analyzing TikTok video & comments...',
+            analyzingFacebook: '📘 Analyzing Facebook post & comments...',
+            analyzingImages: '👁️ Analyzing images via Vision model...',
+            transcribingVideo: '🎙️ Transcribing video (Whisper Large v3)...',
             analyzingPage: 'Analyzing page content...',
             thinking: 'Thinking...',
             agentRunning: '🤖 Autonomous Agent running...',
             agentCompleted: '✓ Agent task completed',
             agentStopped: '⏹️ Agent execution stopped by user',
             newChatTitle: 'Conversation'
+        },
+        videoTranscription: {
+            confirmTitle: '🎬 Confirm Video Transcription',
+            confirmSubtitle: 'No closed captions found on this video. Transcribe using Venice AI?',
+            duration: 'Video Duration',
+            model: 'Transcription Model',
+            languages: 'Supported Languages',
+            estCost: 'Estimated Cost',
+            confirmBtn: '✓ Transcribe & Analyze',
+            skipBtn: '✕ Skip Video (Post & Comments Only)'
         },
         agent: {
             thought: 'Thought',

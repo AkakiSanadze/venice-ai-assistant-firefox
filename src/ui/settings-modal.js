@@ -437,6 +437,21 @@ export class SettingsModal {
                         </div>
                     </div>
 
+                    <!-- Vision Model Section (Image Analysis) -->
+                    <div class="setting-group vision-settings-group">
+                        <label class="setting-label" data-i18n="settings.visionSectionTitle">👁️ ${t('settings.visionSectionTitle') || 'Vision Model (Image Analysis)'}</label>
+                        <div style="margin-bottom: 8px;">
+                            <label for="setting-vision-model" class="setting-sublabel" data-i18n="settings.visionModelLabel" style="display:block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">${t('settings.visionModelLabel') || 'Dedicated Vision Model'}</label>
+                            <select id="setting-vision-model" class="setting-select">
+                                <!-- Populated dynamically with Vision models -->
+                            </select>
+                            <div id="setting-vision-model-card" class="agent-model-info-badge" style="margin-top: 6px; padding: 6px 10px; border-radius: 6px; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); font-size: 11.5px; color: var(--text-secondary);">
+                                <!-- Live model specs -->
+                            </div>
+                            <span class="setting-hint" data-i18n="settings.visionModelHint" style="margin-top: 6px; display: block;">${t('settings.visionModelHint') || 'Automatically used to analyze images in social media posts (X, Facebook) or when your active chat model does not support image input.'}</span>
+                        </div>
+                    </div>
+
                     <!-- Autonomous Agent Settings Section -->
                     <div class="setting-group agent-settings-group">
                         <label class="setting-label" data-i18n="settings.agentSectionTitle">🤖 ${t('settings.agentSectionTitle') || 'Autonomous Agent (ReAct)'}</label>
@@ -643,6 +658,8 @@ export class SettingsModal {
         this.imageSafeModeToggle = this.modalEl.querySelector('#setting-image-safemode');
         this.incognitoShortcutSelect = this.modalEl.querySelector('#setting-incognito-shortcut');
         this.costCurrencySelect = this.modalEl.querySelector('#setting-cost-currency');
+        this.visionModelSelect = this.modalEl.querySelector('#setting-vision-model');
+        this.visionModelCard = this.modalEl.querySelector('#setting-vision-model-card');
         this.agentModelSelect = this.modalEl.querySelector('#setting-agent-model');
         this.agentModelCard = this.modalEl.querySelector('#setting-agent-model-card');
         this.agentMaxStepsInput = this.modalEl.querySelector('#setting-agent-max-steps');
@@ -1013,6 +1030,14 @@ export class SettingsModal {
             };
         }
 
+        if (this.visionModelSelect) {
+            this.visionModelSelect.onchange = async () => {
+                await Settings.update({ defaultVisionModel: this.visionModelSelect.value });
+                this.updateVisionModelCard();
+                if (this.onSettingsChange) this.onSettingsChange();
+            };
+        }
+
         if (this.agentModelSelect) {
             this.agentModelSelect.onchange = async () => {
                 await Settings.update({ agentModel: this.agentModelSelect.value });
@@ -1293,6 +1318,39 @@ export class SettingsModal {
             this.costCurrencySelect.value = settings.costCurrency || 'auto';
         }
 
+        // Populate Vision Model Settings
+        if (this.visionModelSelect) {
+            const currentVisionModel = settings.defaultVisionModel || 'e2ee-glm-5-3-flash';
+            const allModels = modelRegistry.getModels ? modelRegistry.getModels() : [];
+            const visionModels = modelRegistry.filterModels ? modelRegistry.filterModels({ category: 'vision' }) : [];
+            const isKa = getLanguage() === 'ka';
+
+            let html = '';
+            const candidates = visionModels.length > 0 ? visionModels : allModels.filter(m => m.supportsVision || m.category === 'vision');
+
+            html += `<optgroup label="── 👁️ ${isKa ? 'Vision / მულტიმოდალური მოდელები' : 'Vision / Multimodal Models'} (${candidates.length}) ──">`;
+            candidates.forEach(m => {
+                const inRate = m.pricing?.input !== undefined ? `$${m.pricing.input.toFixed(2)}` : '$0.16';
+                const outRate = m.pricing?.output !== undefined ? `$${m.pricing.output.toFixed(2)}` : '$0.54';
+                const provider = m.provider ? ` · ${m.provider}` : '';
+                html += `<option value="${m.id}" ${m.id === currentVisionModel ? 'selected' : ''}>${m.name} 👁️ [In: ${inRate} / Out: ${outRate}]${provider}</option>`;
+            });
+            html += `</optgroup>`;
+
+            const otherModels = allModels.filter(m => !candidates.some(c => c.id === m.id) && !m.isImage);
+            if (otherModels.length > 0) {
+                html += `<optgroup label="── 🌐 ${isKa ? 'სხვა მოდელები' : 'Other Models'} ──">`;
+                otherModels.forEach(m => {
+                    html += `<option value="${m.id}" ${m.id === currentVisionModel ? 'selected' : ''}>${m.name}${m.provider ? ` · ${m.provider}` : ''}</option>`;
+                });
+                html += `</optgroup>`;
+            }
+
+            this.visionModelSelect.innerHTML = html;
+            this.visionModelSelect.value = currentVisionModel;
+            this.updateVisionModelCard();
+        }
+
         // Populate Autonomous Agent Settings
         if (this.agentModelSelect) {
             const currentAgentModel = settings.agentModel || 'llama-3.3-70b';
@@ -1465,6 +1523,26 @@ export class SettingsModal {
                 <span style="${alertStyle}">${isKa ? 'ჭერი:' : 'Cap:'} $${budgetCap.toFixed(3)}</span>
             </div>
             <div style="font-size: 10.5px; opacity: 0.9;">${warningNote}</div>
+        `;
+    }
+
+    updateVisionModelCard() {
+        if (!this.visionModelSelect || !this.visionModelCard) return;
+        const modelId = this.visionModelSelect.value;
+        const model = modelRegistry.getModel(modelId);
+        const pricing = model?.pricing || { input: 0.16, output: 0.54 };
+        const inRate = pricing.input !== undefined ? pricing.input : 0.16;
+        const outRate = pricing.output !== undefined ? pricing.output : 0.54;
+        const isKa = getLanguage() === 'ka';
+        const contextStr = model?.contextLimit ? `${Math.round(model.contextLimit / 1000)}k Context` : '128k Context';
+        const providerStr = model?.provider ? ` · ${model.provider}` : '';
+
+        this.visionModelCard.innerHTML = `
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
+                <strong style="color: var(--text-primary);">${model?.name || modelId}</strong>
+                <span style="font-family: var(--font-mono, monospace); color: #38bdf8;">In: $${inRate.toFixed(2)} · Out: $${outRate.toFixed(2)} / 1M</span>
+            </div>
+            <div style="color: var(--text-secondary);">👁️ ${isKa ? 'ვიზუალური ანალიზი & OCR' : 'Vision & OCR'} · ${contextStr}${providerStr}</div>
         `;
     }
 

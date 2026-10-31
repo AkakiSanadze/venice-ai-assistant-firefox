@@ -2419,6 +2419,26 @@ export class ChatController {
                         pageContextToUse = twContext;
                         this.renderContextBar();
                     }
+                } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'tiktok') {
+                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'tiktok') {
+                        updateStatus(t('status.analyzingTikTok') || t('status.analyzingPage'));
+                    }
+                    const ttContext = await PageReader.extractContext();
+                    if (ttContext && ttContext.available) {
+                        this.pageContext = ttContext;
+                        pageContextToUse = ttContext;
+                        this.renderContextBar();
+                    }
+                } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'facebook') {
+                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'facebook') {
+                        updateStatus(t('status.analyzingFacebook') || t('status.analyzingPage'));
+                    }
+                    const fbContext = await PageReader.extractContext();
+                    if (fbContext && fbContext.available) {
+                        this.pageContext = fbContext;
+                        pageContextToUse = fbContext;
+                        this.renderContextBar();
+                    }
                 } else if (!this.pageContext && activeTab) {
                     updateStatus(t('status.analyzingPage'));
                     const pageCtx = await PageReader.extractContext();
@@ -2436,6 +2456,101 @@ export class ChatController {
         // Check if user clicked Stop while waiting for context
         if (!this.isProcessing) {
             return;
+        }
+
+        // Video transcription prompt if video (Twitter/X, TikTok, or Facebook) is present without native CC
+        if (pageContextToUse && pageContextToUse.videoNeedsTranscription && pageContextToUse.videoInfo?.mediaUrl) {
+            pageContextToUse.videoNeedsTranscription = false; // Prompt only once per context
+            const platform = pageContextToUse.videoInfo.platform || (pageContextToUse.type === 'tiktok' ? 'TikTok' : (pageContextToUse.type === 'facebook' ? 'Facebook' : 'X/Twitter'));
+            try {
+                const confirmRes = await this.confirmVideoTranscription(pageContextToUse.videoInfo);
+                if (confirmRes && confirmRes.confirmed) {
+                    updateStatus(t('status.transcribingVideo') || '🎙️ ვიდეოს ტრანსკრიბირება (Whisper Large v3)...');
+                    const transcript = await (PageReader.transcribeMediaVideo ? PageReader.transcribeMediaVideo(pageContextToUse.videoInfo) : PageReader.transcribeTwitterVideo(pageContextToUse.videoInfo));
+                    if (transcript) {
+                        const dur = Math.round(pageContextToUse.videoInfo.duration || 0);
+                        const mins = Math.floor(dur / 60);
+                        const secs = dur % 60;
+                        const durLabel = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+                        pageContextToUse.content += `\n\n[${platform} Video Transcript (${durLabel}, Model: Whisper Large v3)]:\n${transcript}`;
+                        pageContextToUse.tokenEstimate = Math.ceil(pageContextToUse.content.length / 4);
+                        pageContextToUse.hasTranscript = true;
+                        this.renderContextBar();
+                    }
+                }
+            } catch (vErr) {
+                console.warn(`[ChatController] ${platform} video transcription error:`, vErr);
+                const isKa = getLanguage() === 'ka';
+                this.showToast(isKa ? `ვიდეოს ტრანსკრიფცია ვერ მოხერხდა: ${vErr.message}` : `Video transcription failed: ${vErr.message}`, 'error');
+            }
+        }
+
+        // Vision model image analysis for post images (X, Facebook, TikTok) or attached files
+        const activeModel = modelRegistry.getModel(this.currentModelId);
+        const activeSupportsVision = !!(activeModel?.supportsVision || activeModel?.category === 'vision' || activeModel?.tags?.includes('vision'));
+
+        const pageImages = (pageContextToUse && pageContextToUse.images && pageContextToUse.images.length > 0)
+            ? pageContextToUse.images
+            : [];
+
+        if (pageImages.length > 0 && !pageContextToUse._imagesAnalyzed) {
+            if (activeSupportsVision) {
+                // If active model supports vision, pass images directly to message
+                if (!userMsg.images) userMsg.images = [];
+                for (const img of pageImages) {
+                    const u = typeof img === 'string' ? img : (img.url || img.dataUrl);
+                    if (u && !userMsg.images.some(ex => (ex.url || ex.dataUrl || ex) === u)) {
+                        userMsg.images.push(u);
+                    }
+                }
+            } else {
+                // Active model does NOT support vision: route images to defaultVisionModel
+                const visionModelId = await Settings.get('defaultVisionModel', 'e2ee-glm-5-3-flash');
+                try {
+                    updateStatus(t('status.analyzingImages') || '👁️ სურათების ანალიზი Vision მოდელით...');
+                    const visionDesc = await veniceAPI.analyzeImages({
+                        model: visionModelId,
+                        images: pageImages.slice(0, 4)
+                    });
+                    if (visionDesc) {
+                        const visionModelName = modelRegistry.getModel(visionModelId)?.name || 'Vision Model';
+                        pageContextToUse.content += `\n\n[Attached Images Analysis (via ${visionModelName})]:\n${visionDesc}`;
+                        pageContextToUse.tokenEstimate = Math.ceil(pageContextToUse.content.length / 4);
+                        pageContextToUse._imagesAnalyzed = true;
+                        this.renderContextBar();
+                    }
+                } catch (visErr) {
+                    console.warn('[ChatController] Vision model analysis error:', visErr);
+                    const altTexts = pageImages
+                        .map((img, i) => typeof img === 'object' && img.alt ? `Image ${i + 1}: ${img.alt}` : '')
+                        .filter(Boolean);
+                    if (altTexts.length > 0) {
+                        pageContextToUse.content += `\n\n[Image Descriptions (Alt)]:\n${altTexts.join('\n')}`;
+                    }
+                }
+            }
+        }
+
+        // Also handle user manually attached images (paperclip) when active model is text-only
+        if (attachedImages.length > 0 && !activeSupportsVision) {
+            const visionModelId = await Settings.get('defaultVisionModel', 'e2ee-glm-5-3-flash');
+            try {
+                updateStatus(t('status.analyzingImages') || '👁️ სურათების ანალიზი Vision მოდელით...');
+                const visionDesc = await veniceAPI.analyzeImages({
+                    model: visionModelId,
+                    images: attachedImages.slice(0, 4)
+                });
+                if (visionDesc) {
+                    const visionModelName = modelRegistry.getModel(visionModelId)?.name || 'Vision Model';
+                    userPrompt = userPrompt
+                        ? `${userPrompt}\n\n[User Attached Images Analysis (via ${visionModelName})]:\n${visionDesc}`
+                        : `[User Attached Images Analysis (via ${visionModelName})]:\n${visionDesc}`;
+                    // Clear raw image payloads from userMsg so non-vision models won't fail with 400
+                    delete userMsg.images;
+                }
+            } catch (visErr) {
+                console.warn('[ChatController] Manual attached images vision fallback error:', visErr);
+            }
         }
 
         // 7. Transition to active generation
@@ -2783,6 +2898,103 @@ You must critically evaluate and verify all factual claims in this request again
         });
     }
 
+    /**
+     * Show interactive cost confirmation dialog for X/Twitter video transcription
+     * @param {Object} videoInfo - { duration, mediaUrl }
+     * @returns {Promise<{ confirmed: boolean }>}
+     */
+    async confirmVideoTranscription(videoInfo) {
+        return new Promise((resolve) => {
+            const isKa = getLanguage() === 'ka';
+            const platform = videoInfo.platform || 'Video';
+            const durationSec = Math.max(1, Math.round(videoInfo.duration || 60));
+            const estCost = Math.max(0.001, durationSec * 0.0001); // $0.0001 per second (~$0.006 / min)
+
+            const mins = Math.floor(durationSec / 60);
+            const secs = durationSec % 60;
+            const durationStr = mins > 0
+                ? (isKa ? `${mins} წთ ${secs} წმ (${durationSec} წმ)` : `${mins}m ${secs}s (${durationSec}s)`)
+                : (isKa ? `${secs} წმ` : `${secs}s`);
+
+            const modalOverlay = document.createElement('div');
+            modalOverlay.className = 'agent-confirm-modal-overlay';
+            modalOverlay.style.zIndex = '99999';
+
+            modalOverlay.innerHTML = `
+                <div class="agent-confirm-dialog" role="dialog" aria-modal="true" style="max-width: 440px;">
+                    <div class="agent-confirm-header">
+                        <div class="agent-confirm-title-wrap">
+                            <span class="agent-confirm-icon">🎬</span>
+                            <div>
+                                <h3 class="agent-confirm-title">${this.escape(t('videoTranscription.confirmTitle') || 'Confirm Video Transcription')} (${this.escape(platform)})</h3>
+                                <p class="agent-confirm-subtitle">${this.escape(t('videoTranscription.confirmSubtitle') || 'No closed captions found on this video. Transcribe using Venice AI?')}</p>
+                            </div>
+                        </div>
+                        <button type="button" class="agent-confirm-close-btn" id="btn-video-confirm-close">✕</button>
+                    </div>
+
+                    <div class="agent-confirm-body" style="padding: 14px 18px;">
+                        <div class="agent-confirm-breakdown-card" style="margin-top: 0;">
+                            <div class="agent-budget-row">
+                                <span class="agent-budget-key">${t('videoTranscription.duration') || 'Video Duration'}:</span>
+                                <span class="agent-budget-val"><strong>${durationStr}</strong></span>
+                            </div>
+                            <div class="agent-budget-row">
+                                <span class="agent-budget-key">${t('videoTranscription.model') || 'Transcription Model'}:</span>
+                                <span class="agent-budget-val" style="color: #a855f7; font-weight: 600;">OpenAI Whisper Large v3</span>
+                            </div>
+                            <div class="agent-budget-row">
+                                <span class="agent-budget-key">${t('videoTranscription.languages') || 'Languages'}:</span>
+                                <span class="agent-budget-val">${isKa ? '🇬🇪 ქართული · 🇺🇸 ინგლისური · 🇷🇺 რუსული' : '🇬🇪 Georgian · 🇺🇸 English · 🇷🇺 Russian'}</span>
+                            </div>
+                            <div class="agent-budget-row" style="border-top: 1px dashed var(--border-color); padding-top: 8px; margin-top: 6px;">
+                                <span class="agent-budget-key">${t('videoTranscription.estCost') || 'Estimated Cost'}:</span>
+                                <span class="agent-budget-val agent-budget-highlight" style="font-size: 14px;">~$${estCost.toFixed(4)} USD ${isKa ? `(~${(estCost * 2.75 * 100).toFixed(1)} თეთრი)` : ''}</span>
+                            </div>
+                            <div class="agent-budget-hint" style="margin-top: 8px;">
+                                🛡️ ${isKa ? 'თანხა ჩამოიჭრება თქვენი Venice AI ბალანსიდან მხოლოდ თქვენი დადასტურების შემდეგ.' : 'Charges will be deducted from your Venice AI balance only after your confirmation.'}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="agent-confirm-footer" style="display: flex; gap: 8px; justify-content: flex-end; padding: 12px 18px;">
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-video-confirm-skip" style="font-size: 12px;">${t('videoTranscription.skipBtn') || 'Skip Video'}</button>
+                        <button type="button" class="btn btn-primary btn-sm" id="btn-video-confirm-start" style="font-size: 12px;">${t('videoTranscription.confirmBtn') || '✓ Transcribe & Analyze'}</button>
+                    </div>
+                </div>
+            `;
+
+            document.body.appendChild(modalOverlay);
+
+            const closeDialog = (result) => {
+                modalOverlay.remove();
+                document.removeEventListener('keydown', onKeyDown);
+                resolve(result);
+            };
+
+            modalOverlay.querySelector('#btn-video-confirm-close').onclick = () => closeDialog({ confirmed: false });
+            modalOverlay.querySelector('#btn-video-confirm-skip').onclick = () => closeDialog({ confirmed: false });
+            modalOverlay.onclick = (e) => {
+                if (e.target === modalOverlay) closeDialog({ confirmed: false });
+            };
+
+            modalOverlay.querySelector('#btn-video-confirm-start').onclick = () => {
+                closeDialog({ confirmed: true });
+            };
+
+            const onKeyDown = (e) => {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    closeDialog({ confirmed: false });
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    closeDialog({ confirmed: true });
+                }
+            };
+            document.addEventListener('keydown', onKeyDown);
+        });
+    }
+
     async handleAgentSession(rawPrompt) {
         if (this.isGenerating || this.isProcessing) return;
 
@@ -2857,6 +3069,26 @@ You must critically evaluate and verify all factual claims in this request again
                     if (twContext && twContext.available) {
                         this.pageContext = twContext;
                         pageContextToUse = twContext;
+                        this.renderContextBar();
+                    }
+                } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'tiktok') {
+                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'tiktok') {
+                        updateStatus(t('status.analyzingTikTok') || t('status.analyzingPage'));
+                    }
+                    const ttContext = await PageReader.extractContext();
+                    if (ttContext && ttContext.available) {
+                        this.pageContext = ttContext;
+                        pageContextToUse = ttContext;
+                        this.renderContextBar();
+                    }
+                } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'facebook') {
+                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'facebook') {
+                        updateStatus(t('status.analyzingFacebook') || t('status.analyzingPage'));
+                    }
+                    const fbContext = await PageReader.extractContext();
+                    if (fbContext && fbContext.available) {
+                        this.pageContext = fbContext;
+                        pageContextToUse = fbContext;
                         this.renderContextBar();
                     }
                 } else if (!this.pageContext && activeTab) {
@@ -4412,6 +4644,26 @@ You must critically evaluate and verify all factual claims in this request again
                     if (twContext && twContext.available) {
                         this.pageContext = twContext;
                         pageContextToUse = twContext;
+                        this.renderContextBar();
+                    }
+                } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'tiktok') {
+                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'tiktok') {
+                        updateStatus(t('status.analyzingTikTok') || t('status.analyzingPage'));
+                    }
+                    const ttContext = await PageReader.extractContext();
+                    if (ttContext && ttContext.available) {
+                        this.pageContext = ttContext;
+                        pageContextToUse = ttContext;
+                        this.renderContextBar();
+                    }
+                } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'facebook') {
+                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'facebook') {
+                        updateStatus(t('status.analyzingFacebook') || t('status.analyzingPage'));
+                    }
+                    const fbContext = await PageReader.extractContext();
+                    if (fbContext && fbContext.available) {
+                        this.pageContext = fbContext;
+                        pageContextToUse = fbContext;
                         this.renderContextBar();
                     }
                 } else if (!this.pageContext && activeTab) {

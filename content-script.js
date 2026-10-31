@@ -93,6 +93,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             });
             return true;
 
+        case 'getTikTokData':
+            try {
+                const ttData = typeof extractTikTokData === 'function' ? extractTikTokData() : null;
+                sendResponse({ success: true, data: ttData, url: location.href });
+            } catch (err) {
+                sendResponse({ success: false, error: err.message });
+            }
+            return true;
+
+        case 'getFacebookData':
+            try {
+                const fbData = typeof extractFacebookData === 'function' ? extractFacebookData() : null;
+                sendResponse({ success: true, data: fbData, url: location.href });
+            } catch (err) {
+                sendResponse({ success: false, error: err.message });
+            }
+            return true;
+
         default:
             sendResponse({ error: 'Unknown action' });
             return false;
@@ -117,6 +135,10 @@ function extractMainContent() {
             if (mainTweet?.stats) {
                 formatted += `\n[Metrics: ${mainTweet.stats.likes || 0} Likes, ${mainTweet.stats.retweets || 0} Retweets, ${mainTweet.stats.replies || 0} Replies]`;
             }
+            if (mainTweet?.media?.images && mainTweet.media.images.length > 0) {
+                formatted += `\n\n[Post Images (${mainTweet.media.images.length})]:\n` +
+                    mainTweet.media.images.map((img, i) => `${i + 1}. ${typeof img === 'object' && img.alt ? img.alt : (img.url || img)}`).join('\n');
+            }
             if (comments.length > 0) {
                 formatted += `\n\n[Top Comments & Replies (${comments.length})]:\n` +
                     comments.slice(0, 15).map((c, i) => {
@@ -124,6 +146,46 @@ function extractMainContent() {
                         const likes = c.stats?.likes ? ` (${c.stats.likes} likes)` : '';
                         return `${i + 1}. ${handle}${likes}: "${c.text.slice(0, 300)}"`;
                     }).join('\n');
+            }
+            return formatted;
+        }
+    }
+
+    // TikTok specific extraction: video metadata, captions & comments
+    if (typeof isTikTokPage === 'function' && isTikTokPage()) {
+        const ttData = typeof extractTikTokData === 'function' ? extractTikTokData() : null;
+        if (ttData) {
+            let formatted = `[TikTok Video by @${ttData.handle || 'user'} (${ttData.creator || 'Creator'})]:\nCaption: ${ttData.desc || 'No caption'}`;
+            if (ttData.metrics && (ttData.metrics.likes || ttData.metrics.comments)) {
+                formatted += `\n[Metrics: ${ttData.metrics.likes || 0} Likes, ${ttData.metrics.comments || 0} Comments, ${ttData.metrics.shares || 0} Shares]`;
+            }
+            if (ttData.subtitles) {
+                formatted += `\n\n[TikTok Video Subtitles (CC)]:\n${ttData.subtitles}`;
+            }
+            if (ttData.comments && ttData.comments.length > 0) {
+                formatted += `\n\n[Top Comments & Reactions (${ttData.comments.length})]:\n` +
+                    ttData.comments.slice(0, 15).map((c, i) => `${i + 1}. ${c.author} (${c.likes} likes): "${c.text.slice(0, 300)}"`).join('\n');
+            }
+            return formatted;
+        }
+    }
+
+    // Facebook specific extraction: post metadata, images & comments
+    if (typeof isFacebookPage === 'function' && isFacebookPage()) {
+        const fbData = typeof extractFacebookData === 'function' ? extractFacebookData() : null;
+        if (fbData) {
+            const authorStr = fbData.authorHandle ? `${fbData.author} (${fbData.authorHandle})` : (fbData.author || 'Facebook User');
+            let formatted = `[Facebook Post by ${authorStr}]:\n${fbData.text || 'No text'}`;
+            if (fbData.metrics && (fbData.metrics.reactions || fbData.metrics.comments || fbData.metrics.shares)) {
+                formatted += `\n[Metrics: ${fbData.metrics.reactions || 0} Reactions, ${fbData.metrics.comments || 0} Comments, ${fbData.metrics.shares || 0} Shares]`;
+            }
+            if (fbData.images && fbData.images.length > 0) {
+                formatted += `\n\n[Post Images (${fbData.images.length})]:\n` +
+                    fbData.images.map((img, i) => `${i + 1}. ${typeof img === 'object' && img.alt ? img.alt : (img.url || img)}`).join('\n');
+            }
+            if (fbData.comments && fbData.comments.length > 0) {
+                formatted += `\n\n[Top Comments & Reactions (${fbData.comments.length})]:\n` +
+                    fbData.comments.slice(0, 15).map((c, i) => `${i + 1}. ${c.author} (${c.likes} likes): "${c.text.slice(0, 300)}"`).join('\n');
             }
             return formatted;
         }
@@ -1402,16 +1464,97 @@ function extractTweetData(tweetElement) {
             .map(img => img.src)
             .filter(src => !src.includes('profile_images')); // Exclude profile pics
 
-        const videoElement = tweetElement.querySelector('[data-testid="videoPlayer"]');
+        const videoElement = tweetElement.querySelector('[data-testid="videoPlayer"], [data-testid="videoComponent"]');
         const hasVideo = videoElement !== null;
         let videoThumbnails = [];
+        let videoInfo = null;
 
         if (hasVideo) {
-            // Twitter often uses a poster image or an img inside the video container
-            const poster = videoElement.querySelector('video')?.getAttribute('poster');
+            const videoEl = videoElement.querySelector('video');
+            const poster = videoEl?.getAttribute('poster');
             const img = videoElement.querySelector('img')?.src;
             if (poster) videoThumbnails.push(poster);
             if (img && !videoThumbnails.includes(img)) videoThumbnails.push(img);
+
+            let duration = videoEl?.duration || 0;
+            let subtitles = '';
+
+            // Check if HTML5 video has active textTracks (cues)
+            if (videoEl && videoEl.textTracks && videoEl.textTracks.length > 0) {
+                try {
+                    for (let i = 0; i < videoEl.textTracks.length; i++) {
+                        const track = videoEl.textTracks[i];
+                        if (track.cues && track.cues.length > 0) {
+                            subtitles = Array.from(track.cues).map(c => {
+                                const m = Math.floor(c.startTime / 60);
+                                const s = Math.floor(c.startTime % 60);
+                                return `[${m}:${s.toString().padStart(2, '0')}] ${c.text?.trim() || ''}`;
+                            }).filter(Boolean).join('\n');
+                            if (subtitles) break;
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            // Find direct media stream URL (lowest-bitrate MP4 for optimal ASR audio)
+            let mediaUrl = '';
+            try {
+                let curr = videoElement;
+                for (let depth = 0; depth < 10 && curr && !mediaUrl; depth++) {
+                    const key = Object.keys(curr).find(k => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
+                    if (key) {
+                        let fiber = curr[key];
+                        for (let fDepth = 0; fDepth < 25 && fiber && !mediaUrl; fDepth++) {
+                            const props = fiber.memoizedProps;
+                            if (props) {
+                                const mediaList = props.media || props.tweet?.extended_entities?.media || props.tweet?.entities?.media;
+                                if (Array.isArray(mediaList)) {
+                                    for (const m of mediaList) {
+                                        if (m?.video_info?.variants) {
+                                            if (!duration && m.video_info.duration_millis) {
+                                                duration = m.video_info.duration_millis / 1000;
+                                            }
+                                            const mp4Variants = m.video_info.variants
+                                                .filter(v => v.content_type === 'video/mp4' && v.url)
+                                                .sort((a, b) => (a.bitrate || 0) - (b.bitrate || 0));
+                                            if (mp4Variants.length > 0) {
+                                                mediaUrl = mp4Variants[0].url;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            fiber = fiber.return;
+                        }
+                    }
+                    curr = curr.parentElement;
+                }
+            } catch (_) {}
+
+            if (!mediaUrl && typeof performance !== 'undefined' && performance.getEntriesByType) {
+                try {
+                    const resources = performance.getEntriesByType('resource');
+                    const mp4s = resources.filter(r => r.name.includes('video.twimg.com') && r.name.includes('.mp4'));
+                    if (mp4s.length > 0) {
+                        mediaUrl = mp4s[mp4s.length - 1].name;
+                    }
+                } catch (_) {}
+            }
+
+            if (!mediaUrl && videoEl) {
+                const vSrc = videoEl.currentSrc || videoEl.src;
+                if (vSrc && vSrc.startsWith('http')) {
+                    mediaUrl = vSrc;
+                }
+            }
+
+            videoInfo = {
+                hasVideo: true,
+                duration: Math.round(duration || 0),
+                subtitles: subtitles || null,
+                mediaUrl: mediaUrl || null
+            };
         }
 
         // Check if reply
@@ -1457,6 +1600,12 @@ function extractTweetData(tweetElement) {
         return {
             id: tweetId,
             text: text,
+            user: {
+                name: authorName,
+                handle: handle,
+                verified: verified,
+                verifiedType: verifiedType
+            },
             author: {
                 name: authorName,
                 handle: handle,
@@ -1468,7 +1617,14 @@ function extractTweetData(tweetElement) {
             media: {
                 images: images,
                 videoThumbnails: videoThumbnails,
-                hasVideo: hasVideo
+                hasVideo: hasVideo,
+                video: videoInfo
+            },
+            stats: {
+                replies: replies,
+                retweets: retweets,
+                likes: likes,
+                views: views
             },
             engagement: {
                 replies: replies,
@@ -1870,4 +2026,368 @@ async function getTwitterPosts(options = {}) {
     }
 
     return results;
+}
+
+// === TIKTOK EXTRACTION ===
+
+/**
+ * Check if current page is TikTok
+ */
+function isTikTokPage() {
+    const hostname = location.hostname;
+    return hostname === 'tiktok.com' ||
+        hostname === 'www.tiktok.com' ||
+        hostname.endsWith('.tiktok.com');
+}
+
+/**
+ * Check if current page is a single TikTok video page
+ */
+function isTikTokVideoPage() {
+    return isTikTokPage() && (location.pathname.includes('/video/') || location.pathname.includes('/v/'));
+}
+
+/**
+ * Extract data from current TikTok video page
+ */
+function extractTikTokData() {
+    let result = {
+        creator: '',
+        handle: '',
+        desc: '',
+        metrics: {},
+        duration: 0,
+        subtitles: '',
+        subtitlesUrl: '',
+        subtitlesLang: '',
+        mediaUrl: '',
+        hasVideo: true,
+        comments: []
+    };
+
+    // Method 1: Check script#__UNIVERSAL_DATA_FOR_REHYDRATION__ (rich structured metadata)
+    try {
+        const scriptEl = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__') ||
+            document.getElementById('SIGI_STATE') ||
+            document.getElementById('sigi-persisted-data');
+        if (scriptEl && scriptEl.textContent) {
+            const data = JSON.parse(scriptEl.textContent);
+            const defaultScope = data['__DEFAULT_SCOPE__'] || data;
+            const videoDetail = defaultScope['webapp.video-detail'] || defaultScope;
+            const itemStruct = videoDetail?.itemInfo?.itemStruct || defaultScope?.ItemModule?.[Object.keys(defaultScope?.ItemModule || {})[0]];
+
+            if (itemStruct) {
+                result.desc = itemStruct.desc || '';
+                result.handle = itemStruct.author?.uniqueId || '';
+                result.creator = itemStruct.author?.nickname || result.handle;
+                if (itemStruct.stats) {
+                    result.metrics = {
+                        likes: itemStruct.stats.diggCount,
+                        comments: itemStruct.stats.commentCount,
+                        shares: itemStruct.stats.shareCount,
+                        plays: itemStruct.stats.playCount
+                    };
+                }
+                if (itemStruct.video) {
+                    result.duration = Math.round(itemStruct.video.duration || 0);
+                    result.mediaUrl = itemStruct.video.playAddr || itemStruct.video.downloadAddr || '';
+
+                    // Check subtitleInfos
+                    const subInfos = itemStruct.video.subtitleInfos || [];
+                    if (subInfos.length > 0) {
+                        const sub = subInfos.find(s => s.LanguageCodeName?.startsWith('kat') || s.LanguageCodeName?.startsWith('ka')) ||
+                            subInfos.find(s => s.LanguageCodeName?.startsWith('eng') || s.LanguageCodeName?.startsWith('en')) ||
+                            subInfos[0];
+                        if (sub && sub.Url) {
+                            result.subtitlesUrl = sub.Url;
+                            result.subtitlesLang = sub.LanguageCodeName || '';
+                        }
+                    }
+                }
+            }
+        }
+    } catch (e) {
+        console.warn('[TikTok] Hydration data extraction error:', e);
+    }
+
+    // Method 2: DOM fallback for creator, description, and metrics
+    if (!result.desc) {
+        const descEl = document.querySelector('[data-e2e="browse-video-desc"], [data-e2e="video-desc"], h1[class*="Title"], div[class*="DivTextContainer"]');
+        if (descEl) result.desc = descEl.textContent.trim();
+    }
+    if (!result.handle) {
+        const userEl = document.querySelector('[data-e2e="browse-username"], [data-e2e="video-author-uniqueid"], a[data-e2e="video-author-avatar"]');
+        if (userEl) result.handle = userEl.textContent.trim().replace(/^@/, '');
+    }
+    if (!result.creator) {
+        const nickEl = document.querySelector('[data-e2e="browse-nickname"], span[class*="SpanNickName"]');
+        result.creator = nickEl ? nickEl.textContent.trim() : result.handle;
+    }
+
+    // Video element in DOM
+    const videoEl = document.querySelector('div[data-e2e="browse-video"] video, div[class*="DivVideoContainer"] video, video');
+    if (videoEl) {
+        if (!result.duration && videoEl.duration && !isNaN(videoEl.duration)) {
+            result.duration = Math.round(videoEl.duration);
+        }
+        if (!result.mediaUrl && videoEl.currentSrc && videoEl.currentSrc.startsWith('http')) {
+            result.mediaUrl = videoEl.currentSrc;
+        }
+
+        // Check HTML5 textTracks on video element
+        if (!result.subtitles && videoEl.textTracks && videoEl.textTracks.length > 0) {
+            try {
+                for (let i = 0; i < videoEl.textTracks.length; i++) {
+                    const track = videoEl.textTracks[i];
+                    if (track.cues && track.cues.length > 0) {
+                        result.subtitles = Array.from(track.cues).map(c => {
+                            const m = Math.floor(c.startTime / 60);
+                            const s = Math.floor(c.startTime % 60);
+                            return `[${m}:${s.toString().padStart(2, '0')}] ${c.text?.trim() || ''}`;
+                        }).filter(Boolean).join('\n');
+                        if (result.subtitles) break;
+                    }
+                }
+            } catch (_) {}
+        }
+    }
+
+    // DOM caption overlays
+    if (!result.subtitles) {
+        const captionOverlay = document.querySelector('[data-e2e="video-caption"], div[class*="DivCaptionText"], div[class*="caption-text"]');
+        if (captionOverlay && captionOverlay.textContent.trim()) {
+            result.subtitles = captionOverlay.textContent.trim();
+        }
+    }
+
+    // Extract Comments from DOM
+    const commentNodes = document.querySelectorAll(
+        '[data-e2e="comment-level-1"], div[class*="DivCommentItemContainer"], div[class*="CommentItemWrapper"]'
+    );
+    const comments = [];
+    commentNodes.forEach((node, idx) => {
+        if (idx >= 20) return;
+        const userEl = node.querySelector('[data-e2e="comment-username"], a[data-e2e="comment-avatar"], [class*="SpanUserName"]');
+        const textEl = node.querySelector('[data-e2e="comment-level-1"] p, [data-e2e="comment-text"], p[class*="PCommentText"], div[class*="DivCommentText"]');
+        const likesEl = node.querySelector('[data-e2e="comment-like-count"], span[class*="SpanCount"]');
+
+        const author = userEl ? userEl.textContent.trim() : '@User';
+        const text = textEl ? textEl.textContent.trim() : '';
+        const likes = likesEl ? likesEl.textContent.trim() : '0';
+
+        if (text && text.length > 1) {
+            comments.push({ author, text, likes });
+        }
+    });
+    result.comments = comments;
+
+    return result;
+}
+
+// === FACEBOOK EXTRACTION ===
+
+/**
+ * Check if current page is Facebook
+ */
+function isFacebookPage() {
+    const hostname = location.hostname;
+    return hostname === 'facebook.com' ||
+        hostname === 'www.facebook.com' ||
+        hostname === 'm.facebook.com' ||
+        hostname === 'web.facebook.com' ||
+        hostname.endsWith('.facebook.com');
+}
+
+/**
+ * Extract active/primary post, comments, images, and video from Facebook
+ */
+function extractFacebookData() {
+    let result = {
+        author: '',
+        authorHandle: '',
+        text: '',
+        metrics: {
+            reactions: '0',
+            comments: '0',
+            shares: '0'
+        },
+        images: [],
+        video: null,
+        comments: []
+    };
+
+    // Find the target post container
+    const postArticles = Array.from(document.querySelectorAll('div[role="article"], div[role="feed"] > div, div[data-pagelet*="FeedUnit_"]'));
+    let mainPost = null;
+
+    if (postArticles.length > 0) {
+        mainPost = postArticles.find(el => {
+            const hasText = el.querySelector('div[dir="auto"]');
+            const isComment = el.getAttribute('aria-label')?.toLowerCase().includes('comment') ||
+                el.getAttribute('aria-label')?.includes('კომენტარი');
+            return hasText && !isComment;
+        }) || postArticles[0];
+    }
+
+    const container = mainPost || document.querySelector('div[role="main"]') || document.body;
+
+    // 1. Author extraction
+    const authorEl = container.querySelector(
+        'h2 a, h3 a, h4 a, strong a, a[role="link"][tabindex="0"] strong, a[role="link"] > span > strong, header a'
+    );
+    if (authorEl) {
+        result.author = authorEl.textContent.trim();
+        const href = authorEl.getAttribute('href') || '';
+        const match = href.match(/facebook\.com\/([^\/?#]+)/);
+        if (match && !['profile.php', 'groups'].includes(match[1])) {
+            result.authorHandle = `@${match[1]}`;
+        }
+    }
+    if (!result.author) {
+        const titleMatch = document.title.match(/^([^|\-]+)/);
+        if (titleMatch) {
+            result.author = titleMatch[1].trim();
+        }
+    }
+
+    // 2. Post Message / Text extraction
+    const seeMoreBtn = container.querySelector('div[role="button"]:has(span), span[role="button"]');
+    if (seeMoreBtn && /see more|მეტის ნახვა|ещё/i.test(seeMoreBtn.textContent)) {
+        try { seeMoreBtn.click(); } catch (_) {}
+    }
+
+    const msgSelectors = [
+        'div[data-ad-preview="message"]',
+        'div[data-ad-rendering-role="story_message"]',
+        'div[data-ad-comet-preview="message"]',
+        'div[dir="auto"][style*="text-align"]'
+    ];
+
+    let postText = '';
+    for (const sel of msgSelectors) {
+        const el = container.querySelector(sel);
+        if (el && el.textContent.trim()) {
+            postText = el.textContent.trim();
+            break;
+        }
+    }
+
+    if (!postText) {
+        const textCandidates = Array.from(container.querySelectorAll('div[dir="auto"]'));
+        for (const tc of textCandidates) {
+            const txt = tc.textContent.trim();
+            if (txt.length > 25 && !txt.includes(result.author) && !txt.includes('Comment') && !txt.includes('Share')) {
+                postText = txt;
+                break;
+            }
+        }
+    }
+    result.text = postText;
+
+    // 3. Post Images Extraction
+    const imgEls = container.querySelectorAll('img');
+    const images = [];
+    imgEls.forEach(img => {
+        const src = img.src || img.getAttribute('data-src') || '';
+        if (!src) return;
+        if (src.includes('emoji.php') || src.includes('rsrc.php') || src.includes('/rsrc/') || src.startsWith('data:image/svg')) {
+            return;
+        }
+        const w = img.naturalWidth || img.width || 0;
+        const h = img.naturalHeight || img.height || 0;
+        if (w > 0 && w < 80 && h > 0 && h < 80) return;
+        if (img.closest('[role="toolbar"]') || img.closest('[aria-label*="reaction"]')) return;
+
+        const alt = (img.alt && !img.alt.toLowerCase().includes('profile picture') && !img.alt.includes('პროფილის სურათი'))
+            ? img.alt.trim()
+            : '';
+
+        if (!images.some(existing => (typeof existing === 'string' ? existing : existing.url) === src)) {
+            images.push({ url: src, alt });
+        }
+    });
+    result.images = images.slice(0, 6);
+
+    // 4. Video Extraction
+    const videoEl = container.querySelector('video') || document.querySelector('div[role="main"] video');
+    if (videoEl) {
+        const vSrc = videoEl.currentSrc || videoEl.src || '';
+        const dur = Math.round(videoEl.duration || 0);
+        let subtitles = '';
+        if (videoEl.textTracks && videoEl.textTracks.length > 0) {
+            try {
+                for (let i = 0; i < videoEl.textTracks.length; i++) {
+                    const track = videoEl.textTracks[i];
+                    if (track.cues && track.cues.length > 0) {
+                        subtitles = Array.from(track.cues).map(c => `[${Math.floor(c.startTime / 60)}:${String(Math.floor(c.startTime % 60)).padStart(2, '0')}] ${c.text || ''}`).join('\n');
+                        if (subtitles) break;
+                    }
+                }
+            } catch (_) {}
+        }
+        result.video = {
+            hasVideo: true,
+            mediaUrl: vSrc.startsWith('http') ? vSrc : null,
+            duration: dur,
+            subtitles: subtitles || null,
+            platform: 'Facebook'
+        };
+    }
+
+    // 5. Engagement Metrics Extraction
+    const reactionSpan = container.querySelector(
+        'span[aria-label*="reaction"], span[aria-label*="რეაქცია"], span[data-ad-rendering-role="interaction_count"], div[aria-label*="reaction"]'
+    );
+    if (reactionSpan) {
+        result.metrics.reactions = reactionSpan.getAttribute('aria-label') || reactionSpan.textContent.trim();
+    }
+
+    const actionSpans = Array.from(container.querySelectorAll('span, div[role="button"]'));
+    for (const span of actionSpans) {
+        const txt = span.textContent.trim();
+        if (/([\d,.]+[KkMm]?)\s*(comment|კომენტარ)/i.test(txt)) {
+            result.metrics.comments = txt;
+        } else if (/([\d,.]+[KkMm]?)\s*(share|გაზიარებ)/i.test(txt)) {
+            result.metrics.shares = txt;
+        }
+    }
+
+    // 6. Comments Extraction
+    const commentNodes = container.querySelectorAll(
+        'div[role="article"][aria-label*="Comment by"], div[role="article"][aria-label*="კომენტარი:"], ul div[role="article"], div[data-visualcompletion="ignore-dynamic-extra"]'
+    );
+    const comments = [];
+    commentNodes.forEach((node, idx) => {
+        if (idx >= 20) return;
+        const authorEl = node.querySelector('a[role="link"] > span, a[role="link"]');
+        const textEl = node.querySelector('div[dir="auto"][style*="text-align"], div[dir="auto"]');
+        const likesEl = node.querySelector('span[aria-label*="Like"], span[aria-label*="მოწონება"], span[aria-label*="reaction"]');
+
+        const author = authorEl ? authorEl.textContent.trim() : '@User';
+        const text = textEl ? textEl.textContent.trim() : '';
+        const likes = likesEl ? likesEl.textContent.trim() : '0';
+
+        if (text && text.length > 1 && !comments.some(c => c.text === text)) {
+            comments.push({ author, text, likes });
+        }
+    });
+
+    if (comments.length === 0) {
+        const listItems = container.querySelectorAll('ul > li');
+        listItems.forEach((li, idx) => {
+            if (idx >= 15) return;
+            const aEl = li.querySelector('a[role="link"]');
+            const tEl = li.querySelector('div[dir="auto"]');
+            if (aEl && tEl) {
+                const author = aEl.textContent.trim();
+                const text = tEl.textContent.trim();
+                if (text && text.length > 2 && text !== author && !comments.some(c => c.text === text)) {
+                    comments.push({ author, text, likes: '0' });
+                }
+            }
+        });
+    }
+
+    result.comments = comments;
+    return result;
 }

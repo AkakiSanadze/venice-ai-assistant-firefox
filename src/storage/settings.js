@@ -237,6 +237,7 @@ const DEFAULT_SETTINGS = {
     autoReadTTS: false,
     voiceLang: 'ka-GE',
     defaultImageModel: 'flux-2-pro',
+    defaultVisionModel: 'e2ee-glm-5-3-flash',
     defaultImageAspectRatio: '1:1',
     defaultImageStyle: 'photographic',
     defaultImageResolution: '1K',
