@@ -428,10 +428,10 @@ export const TRANSLATIONS = {
             seekTitle: 'დააკლიკეთ აქედან მოსასმენად'
         },
         prompts: {
-            summarize: 'გთხოვთ, მოკლედ და სტრუქტურირებულად შეაჯამოთ ამ ვიდეოს / გვერდის მთავარი იდეები, ძირითადი მიგნებები და საკვანძო დასკვნები. პასუხი აუცილებლად და სრულად ქართულ ენაზე მომაწოდეთ (მიუხედავად იმისა, რა ენაზეა თავად მასალა).',
+            summarize: 'გთხოვთ, მოკლედ და სტრუქტურირებულად შეაჯამოთ ამ მასალის (ვიდეოს/გვერდის/პოსტის) მთავარი იდეები, ძირითადი მიგნებები და საკვანძო დასკვნები.\n\nთუ მასალას ახლავს კომენტარები ან აუდიტორიის გამოხმაურებები (მაგ. YouTube ან X/Twitter), აუცილებლად დაამატეთ ცალკე გამოყოფილი სექცია „კომენტარებისა და აუდიტორიის რეაქციის ანალიზი“, სადაც მიმოიხილავთ საზოგადოების ძირითად განწყობას, ყველაზე პოპულარულ მოსაზრებებს, სადავო საკითხებსა და საინტერესო კითხვებს.\n\nპასუხი აუცილებლად და სრულად ქართულ ენაზე მომაწოდეთ (მიუხედავად იმისა, რა ენაზეა თავად მასალა).',
             factcheck: 'გააანალიზეთ ამ გვერდზე / ვიდეოში გაჟღერებული ძირითადი მტკიცებულებები და არგუმენტები. რამდენად არის ისინი ფაქტობრივად გამყარებული? გამოავლინეთ დაუსაბუთებელი მოსაზრებები ან შესაძლო მიკერძოება. პასუხი სრულად ქართულ ენაზე მომაწოდეთ.',
             code: 'გააანალიზეთ ამ გვერდზე მოცემული კოდი: ახსენით მისი არქიტექტურა, იპოვეთ შესაძლო ხარვეზები (ბაგები) ან ოპტიმიზაციის შესაძლებლობები და განმარტეთ მისი მუშაობის პრინციპი ქართულ ენაზე.',
-            slashSummary: 'მოამზადეთ თანდართული შინაარსის სტრუქტურირებული შეჯამება მთავარი მიგნებებითა და დასკვნებით. პასუხი სრულად ქართულ ენაზე წარმოადგინეთ.',
+            slashSummary: 'მოამზადეთ თანდართული შინაარსის სტრუქტურირებული შეჯამება მთავარი მიგნებებითა და დასკვნებით. თუ მასალას ახლავს კომენტარები (მაგ. YouTube ან X/Twitter), ცალკე გამოყავით აუდიტორიის რეაქციისა და კომენტარების ანალიზი. პასუხი სრულად ქართულ ენაზე წარმოადგინეთ.',
             slashFactcheck: 'გადაამოწმეთ და კრიტიკულად შეაფასეთ ამ შინაარსში მოყვანილი არგუმენტები და ფაქტები. გამოავლინეთ მიკერძოება და დაუდასტურებელი განცხადებები ქართულ ენაზე.',
             slashCode: 'გააანალიზეთ კოდი: ახსენით არქიტექტურა, დააფიქსირეთ პოტენციური ხარვეზები და შემოგვთავაზეთ სუფთა რეფაქტორინგი ქართულ ენაზე.',
             contextSummarize: 'გთხოვთ, გარკვევით და სტრუქტურირებულად შეაჯამოთ მონიშნული ტექსტი ქართულ ენაზე:\n\n',
@@ -444,6 +444,7 @@ export const TRANSLATIONS = {
         },
         status: {
             analyzingVideo: '📺 ვიდეოს ანალიზი & ტრანსკრიპტის ამოღება...',
+            analyzingTwitter: '📱 X/Twitter პოსტისა და კომენტარების ანალიზი...',
             analyzingPage: 'გვერდის შინაარსის ანალიზი...',
             thinking: 'ფიქრობს...',
             agentRunning: '🤖 ავტონომიური აგენტი მუშაობს...',
@@ -922,10 +923,10 @@ export const TRANSLATIONS = {
             seekTitle: 'Click to listen from here'
         },
         prompts: {
-            summarize: 'Please summarize the main ideas, key insights, and takeaways of this video / page.',
+            summarize: 'Please provide a clear and structured summary of the main ideas, key insights, and takeaways of this content (video/page/post).\n\nIf comments or audience reactions are included (such as on YouTube or X/Twitter), explicitly provide a dedicated section titled "Audience Reaction & Comments Analysis", summarizing overall sentiment, top opinions, controversies, and notable questions.\n\nDeliver your response fully in Georgian (or the user requested language).',
             factcheck: 'Analyze the claims made on this page. Are they factually supported? Flag any unsupported assertions or biases.',
             code: 'Explain the code on this page, identify any bugs or optimizations, and explain how it works.',
-            slashSummary: 'Provide a structured summary of the attached content with key takeaways and conclusions.',
+            slashSummary: 'Provide a structured summary of the attached content with key takeaways and conclusions. If comments are present (such as on YouTube or X/Twitter), include a dedicated section analyzing audience reaction and top comments.',
             slashFactcheck: 'Fact-check and critically evaluate the arguments and claims in this content.',
             slashCode: 'Analyze the code: explain architecture, catch potential edge cases, and propose clean refactorings.',
             contextSummarize: 'Please summarize the following selection clearly:\n\n',
@@ -938,6 +939,7 @@ export const TRANSLATIONS = {
         },
         status: {
             analyzingVideo: '📺 Analyzing video & fetching transcript...',
+            analyzingTwitter: '📱 Analyzing X/Twitter post & comments...',
             analyzingPage: 'Analyzing page content...',
             thinking: 'Thinking...',
             agentRunning: '🤖 Autonomous Agent running...',

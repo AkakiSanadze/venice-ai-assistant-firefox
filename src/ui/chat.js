@@ -2409,6 +2409,16 @@ export class ChatController {
                         pageContextToUse = ytContext;
                         this.renderContextBar();
                     }
+                } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'twitter') {
+                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'twitter') {
+                        updateStatus(t('status.analyzingTwitter') || t('status.analyzingPage'));
+                    }
+                    const twContext = await PageReader.extractContext();
+                    if (twContext && twContext.available) {
+                        this.pageContext = twContext;
+                        pageContextToUse = twContext;
+                        this.renderContextBar();
+                    }
                 } else if (!this.pageContext && activeTab) {
                     updateStatus(t('status.analyzingPage'));
                     const pageCtx = await PageReader.extractContext();
@@ -2837,6 +2847,16 @@ You must critically evaluate and verify all factual claims in this request again
                     if (ytContext && ytContext.available) {
                         this.pageContext = ytContext;
                         pageContextToUse = ytContext;
+                        this.renderContextBar();
+                    }
+                } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'twitter') {
+                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'twitter') {
+                        updateStatus(t('status.analyzingTwitter') || t('status.analyzingPage'));
+                    }
+                    const twContext = await PageReader.extractContext();
+                    if (twContext && twContext.available) {
+                        this.pageContext = twContext;
+                        pageContextToUse = twContext;
                         this.renderContextBar();
                     }
                 } else if (!this.pageContext && activeTab) {
@@ -4382,6 +4402,16 @@ You must critically evaluate and verify all factual claims in this request again
                     if (ytContext && ytContext.available) {
                         this.pageContext = ytContext;
                         pageContextToUse = ytContext;
+                        this.renderContextBar();
+                    }
+                } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'twitter') {
+                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'twitter') {
+                        updateStatus(t('status.analyzingTwitter') || t('status.analyzingPage'));
+                    }
+                    const twContext = await PageReader.extractContext();
+                    if (twContext && twContext.available) {
+                        this.pageContext = twContext;
+                        pageContextToUse = twContext;
                         this.renderContextBar();
                     }
                 } else if (!this.pageContext && activeTab) {

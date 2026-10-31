@@ -186,6 +186,101 @@ export const PageReader = {
     },
 
     /**
+     * Helper to format YouTube content combining transcript and top audience comments
+     */
+    formatYouTubeContent(title, transcript, comments = []) {
+        let content = `[YouTube Title]: ${title}\n\n[Transcript]:\n${transcript}`;
+        if (comments && comments.length > 0) {
+            content += `\n\n[Top Comments & Audience Reactions (${comments.length})]:\n` +
+                comments.slice(0, 15).map((c, i) => `${i + 1}. ${c.author} (${c.likes} likes): "${c.text.slice(0, 300)}"`).join('\n');
+        }
+        return content;
+    },
+
+    /**
+     * Extract top YouTube comments via InnerTube continuation or DOM
+     */
+    async extractYouTubeComments(tabId) {
+        if (typeof chrome === 'undefined' || !chrome.scripting || !chrome.scripting.executeScript) {
+            return [];
+        }
+        try {
+            const results = await chrome.scripting.executeScript({
+                target: { tabId },
+                world: 'MAIN',
+                func: async () => {
+                    let comments = [];
+                    try {
+                        const win = (typeof window.wrappedJSObject !== 'undefined') ? window.wrappedJSObject : window;
+                        let commentsToken = null;
+                        const contents = (win.ytInitialData || window.ytInitialData)?.contents?.twoColumnWatchNextResults?.results?.results?.contents;
+                        if (Array.isArray(contents)) {
+                            for (const item of contents) {
+                                const itemSec = item?.itemSectionRenderer;
+                                if (itemSec?.sectionIdentifier === 'comment-item-section' || itemSec?.targetId === 'comments-section') {
+                                    const contItem = itemSec?.contents?.find(c => c?.continuationItemRenderer);
+                                    commentsToken = contItem?.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token;
+                                    if (commentsToken) break;
+                                }
+                            }
+                        }
+
+                        const ytcfgObj = win.ytcfg || window.ytcfg;
+                        const apiKey = ytcfgObj?.get?.('INNERTUBE_API_KEY');
+                        const context = ytcfgObj?.get?.('INNERTUBE_CONTEXT');
+
+                        if (commentsToken && apiKey && context) {
+                            const cResp = await fetch(`https://www.youtube.com/youtubei/v1/next?key=${apiKey}`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ context, continuation: commentsToken })
+                            });
+                            if (cResp.ok) {
+                                const cJson = await cResp.json();
+                                const endpoints = cJson?.onResponseReceivedEndpoints || [];
+                                for (const ep of endpoints) {
+                                    const items = ep?.reloadContinuationItemsCommand?.continuationItems || ep?.appendContinuationItemsAction?.continuationItems || [];
+                                    for (const it of items) {
+                                        const cRenderer = it?.commentThreadRenderer?.comment?.commentRenderer;
+                                        if (cRenderer) {
+                                            const author = cRenderer.authorText?.simpleText || '@User';
+                                            const text = cRenderer.contentText?.runs?.map(r => r.text).join('') || '';
+                                            const likes = cRenderer.voteCount?.simpleText || '0';
+                                            if (text.trim()) {
+                                                comments.push({ author, text: text.trim(), likes });
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } catch (_) {}
+
+                    if (comments.length === 0) {
+                        try {
+                            const commentThreads = document.querySelectorAll('ytd-comment-thread-renderer, ytd-comment-view-model');
+                            commentThreads.forEach((node, idx) => {
+                                if (idx >= 20) return;
+                                const author = node.querySelector('#author-text, a[href^="/@"]')?.textContent?.trim() || '@User';
+                                const text = node.querySelector('#content-text, yt-attributed-string#content-text, [class*="content-text"]')?.textContent?.trim() || '';
+                                const likes = node.querySelector('#vote-count-middle, [aria-label*="likes"]')?.textContent?.trim() || '0';
+                                if (text) {
+                                    comments.push({ author, text, likes });
+                                }
+                            });
+                        } catch (_) {}
+                    }
+                    return comments;
+                }
+            });
+            return results?.[0]?.result || [];
+        } catch (e) {
+            console.warn('[PageReader] extractYouTubeComments error:', e);
+            return [];
+        }
+    },
+
+    /**
      * Ultra-fast YouTube transcript extractor (adapted from proven Antigravity MAIN-world architecture).
      * Works seamlessly on both active tabs and background/multi-tabs!
      * Tier 1: Direct MAIN world caption tracks + fetch (<200ms)
@@ -232,10 +327,9 @@ export const PageReader = {
                             world: 'MAIN',
                             func: async (targetVid) => {
                                 try {
-                                    // 1. Get player response object strictly matching targetVid (supports both Chrome MAIN world and Firefox Gecko window.wrappedJSObject)
-                                    const win = (typeof window.wrappedJSObject !== 'undefined') ? window.wrappedJSObject : window;
+                                    // 1. Get player response object strictly matching targetVid (prevents stale playerResponse from SPA video transitions)
                                     let playerRes = null;
-                                    const moviePlayer = document.querySelector('#movie_player') || (win.document ? win.document.querySelector('#movie_player') : null);
+                                    const moviePlayer = document.querySelector('#movie_player');
                                     if (moviePlayer && typeof moviePlayer.getPlayerResponse === 'function') {
                                         try {
                                             const liveResp = moviePlayer.getPlayerResponse();
@@ -244,14 +338,14 @@ export const PageReader = {
                                             }
                                         } catch (_) {}
                                     }
-                                    if (!playerRes && win.ytInitialPlayerResponse) {
-                                        if (!targetVid || win.ytInitialPlayerResponse.videoDetails?.videoId === targetVid) {
-                                            playerRes = win.ytInitialPlayerResponse;
+                                    if (!playerRes && window.ytInitialPlayerResponse) {
+                                        if (!targetVid || window.ytInitialPlayerResponse.videoDetails?.videoId === targetVid) {
+                                            playerRes = window.ytInitialPlayerResponse;
                                         }
                                     }
-                                    if (!playerRes && win.ytplayermanger && typeof win.ytplayermanger.getCurrentVideo === 'function') {
+                                    if (!playerRes && window.ytplayermanger && typeof window.ytplayermanger.getCurrentVideo === 'function') {
                                         try {
-                                            const mgrResp = win.ytplayermanger.getCurrentVideo();
+                                            const mgrResp = window.ytplayermanger.getCurrentVideo();
                                             if (mgrResp && (!targetVid || mgrResp.videoDetails?.videoId === targetVid)) {
                                                 playerRes = mgrResp;
                                             }
@@ -359,7 +453,8 @@ export const PageReader = {
                         if (tier1Results?.[0]?.result?.success && tier1Results[0].result.transcript) {
                             const data = tier1Results[0].result;
                             const title = data.title || fallbackTitle;
-                            const content = `[YouTube Title]: ${title}\n\n[Transcript]:\n${data.transcript}`;
+                            const comments = await this.extractYouTubeComments(tabId);
+                            const content = this.formatYouTubeContent(title, data.transcript, comments);
                             const tokenEstimate = Math.ceil(content.length / 4);
                             const result = {
                                 available: true,
@@ -369,6 +464,7 @@ export const PageReader = {
                                 url,
                                 content,
                                 transcript: data.transcript,
+                                comments,
                                 tokenEstimate,
                                 hasTranscript: true,
                                 summary: `📺 YouTube: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
@@ -444,7 +540,8 @@ export const PageReader = {
                         if (tier2Results?.[0]?.result?.success && tier2Results[0].result.transcript) {
                             const data = tier2Results[0].result;
                             const title = data.title || fallbackTitle;
-                            const content = `[YouTube Title]: ${title}\n\n[Transcript]:\n${data.transcript}`;
+                            const comments = await this.extractYouTubeComments(tabId);
+                            const content = this.formatYouTubeContent(title, data.transcript, comments);
                             const tokenEstimate = Math.ceil(content.length / 4);
                             const result = {
                                 available: true,
@@ -454,6 +551,7 @@ export const PageReader = {
                                 url,
                                 content,
                                 transcript: data.transcript,
+                                comments,
                                 tokenEstimate,
                                 hasTranscript: true,
                                 summary: `📺 YouTube: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
@@ -604,7 +702,8 @@ export const PageReader = {
                         if (tier3Results?.[0]?.result?.success && tier3Results[0].result.transcript) {
                             const data = tier3Results[0].result;
                             const title = data.title || fallbackTitle;
-                            const content = `[YouTube Title]: ${title}\n\n[Transcript]:\n${data.transcript}`;
+                            const comments = await this.extractYouTubeComments(tabId);
+                            const content = this.formatYouTubeContent(title, data.transcript, comments);
                             const tokenEstimate = Math.ceil(content.length / 4);
                             const result = {
                                 available: true,
@@ -614,6 +713,7 @@ export const PageReader = {
                                 url,
                                 content,
                                 transcript: data.transcript,
+                                comments,
                                 tokenEstimate,
                                 hasTranscript: true,
                                 summary: `📺 YouTube: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
@@ -623,6 +723,7 @@ export const PageReader = {
                                     title,
                                     content,
                                     transcript: data.transcript,
+                                    comments,
                                     tokenEstimate,
                                     timestamp: Date.now()
                                 });
@@ -635,18 +736,25 @@ export const PageReader = {
                     }
                 }
 
-                // Fallback: If transcript is unavailable on this video, extract page metadata/description
+                // Fallback: If transcript is unavailable on this video, extract page metadata/description + comments
                 try {
                     const pageResp = await this.sendMessageToTab(tabId, { action: 'getPageContent' });
                     if (pageResp && pageResp.content) {
-                        const tokenEstimate = Math.ceil(pageResp.content.length / 4);
+                        const comments = await this.extractYouTubeComments(tabId);
+                        let finalContent = pageResp.content;
+                        if (comments && comments.length > 0) {
+                            finalContent += `\n\n[Top Comments & Audience Reactions (${comments.length})]:\n` +
+                                comments.slice(0, 15).map((c, i) => `${i + 1}. ${c.author} (${c.likes} likes): "${c.text.slice(0, 300)}"`).join('\n');
+                        }
+                        const tokenEstimate = Math.ceil(finalContent.length / 4);
                         return {
                             available: true,
                             tabId,
                             type: 'youtube',
                             title: pageResp.title || fallbackTitle,
                             url,
-                            content: pageResp.content,
+                            content: finalContent,
+                            comments,
                             tokenEstimate,
                             hasTranscript: false,
                             summary: `📺 YouTube: ${this.truncate(pageResp.title || fallbackTitle, 35)} (No transcript)`
@@ -677,6 +785,77 @@ export const PageReader = {
     },
 
     /**
+     * Extract Twitter/X post and audience comments/replies
+     */
+    async extractTwitterContext(tabId, url, fallbackTitle = '', options = {}) {
+        try {
+            const response = await this.sendMessageToTab(tabId, { action: 'getTwitterThread', options: { maxComments: 15 } });
+            if (response && response.mainTweet) {
+                const { mainTweet, comments = [] } = response;
+                const authorStr = mainTweet.user ? `@${mainTweet.user.handle} (${mainTweet.user.name})` : 'Author';
+                const metricsStr = mainTweet.stats ?
+                    `[Metrics: ${mainTweet.stats.likes || 0} Likes, ${mainTweet.stats.retweets || 0} Retweets, ${mainTweet.stats.replies || 0} Replies]` : '';
+
+                let content = `[X/Twitter Post by ${authorStr}]:\n${mainTweet.text}\n${metricsStr}`;
+
+                if (comments.length > 0) {
+                    content += `\n\n[Top Comments & Replies (${comments.length})]:\n` +
+                        comments.map((c, i) => {
+                            const cAuthor = c.user?.handle ? `@${c.user.handle}` : '@User';
+                            const cLikes = c.stats?.likes ? ` (${c.stats.likes} likes)` : '';
+                            return `${i + 1}. ${cAuthor}${cLikes}: "${c.text.slice(0, 300)}"`;
+                        }).join('\n');
+                }
+
+                const tokenEstimate = Math.ceil(content.length / 4);
+                const title = mainTweet.text ? this.truncate(mainTweet.text, 40) : (fallbackTitle || 'X/Twitter Post');
+
+                return {
+                    available: true,
+                    tabId,
+                    type: 'twitter',
+                    title,
+                    url,
+                    content,
+                    comments,
+                    tokenEstimate,
+                    hasTranscript: false,
+                    summary: `📱 X/Twitter: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
+                };
+            }
+        } catch (threadErr) {
+            console.warn('[PageReader] getTwitterThread failed, attempting generic twitter extraction:', threadErr);
+        }
+
+        // Fallback: try standard getPageContent which now also extracts tweet and comments
+        try {
+            const pageResp = await this.sendMessageToTab(tabId, { action: 'getPageContent' });
+            if (pageResp && pageResp.content) {
+                const tokenEstimate = Math.ceil(pageResp.content.length / 4);
+                return {
+                    available: true,
+                    tabId,
+                    type: 'twitter',
+                    title: pageResp.title || fallbackTitle,
+                    url: pageResp.url || url,
+                    content: pageResp.content,
+                    tokenEstimate,
+                    hasTranscript: false,
+                    summary: `📱 X/Twitter: ${this.truncate(pageResp.title || fallbackTitle, 35)} (~${this.formatTokens(tokenEstimate)})`
+                };
+            }
+        } catch (_) {}
+
+        return {
+            available: false,
+            type: 'twitter',
+            title: fallbackTitle,
+            url,
+            reason: 'Could not extract Twitter content'
+        };
+    },
+
+    /**
      * Extract context from active tab
      * @param {Object} options
      * @param {boolean} options.autoOpenTranscript
@@ -704,6 +883,10 @@ export const PageReader = {
 
         if (type === 'youtube') {
             return await this.extractYouTubeTranscript(tab.id, tab.url, tab.title, options);
+        }
+
+        if (type === 'twitter') {
+            return await this.extractTwitterContext(tab.id, tab.url, tab.title, options);
         }
 
         // Standard web page extraction
@@ -862,6 +1045,14 @@ export const PageReader = {
             const ytContext = await this.extractYouTubeTranscript(tab.id, tab.url, tab.title, options);
             if (ytContext && ytContext.available && ytContext.content) {
                 return ytContext;
+            }
+        }
+
+        // Check if tab is a Twitter/X post
+        if (type === 'twitter') {
+            const twContext = await this.extractTwitterContext(tab.id, tab.url, tab.title, options);
+            if (twContext && twContext.available && twContext.content) {
+                return twContext;
             }
         }
 

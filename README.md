@@ -6,11 +6,21 @@
   <!-- Badges -->
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="#"><img src="https://img.shields.io/badge/Firefox-WebExtension%20(MV3)-orange.svg" alt="Firefox WebExtension MV3"></a>
-  <a href="#"><img src="https://img.shields.io/badge/Version-5.3.0-informational.svg" alt="Version 5.3.0"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Version-5.4.0-informational.svg" alt="Version 5.4.0"></a>
   <a href="https://venice.ai"><img src="https://img.shields.io/badge/Powered_by-Venice_AI-purple.svg" alt="Venice AI"></a>
   <a href="#"><img src="https://img.shields.io/badge/Architecture-Modular_ESM-brightgreen.svg" alt="Modular ESM"></a>
   <a href="#"><img src="https://img.shields.io/badge/Privacy-100%25_Local_Storage-success.svg" alt="Privacy First"></a>
 </div>
+
+---
+
+## 🌟 What's New in v5.4.0
+
+### 💬 YouTube & X/Twitter Comments & Audience Sentiment Analysis (v5.4.0)
+- **YouTube Top Comments Extraction:** Automatically pulls top viewer comments and reactions via InnerTube continuation or DOM, providing audience perspective alongside the video transcript.
+- **X/Twitter Post & Reply Extraction:** Context reader seamlessly extracts original tweets, author handles, engagement metrics (likes, retweets, replies), and top conversation replies without disrupting scroll position.
+- **Audience Sentiment in Summaries:** Summaries on YouTube or X/Twitter automatically synthesize public sentiment, trending opinions, controversies, and top audience questions into a dedicated analysis section.
+- **Context-Aware Mode Support:** Integrates across Standard chat, Autonomous Agent, AI Council, and AI Debate modes with instant status updates (`status.analyzingTwitter`).
 
 ---
 

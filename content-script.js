@@ -105,6 +105,30 @@ function extractMainContent() {
         return extractYouTubePageContent();
     }
 
+    // Twitter/X specific extraction: extract main tweet + replies/comments
+    if (typeof isTwitterPage === 'function' && isTwitterPage()) {
+        const visible = typeof extractAllVisibleTweets === 'function' ? extractAllVisibleTweets() : [];
+        if (visible.length > 0) {
+            const mainTweetId = typeof getTweetIdFromUrl === 'function' ? getTweetIdFromUrl() : '';
+            const mainTweet = (mainTweetId && visible.find(t => t.id === mainTweetId)) || visible[0];
+            const comments = visible.filter(t => t.id !== (mainTweet?.id || ''));
+            const author = mainTweet?.user ? `@${mainTweet.user.handle} (${mainTweet.user.name})` : 'Author';
+            let formatted = `[X/Twitter Post by ${author}]:\n${mainTweet?.text || ''}`;
+            if (mainTweet?.stats) {
+                formatted += `\n[Metrics: ${mainTweet.stats.likes || 0} Likes, ${mainTweet.stats.retweets || 0} Retweets, ${mainTweet.stats.replies || 0} Replies]`;
+            }
+            if (comments.length > 0) {
+                formatted += `\n\n[Top Comments & Replies (${comments.length})]:\n` +
+                    comments.slice(0, 15).map((c, i) => {
+                        const handle = c.user?.handle ? `@${c.user.handle}` : '@User';
+                        const likes = c.stats?.likes ? ` (${c.stats.likes} likes)` : '';
+                        return `${i + 1}. ${handle}${likes}: "${c.text.slice(0, 300)}"`;
+                    }).join('\n');
+            }
+            return formatted;
+        }
+    }
+
     // Simple heuristic to extract main text
     const selectors = ['article', 'main', '.content', '#content', '.post', '.article'];
     let container = null;
@@ -1647,24 +1671,31 @@ async function autoScrollAndCollect(maxPosts = 30, maxScrolls = 5) {
 
     if (collected.length >= maxPosts) return collected;
 
-    for (let i = 0; i < maxScrolls; i++) {
-        // Scroll down
-        window.scrollBy(0, window.innerHeight * 1.5);
+    const originalScrollY = window.scrollY;
 
-        // Wait for new content to load with MutationObserver
-        const loadedNew = await waitForNewContent(2000);
+    try {
+        for (let i = 0; i < maxScrolls; i++) {
+            // Scroll down
+            window.scrollBy(0, window.innerHeight * 1.5);
 
-        const visible = extractAllVisibleTweets();
-        let newCount = 0;
-        visible.forEach(t => {
-            if (!collected.find(c => c.id === t.id)) {
-                collected.push(t);
-                newCount++;
-            }
-        });
+            // Wait for new content to load with MutationObserver
+            const loadedNew = await waitForNewContent(2000);
 
-        // Stop if no new content loaded or we have enough
-        if (collected.length >= maxPosts || (!loadedNew && newCount === 0)) break;
+            const visible = extractAllVisibleTweets();
+            let newCount = 0;
+            visible.forEach(t => {
+                if (!collected.find(c => c.id === t.id)) {
+                    collected.push(t);
+                    newCount++;
+                }
+            });
+
+            // Stop if no new content loaded or we have enough
+            if (collected.length >= maxPosts || (!loadedNew && newCount === 0)) break;
+        }
+    } finally {
+        // Restore user scroll position so experience is not disrupted
+        window.scrollTo({ top: originalScrollY, behavior: 'instant' });
     }
 
     return collected;
