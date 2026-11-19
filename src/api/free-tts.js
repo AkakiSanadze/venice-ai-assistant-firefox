@@ -5,6 +5,8 @@
  * 100% Free - Zero Venice Tokens - Zero Cost.
  */
 
+import { Settings } from '../storage/settings.js';
+
 export const FREE_TTS_VOICES = [
     { id: 'auto', name: '🎯 ავტომატური ამოცნობა (Auto-detect Language)', lang: 'auto', gender: 'Neutral' },
     { id: 'ka-GE-EkaNeural', name: '🇬🇪 ეკა (ქართული, ნეირონული)', lang: 'ka-GE', gender: 'Female' },
@@ -181,11 +183,15 @@ export class FreeTTSClient {
             };
         }
 
-        const endpoints = [this.activeEndpoint];
-        if (this.activeEndpoint !== this.fallbackEndpoint) {
+        const configuredEndpoint = (await Settings.get('freeTTSEndpoint', this.primaryEndpoint).catch(() => this.primaryEndpoint) || '').trim().replace(/\/+$/, '');
+        const isSafeConfigured = /^https?:\/\/[^/\s]+/i.test(configuredEndpoint);
+        const startEndpoint = isSafeConfigured ? configuredEndpoint : this.activeEndpoint;
+
+        const endpoints = [startEndpoint];
+        if (!endpoints.includes(this.fallbackEndpoint)) {
             endpoints.push(this.fallbackEndpoint);
         }
-        if (this.activeEndpoint !== this.primaryEndpoint) {
+        if (!endpoints.includes(this.primaryEndpoint)) {
             endpoints.push(this.primaryEndpoint);
         }
 

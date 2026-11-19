@@ -1,0 +1,183 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+
+// Minimal Chrome MV3 & DOM shims for importing extension modules in Node
+globalThis.chrome = {
+    storage: {
+        local: {
+            get: (_, cb) => cb?.({}),
+            set: (_, cb) => cb?.()
+        },
+        session: {
+            get: (_, cb) => cb?.({}),
+            set: (_, cb) => cb?.()
+        },
+        onChanged: { addListener: () => {} }
+    },
+    runtime: {
+        id: 'test-extension-id',
+        getURL: (p) => `chrome-extension://test/${p}`,
+        getManifest: () => ({ version: '5.7.2' }),
+        onMessage: { addListener: () => {} },
+        sendMessage: () => {}
+    },
+    tabs: {
+        query: async () => [],
+        get: async () => null
+    }
+};
+
+const { safeEvaluateMath, parseToolAction } = await import('../src/agent/agent-engine.js');
+const { Markdown } = await import('../src/ui/markdown.js');
+const { splitIntoSentences } = await import('../src/ui/tts-player.js');
+const { estimateTokens, calculateCostBreakdown } = await import('../src/utils/tokens.js');
+const { TRANSLATIONS } = await import('../src/i18n/translations.js');
+
+function loadContentScriptExports() {
+    const code = fs.readFileSync(path.join(ROOT, 'content-script.js'), 'utf8');
+    const sandbox = {
+        chrome: globalThis.chrome,
+        location: { href: 'https://example.com', hostname: 'example.com', pathname: '/', search: '' },
+        document: { title: 'Test', body: { cloneNode: () => ({ innerText: '' }) }, querySelectorAll: () => [] },
+        console,
+        setTimeout,
+        clearTimeout,
+        URL
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(code, sandbox);
+    return sandbox;
+}
+
+test('Agent safeEvaluateMath evaluates valid expressions without eval/Function', () => {
+    assert.equal(safeEvaluateMath('2 + 3 * 4'), 14);
+    assert.equal(safeEvaluateMath('(2 + 3) * 4'), 20);
+    assert.equal(safeEvaluateMath('2 ^ 3 ^ 2'), 512); // right-associative
+    assert.equal(safeEvaluateMath('2 ** 10'), 1024);
+    assert.equal(safeEvaluateMath('-5 + +3'), -2);
+    assert.equal(safeEvaluateMath('Math.sqrt(144) + pow(2, 5)'), 44);
+    assert.equal(Math.round(safeEvaluateMath('Math.PI * 2') * 1000) / 1000, 6.283);
+    assert.equal(safeEvaluateMath('min(10, 3, 7) + max(1, 9)'), 12);
+
+    assert.throws(() => safeEvaluateMath('1 / 0'), /Division by zero/);
+    assert.throws(() => safeEvaluateMath('process.exit(1)'), /Unknown/);
+    assert.throws(() => safeEvaluateMath(''), /Empty expression/);
+    assert.throws(() => safeEvaluateMath('alert(1)'), /Unknown function/);
+});
+
+test('Agent parseToolAction handles nested parens and strings accurately', () => {
+    const nested = parseToolAction('Thought: compute\nAction: calculate({"expression": "Math.pow(2, (3 + 1))"})');
+    assert.deepEqual(nested, { tool: 'calculate', args: { expression: 'Math.pow(2, (3 + 1))' } });
+
+    const withParensInsideText = parseToolAction('Action: search_web("Venice AI (MV3) pricing")');
+    assert.deepEqual(withParensInsideText, { tool: 'search_web', args: { query: 'Venice AI (MV3) pricing' } });
+
+    const noArgs = parseToolAction('Action: read_active_tab()');
+    assert.deepEqual(noArgs, { tool: 'read_active_tab', args: {} });
+
+    const missing = parseToolAction('Just regular prose without tool calls');
+    assert.equal(missing, null);
+});
+
+test('Markdown blocks raw <details>/HTML injection and unsafe javascript: citations', () => {
+    const xssPayload = '<details open ontoggle="alert(1)"><summary>x</summary><img src=x onerror="alert(2)"></details>';
+    const rendered = Markdown.render(xssPayload);
+    assert.equal(rendered.includes('<details'), false);
+    assert.equal(rendered.includes('<img'), false);
+    assert.equal(rendered.includes('&lt;details'), true);
+
+    const safeCitRendered = Markdown.render('Claim ^1^ and [^2]', [
+        { url: 'javascript:alert(1)', title: 'Evil' },
+        { url: 'https://venice.ai/docs', title: 'Venice Docs' }
+    ]);
+    assert.equal(safeCitRendered.includes('javascript:'), false);
+    assert.equal(safeCitRendered.includes('href="https://venice.ai/docs"'), true);
+
+    const sourcesHtml = Markdown.renderSourcesBlock([
+        { url: 'data:text/html,<script>alert(1)</script>', title: 'Bad' },
+        { url: 'https://example.com/article', title: 'Good' }
+    ]);
+    assert.equal(sourcesHtml.includes('data:text/html'), false);
+    assert.equal(sourcesHtml.includes('https://example.com/article'), true);
+});
+
+test('Markdown highlightCode does not corrupt &#39; HTML entities into comments', () => {
+    const highlighted = Markdown.highlightCode("const msg = 'Hello #world';\n# python comment");
+    assert.equal(highlighted.includes('&#39;'), true);
+    // The escaped quote entity inside string must stay a string token, not break on '#'
+    assert.equal(highlighted.includes('&<span class="token-comment">#39;'), false);
+    assert.equal(highlighted.includes('<span class="token-comment"># python comment</span>'), true);
+});
+
+test('TTS splitIntoSentences preserves URLs, decimals, and abbreviations', () => {
+    const input = 'Visit https://venice.ai/docs today. Version 5.7.2 costs $3.14 e.g. for pro users! მუშაობს კარგად.';
+    const sentences = splitIntoSentences(input);
+    assert.equal(sentences.length, 3);
+    assert.ok(sentences[0].includes('https://venice.ai/docs'));
+    assert.ok(sentences[1].includes('5.7.2'));
+    assert.ok(sentences[1].includes('3.14'));
+    assert.ok(sentences[2].includes('მუშაობს კარგად'));
+});
+
+test('Tokens estimateTokens handles Latin vs Georgian scripts and cost breakdown adds web search fee', () => {
+    assert.equal(estimateTokens(''), 0);
+    const enTokens = estimateTokens('Hello world this is a test string.');
+    const kaTokens = estimateTokens('გამარჯობა მსოფლიო ეს არის სატესტო ტექსტი.');
+    assert.ok(enTokens > 0);
+    assert.ok(kaTokens > enTokens * 0.5);
+
+    const breakdown = calculateCostBreakdown('deepseek-v4-flash', 1000, 500, 0.002, 0, { hasWebSearch: true });
+    assert.equal(breakdown.tokenCost, 0.002);
+    assert.equal(breakdown.searchCost, 0.01);
+    assert.ok(Math.abs(breakdown.totalCost - 0.012) < 1e-9);
+});
+
+test('i18n TRANSLATIONS has 100% key parity and zero Georgian characters leaking into EN', () => {
+    function flatten(obj, prefix = '', out = {}) {
+        for (const [k, v] of Object.entries(obj)) {
+            const fullKey = prefix ? `${prefix}.${k}` : k;
+            if (v && typeof v === 'object' && !Array.isArray(v)) {
+                flatten(v, fullKey, out);
+            } else {
+                out[fullKey] = v;
+            }
+        }
+        return out;
+    }
+
+    const kaFlat = flatten(TRANSLATIONS.ka);
+    const enFlat = flatten(TRANSLATIONS.en);
+
+    const kaKeys = Object.keys(kaFlat).sort();
+    const enKeys = Object.keys(enFlat).sort();
+    assert.deepEqual(enKeys, kaKeys);
+
+    // Explicitly allowed language switcher/sample labels in EN dictionary
+    const allowGeorgianKeys = new Set(['header.langSwitch', 'settings.langGeorgian', 'settings.previewKa']);
+    for (const key of enKeys) {
+        if (allowGeorgianKeys.has(key)) continue;
+        const val = String(enFlat[key]);
+        assert.equal(
+            /[\u10A0-\u10FF]/.test(val),
+            false,
+            `Unexpected Georgian characters in EN translation "${key}": ${val}`
+        );
+    }
+});
+
+test('Content script parseMetricCount parses US, European, and Georgian formats accurately', () => {
+    const cs = loadContentScriptExports();
+    assert.equal(cs.parseMetricCount('1.2K'), 1200);
+    assert.equal(cs.parseMetricCount('5M'), 5000000);
+    assert.equal(cs.parseMetricCount('1.5 ათასი'), 1500);
+    assert.equal(cs.parseMetricCount('2 მილიონი'), 2000000);
+    assert.equal(cs.parseMetricCount('1.234,56'), 1235);
+    assert.equal(cs.parseMetricCount('1,234.56'), 1235);
+});

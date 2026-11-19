@@ -5,6 +5,7 @@
  */
 
 import { getDocument, GlobalWorkerOptions } from '../../libs/pdf.min.mjs';
+import { estimateTokens } from '../utils/tokens.js';
 
 // Setup PDF worker
 if (typeof GlobalWorkerOptions !== 'undefined') {
@@ -47,23 +48,24 @@ export const DocumentReader = {
      * Supports File, Blob, ArrayBuffer, or Uint8Array.
      */
     async readPDF(source, fallbackName = 'document.pdf') {
+        let pdf = null;
         try {
-            let arrayBuffer;
+            let data;
             let name = fallbackName;
 
             if (source instanceof ArrayBuffer) {
-                arrayBuffer = source;
+                data = source;
             } else if (source instanceof Uint8Array) {
-                arrayBuffer = source.buffer;
+                data = source.slice();
             } else if (source && typeof source.arrayBuffer === 'function') {
-                arrayBuffer = await source.arrayBuffer();
+                data = await source.arrayBuffer();
                 if (source.name) name = source.name;
             } else {
                 throw new Error('Unsupported PDF source: expected File, Blob, or ArrayBuffer');
             }
 
-            const loadingTask = getDocument({ data: arrayBuffer });
-            const pdf = await loadingTask.promise;
+            const loadingTask = getDocument({ data });
+            pdf = await loadingTask.promise;
             const pagesText = [];
 
             for (let i = 1; i <= pdf.numPages; i++) {
@@ -74,8 +76,8 @@ export const DocumentReader = {
             }
 
             const text = pagesText.join('\n\n').trim();
-            const tokenEstimate = Math.ceil((text.length || 100) / 4);
             const isScanned = !text || text.length === 0;
+            const tokenEstimate = isScanned ? 25 : estimateTokens(text);
 
             return {
                 type: 'pdf',
@@ -93,6 +95,10 @@ export const DocumentReader = {
         } catch (err) {
             console.error('[DocumentReader] PDF parse error:', err);
             throw new Error(`Failed to read PDF: ${err.message}`);
+        } finally {
+            if (pdf) {
+                await pdf.destroy().catch(() => {});
+            }
         }
     },
 
@@ -132,7 +138,7 @@ export const DocumentReader = {
         if (typeof window.mammoth !== 'undefined') {
             const result = await window.mammoth.extractRawText({ arrayBuffer });
             const text = result.value || '';
-            const tokenEstimate = Math.ceil(text.length / 4);
+            const tokenEstimate = estimateTokens(text);
 
             return {
                 type: 'docx',
@@ -151,7 +157,7 @@ export const DocumentReader = {
      */
     async readTextFile(file) {
         const text = await file.text();
-        const tokenEstimate = Math.ceil(text.length / 4);
+        const tokenEstimate = estimateTokens(text);
 
         return {
             type: 'text',

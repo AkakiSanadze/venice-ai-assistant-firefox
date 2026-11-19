@@ -206,462 +206,8 @@ browserAPI.commands?.onCommand.addListener(async (command) => {
     }
 });
 
-/**
- * Universal script executor supporting world: 'MAIN' and Firefox wrappedJSObject fallback
- */
-async function executeInTargetTab(tabId, func, args = []) {
-    if (!browserAPI.scripting?.executeScript) {
-        throw new Error('scripting.executeScript is not available');
-    }
-    try {
-        return await browserAPI.scripting.executeScript({
-            target: { tabId },
-            world: 'MAIN',
-            func,
-            args
-        });
-    } catch (err) {
-        // Fallback for Firefox versions without world: 'MAIN' support
-        console.warn('[Background] executeScript with world: MAIN failed, falling back without world:', err?.message || err);
-        return await browserAPI.scripting.executeScript({
-            target: { tabId },
-            func,
-            args
-        });
-    }
-}
-
-// 3. Handle transcript fetch requests from content scripts
+// 3. Handle runtime messages from sidebar UI
 browserAPI.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-    if (msg.action === 'fetchInPageContext' && sender.tab) {
-        const tabId = sender.tab.id;
-        const url = msg.url;
-
-        // Security: only allow YouTube timedtext/youtubei endpoints - this
-        // handler runs a credentialed fetch inside the page context, so an
-        // arbitrary URL would turn it into an authenticated request relay.
-        try {
-            const parsed = new URL(url);
-            const isYouTubeHost = parsed.hostname === 'www.youtube.com' ||
-                parsed.hostname === 'youtube.com' ||
-                parsed.hostname === 'm.youtube.com';
-            if (parsed.protocol !== 'https:' || !isYouTubeHost) {
-                sendResponse({ text: null, error: 'URL not allowed' });
-                return true;
-            }
-        } catch (e) {
-            sendResponse({ text: null, error: 'Invalid URL' });
-            return true;
-        }
-
-        executeInTargetTab(
-            tabId,
-            (fetchUrl) => {
-                return fetch(fetchUrl, {
-                    credentials: 'include',
-                    headers: {
-                        'Accept': 'application/json, text/xml, */*',
-                        'Accept-Language': 'en-US,en;q=0.9',
-                        'Origin': 'https://www.youtube.com',
-                        'Referer': location.href,
-                    }
-                })
-                    .then(resp => {
-                        const status = resp.status;
-                        const ok = resp.ok;
-                        const contentType = resp.headers.get('content-type') || '';
-                        return resp.text().then(text => ({ 
-                            text, status, ok, 
-                            length: text ? text.length : 0,
-                            contentType,
-                            error: null 
-                        }));
-                    })
-                    .catch(err => ({ text: null, error: err.message, status: 0, ok: false, length: 0 }));
-            },
-            [url]
-        ).then(results => {
-            if (results && results[0] && results[0].result) {
-                console.log('[Background] fetchInPageContext result:', {
-                    status: results[0].result.status,
-                    ok: results[0].result.ok,
-                    length: results[0].result.length,
-                    contentType: results[0].result.contentType,
-                    error: results[0].result.error,
-                    textPreview: results[0].result.text ? results[0].result.text.substring(0, 200) : '(null)'
-                });
-                sendResponse(results[0].result);
-            } else {
-                console.warn('[Background] No result from executeScript:', JSON.stringify(results));
-                sendResponse({ text: null, error: 'No result from executeScript' });
-            }
-        }).catch(err => {
-            console.error('[Background] executeScript error:', err.message);
-            sendResponse({ text: null, error: err.message });
-        });
-        
-        return true; // Keep channel open for async
-    }
-    
-    // Handler to get fresh player response from MAIN world or wrappedJSObject
-    if (msg.action === 'getPlayerResponseFromMainWorld' && sender.tab) {
-        const tabId = sender.tab.id;
-        
-        executeInTargetTab(
-            tabId,
-            () => {
-                // Access live ytInitialPlayerResponse (direct window or Firefox wrappedJSObject)
-                const win = (typeof window.wrappedJSObject !== 'undefined') ? window.wrappedJSObject : window;
-                const playerResp = win.ytInitialPlayerResponse || window.ytInitialPlayerResponse;
-                if (playerResp && playerResp.captions) {
-                    const tracks = playerResp.captions?.playerCaptionsTracklistRenderer?.captionTracks;
-                    if (tracks && tracks.length > 0) {
-                        return { 
-                            captionTracks: tracks.map(t => ({
-                                baseUrl: t.baseUrl,
-                                languageCode: t.languageCode,
-                                name: t.name?.simpleText || t.name?.runs?.map(r => r.text).join('') || ''
-                            })),
-                            error: null
-                        };
-                    }
-                }
-                
-                // Also try movie_player element
-                try {
-                    const ytplayer = document.querySelector('#movie_player');
-                    if (ytplayer && ytplayer.getPlayerResponse) {
-                        const resp = ytplayer.getPlayerResponse();
-                        const tracks = resp?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
-                        if (tracks && tracks.length > 0) {
-                            return {
-                                captionTracks: tracks.map(t => ({
-                                    baseUrl: t.baseUrl,
-                                    languageCode: t.languageCode,
-                                    name: t.name?.simpleText || t.name?.runs?.map(r => r.text).join('') || ''
-                                })),
-                                error: null,
-                                source: 'playerElement'
-                            };
-                        }
-                    }
-                } catch (e) {
-                    // Ignore
-                }
-                
-                return { captionTracks: null, error: 'No caption tracks found in window context' };
-            }
-        ).then(results => {
-            if (results && results[0] && results[0].result) {
-                sendResponse(results[0].result);
-            } else {
-                sendResponse({ captionTracks: null, error: 'No result from executeScript' });
-            }
-        }).catch(err => {
-            sendResponse({ captionTracks: null, error: err.message });
-        });
-        
-        return true;
-    }
-    
-    // Handler to fetch transcript via YouTube InnerTube API (get_transcript endpoint)
-    if (msg.action === 'fetchTranscriptViaInnerTube' && sender.tab) {
-        const tabId = sender.tab.id;
-        const videoId = msg.videoId;
-        
-        executeInTargetTab(
-            tabId,
-            async (vidId) => {
-                const win = (typeof window.wrappedJSObject !== 'undefined') ? window.wrappedJSObject : window;
-                const ytcfgObj = win.ytcfg || window.ytcfg;
-
-                let apiKey = 'REDACTED_GOOGLE_API_KEY';
-                let clientVersion = '2.20240101.00.00';
-                let clientName = 'WEB';
-                let params = null;
-                let debugInfo = {};
-                
-                try {
-                    if (ytcfgObj && ytcfgObj.get) {
-                        apiKey = ytcfgObj.get('INNERTUBE_API_KEY') || apiKey;
-                        const ctx = ytcfgObj.get('INNERTUBE_CONTEXT');
-                        if (ctx && ctx.client) {
-                            clientVersion = ctx.client.clientVersion || clientVersion;
-                            clientName = ctx.client.clientName || clientName;
-                        }
-                    }
-                } catch (e) {
-                    console.warn('[Transcript] Could not read ytcfg:', e);
-                }
-                
-                try {
-                    const initialData = win.ytInitialData || window.ytInitialData;
-                    debugInfo.hasInitialData = !!initialData;
-                    
-                    if (initialData) {
-                        debugInfo.initialDataKeys = Object.keys(initialData);
-                        
-                        const searchForTranscriptParams = (obj, path = 'ytInitialData') => {
-                            if (!obj || typeof obj !== 'object') return [];
-                            
-                            let results = [];
-                            
-                            if (obj.getTranscriptEndpoint?.params) {
-                                results.push({
-                                    params: obj.getTranscriptEndpoint.params,
-                                    path: path + '.getTranscriptEndpoint'
-                                });
-                            }
-                            
-                            if (obj.transcriptEntity?.params) {
-                                results.push({
-                                    params: obj.transcriptEntity.params,
-                                    path: path + '.transcriptEntity'
-                                });
-                            }
-                            
-                            const currentDepth = path.split('.').length;
-                            if (currentDepth < 15) {
-                                for (const [key, value] of Object.entries(obj)) {
-                                    if (value && typeof value === 'object' && !Array.isArray(value)) {
-                                        results = results.concat(
-                                            searchForTranscriptParams(value, `${path}.${key}`)
-                                        );
-                                    }
-                                }
-                                if (Array.isArray(obj)) {
-                                    obj.forEach((item, idx) => {
-                                        if (item && typeof item === 'object') {
-                                            results = results.concat(
-                                                searchForTranscriptParams(item, `${path}[${idx}]`)
-                                            );
-                                        }
-                                    });
-                                }
-                            }
-                            
-                            return results;
-                        };
-                        
-                        const foundParams = searchForTranscriptParams(initialData);
-                        debugInfo.foundParamsPaths = foundParams;
-                        
-                        if (foundParams.length > 0) {
-                            params = foundParams[0].params;
-                            debugInfo.paramsSource = foundParams[0].path;
-                            console.log('[Transcript] Found params at:', foundParams[0].path);
-                        }
-                    }
-                } catch (e) {
-                    console.warn('[Transcript] Could not extract params from ytInitialData:', e);
-                    debugInfo.extractError = e.message;
-                }
-                
-                if (!params) {
-                    console.log('[Transcript] No params found in page data, building manually');
-                    debugInfo.usingManualParams = true;
-                    
-                    function encodeVarint(value) {
-                        const bytes = [];
-                        while (value > 0x7f) {
-                            bytes.push((value & 0x7f) | 0x80);
-                            value >>>= 7;
-                        }
-                        bytes.push(value & 0x7f);
-                        return bytes;
-                    }
-                    
-                    function encodeStringField(fieldNumber, str) {
-                        const encoded = new TextEncoder().encode(str);
-                        const tag = (fieldNumber << 3) | 2;
-                        return [...encodeVarint(tag), ...encodeVarint(encoded.length), ...encoded];
-                    }
-                    
-                    function encodeMessageField(fieldNumber, innerBytes) {
-                        const tag = (fieldNumber << 3) | 2;
-                        return [...encodeVarint(tag), ...encodeVarint(innerBytes.length), ...innerBytes];
-                    }
-                    
-                    function buildTranscriptParams(videoId) {
-                        const videoContext = encodeStringField(1, videoId);
-                        const options = [0x08, 0x01];
-                        const outer = [
-                            ...encodeMessageField(1, videoContext),
-                            ...encodeMessageField(2, options)
-                        ];
-                        return btoa(String.fromCharCode(...outer));
-                    }
-                    
-                    params = buildTranscriptParams(vidId);
-                    debugInfo.manualParams = params;
-                }
-                
-                const visitorData = (ytcfgObj && ytcfgObj.get) ? (ytcfgObj.get('VISITOR_DATA') || '') : '';
-                const hl = (ytcfgObj && ytcfgObj.get) ? (ytcfgObj.get('HL') || 'en') : 'en';
-                const gl = (ytcfgObj && ytcfgObj.get) ? (ytcfgObj.get('GL') || 'US') : 'US';
-                const userAgent = navigator.userAgent;
-                
-                let sapisidhash = '';
-                const sapisid = document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith('SAPISID='));
-                if (sapisid) {
-                    const sapisidValue = sapisid.split('=')[1];
-                    if (sapisidValue) {
-                        const timestamp = Math.floor(Date.now() / 1000);
-                        const origin = 'https://www.youtube.com';
-                        const encoder = new TextEncoder();
-                        const data = encoder.encode(`${timestamp} ${sapisidValue} ${origin}`);
-                        try {
-                            const hashBuffer = await crypto.subtle.digest('SHA-1', data);
-                            const hashArray = Array.from(new Uint8Array(hashBuffer));
-                            const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-                            sapisidhash = `${timestamp}_${hashHex}`;
-                        } catch (e) {
-                            console.warn('[Transcript] SHA-1 computation failed:', e);
-                        }
-                    }
-                }
-                
-                const url = `https://www.youtube.com/youtubei/v1/get_transcript?key=${apiKey}&prettyPrint=false`;
-                debugInfo.url = url;
-                debugInfo.apiKey = apiKey;
-                debugInfo.clientVersion = clientVersion;
-                debugInfo.hasSapisidhash = !!sapisidhash;
-                debugInfo.hasVisitorData = !!visitorData;
-                
-                const headers = {
-                    'Content-Type': 'application/json',
-                    'X-Goog-Visitor-Id': visitorData,
-                    'X-Youtube-Client-Name': '1',
-                    'X-Youtube-Client-Version': clientVersion,
-                    'Origin': 'https://www.youtube.com',
-                    'Referer': `https://www.youtube.com/watch?v=${vidId}`,
-                };
-                if (sapisidhash) {
-                    headers['Authorization'] = `SAPISIDHASH ${sapisidhash}`;
-                }
-                
-                const contextObj = {
-                    client: {
-                        clientName: clientName,
-                        clientVersion: clientVersion,
-                        hl: hl,
-                        gl: gl,
-                        remoteHost: (ytcfgObj && ytcfgObj.get) ? (ytcfgObj.get('REMOTE_HOST') || '') : '',
-                        visitorData: visitorData,
-                        userAgent: userAgent,
-                    },
-                    request: {
-                        sessionId: (ytcfgObj && ytcfgObj.get) ? (ytcfgObj.get('SESSION_ID') || '') : '',
-                        internalExperimentFlags: [],
-                    },
-                    user: {
-                        enableSafetyMode: false,
-                    }
-                };
-                
-                return fetch(url, {
-                    method: 'POST',
-                    headers: headers,
-                    body: JSON.stringify({
-                        context: contextObj,
-                        params: params
-                    }),
-                    credentials: 'include'
-                })
-                .then(resp => {
-                    debugInfo.httpStatus = resp.status;
-                    debugInfo.httpOk = resp.ok;
-                    
-                    if (!resp.ok) {
-                        return resp.text().then(text => {
-                            debugInfo.errorBody = text.substring(0, 500);
-                            throw new Error(`HTTP ${resp.status}: ${text.substring(0, 200)}`);
-                        });
-                    }
-                    return resp.json();
-                })
-                .then(data => {
-                    debugInfo.responseKeys = Object.keys(data || {});
-                    
-                    try {
-                        const actions = data?.actions;
-                        if (actions) {
-                            debugInfo.actionsCount = actions.length;
-                            for (const action of actions) {
-                                const panel = action?.updateEngagementPanelAction?.content?.transcriptRenderer?.content?.transcriptSearchPanelRenderer;
-                                const body = panel?.body?.transcriptSegmentListRenderer?.initialSegments ||
-                                             action?.updateEngagementPanelAction?.content?.transcriptRenderer?.body?.transcriptBodyRenderer?.cueGroups;
-                                
-                                if (body && body.length > 0) {
-                                    debugInfo.bodyLength = body.length;
-                                    const texts = body.map(seg => {
-                                        const cue = seg?.transcriptSectionHeaderRenderer?.snippet?.runs ||
-                                                   seg?.transcriptSegmentRenderer?.snippet?.runs ||
-                                                   seg?.transcriptCueGroupRenderer?.cues?.[0]?.transcriptCueRenderer?.cue?.runs;
-                                        if (cue) {
-                                            return cue.map(r => r.text).join('');
-                                        }
-                                        return '';
-                                    }).filter(t => t.length > 0);
-                                    
-                                    if (texts.length > 0) {
-                                        return { transcript: texts.join(' ').replace(/\s+/g, ' ').trim(), error: null, debugInfo };
-                                    }
-                                }
-                            }
-                        }
-                        
-                        const body = data?.body?.transcriptBodyRenderer?.cueGroups;
-                        if (body && body.length > 0) {
-                            const texts = body.map(group => {
-                                const cue = group?.transcriptCueGroupRenderer?.cues?.[0]?.transcriptCueRenderer?.cue?.runs;
-                                return cue ? cue.map(r => r.text).join('') : '';
-                            }).filter(t => t.length > 0);
-                            
-                            if (texts.length > 0) {
-                                return { transcript: texts.join(' ').replace(/\s+/g, ' ').trim(), error: null, debugInfo };
-                            }
-                        }
-                        
-                        return { transcript: null, error: 'No transcript data in InnerTube response', responseKeys: Object.keys(data || {}), debugInfo };
-                    } catch (parseErr) {
-                        return { transcript: null, error: 'Failed to parse InnerTube response: ' + parseErr.message, debugInfo };
-                    }
-                })
-                .catch(err => ({ transcript: null, error: 'InnerTube fetch failed: ' + err.message, debugInfo }));
-            },
-            [videoId]
-        ).then(results => {
-            if (results && results[0] && results[0].result) {
-                console.log('[Background] InnerTube transcript result:', {
-                    hasTranscript: !!results[0].result.transcript,
-                    length: results[0].result.transcript?.length || 0,
-                    error: results[0].result.error,
-                    debugInfo: results[0].result.debugInfo
-                });
-                sendResponse(results[0].result);
-            } else {
-                console.warn('[Background] No result from InnerTube executeScript');
-                sendResponse({ transcript: null, error: 'No result from executeScript' });
-            }
-        }).catch(err => {
-            console.error('[Background] InnerTube executeScript error:', err.message);
-            sendResponse({ transcript: null, error: err.message });
-        });
-        
-        return true;
-    }
-
-    // Handler for manual price check request from sidebar
-    if (msg.action === 'runPriceCheckNow') {
-        performBackgroundPriceCheck().then(result => {
-            sendResponse({ success: true, result });
-        }).catch(err => {
-            sendResponse({ success: false, error: err.message });
-        });
-        return true;
-    }
-
     // Handler for updating background check alarm interval
     if (msg.action === 'updateAlarmInterval') {
         setupMonitoringAlarm().then(() => {
@@ -777,25 +323,31 @@ async function performBackgroundPriceCheck() {
             };
         }
 
-        const lastPrices = settings.lastKnownPrices || {};
+        // Re-read latest settings after network fetches so concurrent UI changes
+        // (API key, theme, favorites, etc.) are never overwritten by a stale snapshot.
+        const freshData = await browserAPI.storage.local.get(['venice_settings_v3']);
+        const latestSettings = freshData.venice_settings_v3 || {};
+        const isKa = (latestSettings.language || 'ka') === 'ka';
+
+        const lastPrices = latestSettings.lastKnownPrices || {};
         if (Object.keys(lastPrices).length === 0) {
             // First run: save baseline prices without firing notifications
-            settings.lastKnownPrices = currentPrices;
-            const discovered = settings.discoveredModels || {};
+            latestSettings.lastKnownPrices = currentPrices;
+            const discovered = { ...(latestSettings.discoveredModels || {}) };
             if (Object.keys(discovered).length === 0) {
                 for (const id of Object.keys(currentPrices)) {
                     discovered[id] = 0;
                 }
-                settings.discoveredModels = discovered;
-                settings.discoveryBaselineInitialized = true;
+                latestSettings.discoveredModels = discovered;
+                latestSettings.discoveryBaselineInitialized = true;
             }
-            await browserAPI.storage.local.set({ venice_settings_v3: settings });
+            await browserAPI.storage.local.set({ venice_settings_v3: latestSettings });
             console.log('[Background] Initialized model baseline (' + Object.keys(currentPrices).length + ' models).');
             return { changes: [], newModels: [], isInitial: true };
         }
 
-        const favSet = new Set(settings.favoriteModels || []);
-        const recSet = new Set(settings.recentModels || []);
+        const favSet = new Set(latestSettings.favoriteModels || []);
+        const recSet = new Set(latestSettings.recentModels || []);
         const changes = [];
         const newModels = [];
 
@@ -871,18 +423,22 @@ async function performBackgroundPriceCheck() {
         // Handle newly detected models
         if (newModels.length > 0) {
             console.log(`[Background] Detected ${newModels.length} new model(s):`, newModels);
-            settings.discoveredModels = settings.discoveredModels || {};
+            latestSettings.discoveredModels = { ...(latestSettings.discoveredModels || {}) };
             for (const m of newModels) {
-                settings.discoveredModels[m.id] = Date.now();
+                latestSettings.discoveredModels[m.id] = Date.now();
             }
 
-            const existingNewEvents = settings.newModelEvents || [];
-            settings.newModelEvents = [...newModels, ...existingNewEvents].slice(0, 50);
+            const existingNewEvents = latestSettings.newModelEvents || [];
+            const existingNewIds = new Set(existingNewEvents.map(e => e.id));
+            const uniqueNewEvents = newModels.filter(m => !existingNewIds.has(m.id));
+            latestSettings.newModelEvents = [...uniqueNewEvents, ...existingNewEvents].slice(0, 50);
 
-            if (settings.newModelAlertsEnabled !== false && browserAPI.notifications) {
+            if (latestSettings.newModelAlertsEnabled !== false && browserAPI.notifications) {
                 if (newModels.length === 1) {
                     const single = newModels[0];
-                    const typeStr = single.type === 'text' ? 'ტექსტური მოდელი' : 'გამოსახულების მოდელი';
+                    const typeStr = isKa
+                        ? (single.type === 'text' ? 'ტექსტური მოდელი' : 'გამოსახულების მოდელი')
+                        : (single.type === 'text' ? 'text model' : 'image model');
                     let priceStr = '';
                     if (single.type === 'text') {
                         const parts = [];
@@ -896,18 +452,24 @@ async function performBackgroundPriceCheck() {
                     browserAPI.notifications.create(`venice-new-model-${single.id}-${Date.now()}`, {
                         type: 'basic',
                         iconUrl: 'icons/icon-128.png',
-                        title: `✨ ახალი მოდელი: ${single.name}`,
-                        message: `დაემატა ახალი ${typeStr} Venice AI-ში!\n${priceStr ? 'ფასი: ' + priceStr : ''}`,
+                        title: isKa ? `✨ ახალი მოდელი: ${single.name}` : `✨ New Model: ${single.name}`,
+                        message: isKa
+                            ? `დაემატა ახალი ${typeStr} Venice AI-ში!\n${priceStr ? 'ფასი: ' + priceStr : ''}`
+                            : `New ${typeStr} added to Venice AI!\n${priceStr ? 'Pricing: ' + priceStr : ''}`,
                         priority: 2
                     }, () => {});
                 } else {
                     const names = newModels.slice(0, 3).map(m => m.name).join(', ');
-                    const extra = newModels.length > 3 ? ` და კიდევ ${newModels.length - 3}` : '';
+                    const extra = newModels.length > 3
+                        ? (isKa ? ` და კიდევ ${newModels.length - 3}` : ` and ${newModels.length - 3} more`)
+                        : '';
                     browserAPI.notifications.create(`venice-new-model-${newModels[0].id}-${Date.now()}`, {
                         type: 'basic',
                         iconUrl: 'icons/icon-128.png',
-                        title: `✨ Venice AI: დაემატა ${newModels.length} ახალი მოდელი`,
-                        message: `ახალი მოდელები: ${names}${extra}.\nდააკლიკეთ ასარჩევად.`,
+                        title: isKa ? `✨ Venice AI: დაემატა ${newModels.length} ახალი მოდელი` : `✨ Venice AI: ${newModels.length} New Models Added`,
+                        message: isKa
+                            ? `ახალი მოდელები: ${names}${extra}.\nდააკლიკეთ ასარჩევად.`
+                            : `New models: ${names}${extra}.\nClick to select.`,
                         priority: 2
                     }, () => {});
                 }
@@ -922,15 +484,19 @@ async function performBackgroundPriceCheck() {
         // Handle price changes
         if (changes.length > 0) {
             console.log(`[Background] Detected ${changes.length} price change(s):`, changes);
-            const existingEvents = settings.priceChangeEvents || [];
-            settings.priceChangeEvents = [...changes, ...existingEvents].slice(0, 50);
+            const existingEvents = latestSettings.priceChangeEvents || [];
+            latestSettings.priceChangeEvents = [...changes, ...existingEvents].slice(0, 50);
 
-            if (settings.priceAlertsEnabled !== false && browserAPI.notifications) {
+            if (latestSettings.priceAlertsEnabled !== false && browserAPI.notifications) {
                 const favCount = changes.filter(c => c.isFavorite).length;
-                let title = 'Venice AI: მოდელების ფასების ცვლილება';
-                let message = `${changes.length} მოდელის ფასი განახლდა.`;
+                const title = isKa ? 'Venice AI: მოდელების ფასების ცვლილება' : 'Venice AI: Model Price Changes';
+                let message = isKa
+                    ? `${changes.length} მოდელის ფასი განახლდა.`
+                    : `${changes.length} model(s) updated their pricing.`;
                 if (favCount > 0) {
-                    message = `⭐ ${favCount} რჩეული (Favorite) მოდელის ფასი შეიცვალა! (+${changes.length - favCount} სხვა)`;
+                    message = isKa
+                        ? `⭐ ${favCount} რჩეული (Favorite) მოდელის ფასი შეიცვალა! (+${changes.length - favCount} სხვა)`
+                        : `⭐ ${favCount} starred model(s) changed price! (+${changes.length - favCount} others)`;
                 }
 
                 browserAPI.notifications.create(`venice-price-alert-${Date.now()}`, {
@@ -948,8 +514,8 @@ async function performBackgroundPriceCheck() {
             }).catch(() => {});
         }
 
-        settings.lastKnownPrices = currentPrices;
-        await browserAPI.storage.local.set({ venice_settings_v3: settings });
+        latestSettings.lastKnownPrices = currentPrices;
+        await browserAPI.storage.local.set({ venice_settings_v3: latestSettings });
         return { changes, newModels, isInitial: false };
     } catch (err) {
         console.warn('[Background] Price/model check error:', err.message);

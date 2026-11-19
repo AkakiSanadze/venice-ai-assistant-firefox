@@ -817,6 +817,9 @@ class ModelRegistry {
         }
 
         this.imageModels = enrichedImages;
+        if (apiModels && apiModels.length > 0) {
+            this.lastFetched = Date.now();
+        }
         return enriched;
     }
 
@@ -945,6 +948,7 @@ class ModelRegistry {
         return {
             id,
             name: id,
+            provider: 'Venice',
             category: 'fast',
             contextLimit: 128000,
             contextFormatted: '128k',
@@ -1085,32 +1089,15 @@ class ModelRegistry {
         if (query && query.trim()) {
             const q = query.toLowerCase().trim();
             list = list.filter(m =>
-                m.name.toLowerCase().includes(q) ||
-                m.id.toLowerCase().includes(q) ||
-                m.provider.toLowerCase().includes(q) ||
-                (m.tags && m.tags.some(t => t.toLowerCase().includes(q))) ||
+                (m.name || '').toLowerCase().includes(q) ||
+                (m.id || '').toLowerCase().includes(q) ||
+                (m.provider || '').toLowerCase().includes(q) ||
+                (m.tags && m.tags.some(t => String(t).toLowerCase().includes(q))) ||
                 (m.description && m.description.toLowerCase().includes(q))
             );
         }
 
         return list;
-    }
-
-    /**
-     * Smart Auto-Route: pick best model based on prompt
-     */
-    recommendModel(prompt = '') {
-        const text = (prompt || '').toLowerCase();
-        if (text.includes('code') || text.includes('function') || text.includes('bug') || text.includes('git') || text.includes('sql')) {
-            return this.getModel('qwen3-coder-480b-a35b-instruct');
-        }
-        if (text.includes('think') || text.includes('reason') || text.includes('math') || text.includes('solve') || text.includes('proof')) {
-            return this.getModel('deepseek-v4-flash') || this.getModel('deepseek-v3.2');
-        }
-        if (text.includes('summarize') || text.includes('quick') || text.includes('brief') || text.length < 50) {
-            return this.getModel('deepseek-v4-flash') || this.getModel('grok-41-fast');
-        }
-        return this.getModel('deepseek-v4-flash') || this.getModel('deepseek-v3.2') || this.getModel('llama-3.3-70b');
     }
 }
 

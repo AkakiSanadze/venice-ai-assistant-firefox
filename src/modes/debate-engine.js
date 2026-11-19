@@ -14,7 +14,9 @@ import { estimateTokens, calculateCostBreakdown } from '../utils/tokens.js';
 export class DebateEngine {
     constructor() {
         this.activeApi = null;
+        this.isRunning = false;
         this.isPaused = false;
+        this._pauseAfterTurn = false;
         this.isCancelled = false;
         this.pauseResolver = null;
         this.stepResolver = null;
@@ -24,16 +26,20 @@ export class DebateEngine {
             phase: 'idle',
             currentRound: 0,
             totalRounds: 2,
+            totalPromptTokens: 0,
+            totalCompletionTokens: 0,
             totalTokens: 0,
             totalCostUsd: 0
         };
     }
 
     pause() {
+        this._pauseAfterTurn = false;
         this.isPaused = true;
     }
 
     resume() {
+        this._pauseAfterTurn = false;
         this.isPaused = false;
         if (this.pauseResolver) {
             this.pauseResolver();
@@ -42,10 +48,14 @@ export class DebateEngine {
     }
 
     step() {
+        // Advance exactly one turn, then pause before the following turn
+        this._pauseAfterTurn = true;
         if (this.stepResolver) {
+            this.isPaused = false;
             this.stepResolver();
             this.stepResolver = null;
         } else if (this.pauseResolver) {
+            this.isPaused = false;
             this.pauseResolver();
             this.pauseResolver = null;
         }
@@ -53,6 +63,7 @@ export class DebateEngine {
 
     cancel() {
         this.isCancelled = true;
+        this._pauseAfterTurn = false;
         this.resume();
         if (this.activeApi) {
             try {
@@ -70,6 +81,10 @@ export class DebateEngine {
 
     async _checkPause() {
         if (this.isCancelled) return;
+        if (this._pauseAfterTurn) {
+            this.isPaused = true;
+            this._pauseAfterTurn = false;
+        }
         if (this.isPaused) {
             await new Promise((resolve) => {
                 this.pauseResolver = resolve;
@@ -85,6 +100,7 @@ export class DebateEngine {
         speakerName,
         position,
         role,
+        stage = '',
         prompt,
         userPrompt,
         webSearch = false,
@@ -100,6 +116,7 @@ export class DebateEngine {
             speaker: speakerName,
             position,
             role,
+            stage,
             modelId
         });
 
@@ -128,6 +145,10 @@ export class DebateEngine {
                     onTurnThinking(thinking);
                 },
                 onDone: (data) => {
+                    if (data.cancelled || this.isCancelled) {
+                        this.activeApi = null;
+                        return resolve(null);
+                    }
                     turnUsage = data.usage;
                     turnCost = data.cost;
 
@@ -146,16 +167,21 @@ export class DebateEngine {
                         speaker: speakerName,
                         position,
                         role,
+                        stage,
                         modelId,
                         content: turnContent,
                         thinking: turnThinking,
                         citations: data.citations || [],
+                        promptTokens,
+                        completionTokens,
                         tokens: promptTokens + completionTokens,
                         costUsd: breakdown.totalCost,
                         durationMs: data.durationMs || 0
                     };
 
                     this.transcript.push(result);
+                    this.state.totalPromptTokens += promptTokens;
+                    this.state.totalCompletionTokens += completionTokens;
                     this.state.totalTokens += result.tokens;
                     this.state.totalCostUsd += result.costUsd;
 
@@ -205,14 +231,18 @@ export class DebateEngine {
         onComplete = () => {},
         onError = () => {}
     }) {
+        this.isRunning = true;
         this.isCancelled = false;
         this.isPaused = false;
+        this._pauseAfterTurn = false;
         this.userInjections = [];
         this.transcript = [];
         this.state = {
             phase: 'setup',
             currentRound: 0,
             totalRounds: rounds,
+            totalPromptTokens: 0,
+            totalCompletionTokens: 0,
             totalTokens: 0,
             totalCostUsd: 0
         };
@@ -221,6 +251,7 @@ export class DebateEngine {
         const startTime = Date.now();
 
         if (!topic || !topic.trim()) {
+            this.isRunning = false;
             throw new Error(isKa ? 'გთხოვთ მიუთითოთ დებატების თემა.' : 'Please provide a debate topic.');
         }
 
@@ -278,6 +309,7 @@ export class DebateEngine {
                 speakerName: hostName,
                 position: 'HOST',
                 role: hostRole,
+                stage: 'intro',
                 prompt: introPrompt,
                 userPrompt: isKa 
                     ? `გახსენით დებატები თემაზე: "${topic}". ჩამოაყალიბეთ 3 საკვანძო კითხვა და მოუწოდეთ მხარეებს სიტყვისკენ.` 
@@ -367,6 +399,7 @@ export class DebateEngine {
                     speakerName: proName,
                     position: 'PRO',
                     role: proRole,
+                    stage: isFirstRound ? 'opening' : `rebuttal_${round}`,
                     prompt: proPrompt,
                     userPrompt: proUserPrompt,
                     webSearch,
@@ -426,6 +459,7 @@ export class DebateEngine {
                     speakerName: conName,
                     position: 'CON',
                     role: conRole,
+                    stage: isFirstRound ? 'opening' : `rebuttal_${round}`,
                     prompt: conPrompt,
                     userPrompt: conUserPrompt,
                     webSearch,
@@ -438,6 +472,81 @@ export class DebateEngine {
                 if (this.isCancelled) return null;
                 lastConText = conTurn?.content || lastConText;
             }
+
+            // ==========================================
+            // PHASE CLOSING: CLOSING STATEMENTS
+            // ==========================================
+            this.state.phase = 'closing';
+            onPhaseChange({
+                phase: 'closing',
+                statusText: isKa ? 'დასკვნითი სიტყვა: მხარეების ფინალური პოზიციები...' : 'Closing Statements: Final Persuasive Arguments...'
+            });
+
+            let proClosingCtx = '';
+            if (this.userInjections.length > 0) {
+                const latest = this.userInjections.shift();
+                proClosingCtx = isKa
+                    ? `\n\n[მაყურებლის / მომხმარებლის კითხვა-ჩარევა]: "${latest}"\n(გაითვალისწინეთ დასკვნით სიტყვაში!)`
+                    : `\n\n[Audience / User Question]: "${latest}"\n(Address this in your closing statement!)`;
+            }
+
+            const proClosingPrompt = ModePrompts.getDebateClosingPrompt({
+                topic,
+                position: 'PRO',
+                role: proRole,
+                lang
+            });
+            await this._executeTurn({
+                modelId: effectivePro.modelId,
+                speakerName: proName,
+                position: 'PRO',
+                role: proRole,
+                stage: 'closing',
+                prompt: proClosingPrompt,
+                userPrompt: (isKa
+                    ? `წარმოადგინეთ თქვენი დასკვნითი სიტყვა (Closing Statement) თემაზე: "${topic}".`
+                    : `Deliver your closing statement on: "${topic}".`) + proClosingCtx,
+                webSearch: false,
+                onTurnStart,
+                onTurnChunk,
+                onTurnThinking,
+                onTurnDone
+            });
+
+            if (this.isCancelled) return null;
+
+            let conClosingCtx = '';
+            if (this.userInjections.length > 0) {
+                const latest = this.userInjections.shift();
+                conClosingCtx = isKa
+                    ? `\n\n[მაყურებლის / მომხმარებლის კითხვა-ჩარევა]: "${latest}"\n(გაითვალისწინეთ დასკვნით სიტყვაში!)`
+                    : `\n\n[Audience / User Question]: "${latest}"\n(Address this in your closing statement!)`;
+            }
+
+            const conClosingPrompt = ModePrompts.getDebateClosingPrompt({
+                topic,
+                position: 'CON',
+                role: conRole,
+                lang
+            });
+            await this._executeTurn({
+                modelId: effectiveCon.modelId,
+                speakerName: conName,
+                position: 'CON',
+                role: conRole,
+                stage: 'closing',
+                prompt: conClosingPrompt,
+                userPrompt: (isKa
+                    ? `წარმოადგინეთ თქვენი დასკვნითი სიტყვა (Closing Statement) თემაზე: "${topic}".`
+                    : `Deliver your closing statement on: "${topic}".`) + conClosingCtx,
+                webSearch: false,
+                onTurnStart,
+                onTurnChunk,
+                onTurnThinking,
+                onTurnDone
+            });
+
+            if (this.isCancelled) return null;
 
             // ==========================================
             // PHASE FINAL: HOST FINAL SUMMARY & VERDICT
@@ -463,6 +572,7 @@ export class DebateEngine {
                 speakerName: hostName,
                 position: 'HOST',
                 role: hostRole,
+                stage: 'summary',
                 prompt: summaryPrompt,
                 userPrompt: isKa 
                     ? `შეაჯამეთ დებატები თემაზე: "${topic}". გააანალიზეთ ორივე მხარის არგუმენტები და გააკეთეთ მიუკერძოებელი სინთეზი.` 
@@ -473,6 +583,8 @@ export class DebateEngine {
                 onTurnThinking,
                 onTurnDone
             });
+
+            if (this.isCancelled || !hostSummary) return null;
 
             this.state.phase = 'completed';
             onPhaseChange({
@@ -488,6 +600,8 @@ export class DebateEngine {
                 rounds,
                 transcript: this.transcript,
                 summary: hostSummary?.content || '',
+                promptTokens: this.state.totalPromptTokens,
+                completionTokens: this.state.totalCompletionTokens,
                 totalTokens: this.state.totalTokens,
                 totalCostUsd: this.state.totalCostUsd,
                 durationMs: Date.now() - startTime
@@ -500,6 +614,11 @@ export class DebateEngine {
             console.error('[DebateEngine] Critical debate error:', err);
             onError(err);
             throw err;
+        } finally {
+            this.isRunning = false;
+            this._pauseAfterTurn = false;
+            this.pauseResolver = null;
+            this.stepResolver = null;
         }
     }
 }

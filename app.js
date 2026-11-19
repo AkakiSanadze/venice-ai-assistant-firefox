@@ -53,8 +53,6 @@ class VeniceAssistantApp {
             langBtn.onclick = async () => {
                 const nextLang = getLanguage() === 'ka' ? 'en' : 'ka';
                 await setLanguage(nextLang);
-                updateLangBtn(nextLang);
-                await this.updatePriceAlertBanner();
             };
         }
 
@@ -194,8 +192,8 @@ class VeniceAssistantApp {
                     this.settingsModal?.open();
                 }
             },
-            onManagePrompts: () => {
-                this.promptModal.open();
+            onManagePrompts: (options) => {
+                this.promptModal.open(options);
             },
             onOpenImageStudio: (prompt) => {
                 this.imageModal.open(prompt || '');
@@ -232,7 +230,7 @@ class VeniceAssistantApp {
                     this.settingsModal?.open();
                 }
             },
-            onExportChat: (format) => this.chat.exportChat(format),
+            onExportChat: (format) => this.chat.exportCurrentChat(format),
             onSummarizePage: () => {
                 this.chat.messageInput.value = t('prompts.slashSummary');
                 this.chat.handleSend();
@@ -264,8 +262,8 @@ class VeniceAssistantApp {
         veniceAPI.fetchModels().then(async () => {
             this.chat.updateModelUI();
             this.chat.renderQuickFavorites();
-            // Perform passive price check against stored baseline on sidebar open
-            await runPriceCheck({ source: 'sidebar_open' });
+            // Perform passive price check using already-fetched modelRegistry (avoids duplicate HTTP fetch)
+            await runPriceCheck({ source: 'sidebar_open', useRegistry: true });
             await this.updatePriceAlertBanner();
         }).catch(err => {
             console.log('[App] Background model fetch:', err.message);

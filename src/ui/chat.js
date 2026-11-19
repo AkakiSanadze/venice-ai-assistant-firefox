@@ -12,15 +12,15 @@ import { PageReader } from '../context/page-reader.js';
 import { DocumentReader } from '../context/document-reader.js';
 import { Markdown } from './markdown.js';
 import { createIcon, getBrandLogo } from './icons.js';
-import { estimateTokens, calculateCost, calculateCostBreakdown, formatTokens, formatCost, formatSpeed, formatDuration } from '../utils/tokens.js';
+import { estimateTokens, calculateCostBreakdown, formatTokens, formatCost, formatSpeed, formatDuration } from '../utils/tokens.js';
 import { PromptStorage } from '../storage/prompts.js';
 import { ChainRunner, getWorkflows } from '../workflows/chain-runner.js';
 import { runAgentTask } from '../agent/agent-engine.js';
 import { ttsPlayer } from './tts-player.js';
-import { t, getLanguage, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
+import { t, getLanguage, subscribeLanguage } from '../i18n/translations.js';
 import { CouncilEngine } from '../modes/council-engine.js';
 import { DebateEngine } from '../modes/debate-engine.js';
-import { COUNCIL_PRESETS, DEBATE_PRESETS, getCouncilPreset, getDebatePreset } from '../modes/presets.js';
+import { getCouncilPreset, getDebatePreset } from '../modes/presets.js';
 
 export const SUPPORTED_VOICE_LANGUAGES = [
     { code: 'ka-GE', label: 'KA', name: 'ქართული', flag: '🇬🇪', placeholder: 'გისმენთ... ისაუბრეთ ქართულად' },
@@ -338,10 +338,19 @@ export class ChatController {
                         if (this.debateEngine) {
                             if (this.debateEngine.isPaused) {
                                 this.debateEngine.resume();
-                                sessionBtn.textContent = '⏸️ Pause';
+                                sessionBtn.textContent = `⏸️ ${t('modes.pause')}`;
                             } else {
                                 this.debateEngine.pause();
-                                sessionBtn.textContent = '▶️ Resume';
+                                sessionBtn.textContent = `▶️ ${t('modes.resume')}`;
+                            }
+                        }
+                    } else if (action === 'step-debate') {
+                        if (this.debateEngine) {
+                            this.debateEngine.step();
+                            const controlsWrap = sessionBtn.closest('.session-inline-controls');
+                            const pauseBtn = controlsWrap?.querySelector('[data-action="pause-debate"]');
+                            if (pauseBtn) {
+                                pauseBtn.textContent = `▶️ ${t('modes.resume')}`;
                             }
                         }
                     } else if (action === 'stop-debate' || action === 'stop-council') {
@@ -516,13 +525,6 @@ export class ChatController {
                 return;
             }
 
-            // Alt/Option + M (or Cmd/Ctrl + M fallback): Toggle Model Selector
-            if ((isAlt && keyLower === 'm') || (isMetaOrCtrl && keyLower === 'm')) {
-                e.preventDefault();
-                if (this.onModelClick) this.onModelClick(this.currentModelId);
-                return;
-            }
-
             // Alt/Option + S (or Cmd/Ctrl + Shift + S fallback): Capture Tab Screenshot
             if ((isAlt && keyLower === 's') || (isMetaOrCtrl && e.shiftKey && keyLower === 's')) {
                 e.preventDefault();
@@ -566,7 +568,7 @@ export class ChatController {
             }
 
             // Escape key dismisses menus, popovers, and aborts generation
-            if (e.key === 'Escape') {
+            if (e.key === 'Escape' && !e.defaultPrevented) {
                 if (this.isGenerating || this.isProcessing) {
                     this.stopGeneration();
                 }
@@ -666,8 +668,8 @@ export class ChatController {
         }
 
         // Scrolling message container dismisses floating slash menu
-        if (this.messagesContainer) {
-            this.messagesContainer.addEventListener('scroll', () => {
+        if (this.chatContainer) {
+            this.chatContainer.addEventListener('scroll', () => {
                 if (this.slashMenu && !this.slashMenu.classList.contains('hidden')) {
                     this.slashMenu.classList.add('hidden');
                 }
@@ -850,6 +852,7 @@ export class ChatController {
         subscribeLanguage(() => {
             this.renderMessages();
             this.renderQuickFavorites();
+            this.renderPromptButtons();
             this.updateContextBar();
             this.updateWebSearchUI();
             this.updateIncognitoUI(this.isIncognito);
@@ -1666,6 +1669,61 @@ export class ChatController {
         this.bindMessageActionEvents();
     }
 
+    renderWorkflowHTML(wfData) {
+        if (!wfData) return '';
+        const phases = Array.isArray(wfData.phases) ? wfData.phases : [];
+        const phaseWord = Markdown.escape(wfData.phaseWord || 'Phase');
+        const renderPhaseHeading = (prefix, idx, title) => {
+            const cleanTitle = (title || '').replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '');
+            return `<h4>${prefix} ${phaseWord} ${idx + 1}: ${Markdown.escape(cleanTitle)}</h4>`;
+        };
+
+        if (wfData.isCompleted && wfData.finalPhase) {
+            const innerHtml = phases.map((p, idx) =>
+                renderPhaseHeading('✅', idx, p.title) + Markdown.render(p.content || '', p.citations || [])
+            ).join('<hr>');
+            return `
+                <details class="workflow-steps-accordion">
+                    <summary class="workflow-steps-summary"><span class="workflow-summary-icon">🔬</span><span class="workflow-summary-title">${Markdown.escape(wfData.accordionTitle || '')}</span><span class="workflow-summary-badge">${Markdown.escape(wfData.badgeText || '')}</span><span class="workflow-summary-chevron">${createIcon('chevronDown', 14)}</span></summary>
+                    <div class="workflow-steps-body">${innerHtml}</div>
+                </details>
+                <h3>📋 ${Markdown.escape(wfData.workflowName || '')}</h3>
+                ${Markdown.render(wfData.finalPhase.content || '', wfData.finalPhase.citations || [])}
+            `;
+        }
+
+        if (wfData.activePhase) {
+            if (wfData.accordionTitle && phases.length > 0) {
+                const innerHtml = phases.map((p, idx) =>
+                    renderPhaseHeading('✅', idx, p.title) + Markdown.render(p.content || '', p.citations || [])
+                ).join('<hr>');
+                return `
+                    <details class="workflow-steps-accordion">
+                        <summary class="workflow-steps-summary"><span class="workflow-summary-icon">🔬</span><span class="workflow-summary-title">${Markdown.escape(wfData.accordionTitle)}</span><span class="workflow-summary-badge">${Markdown.escape(wfData.badgeText || '')}</span><span class="workflow-summary-chevron">${createIcon('chevronDown', 14)}</span></summary>
+                        <div class="workflow-steps-body">${innerHtml}</div>
+                    </details>
+                    <h3>📋 ${Markdown.escape(wfData.workflowName || '')}</h3>
+                    ${renderPhaseHeading('⏳', wfData.activePhase.index, wfData.activePhase.title)}
+                    ${Markdown.render(wfData.activePhase.content || '')}
+                `;
+            }
+            const completedHtml = phases.map((p, idx) =>
+                renderPhaseHeading('✅', idx, p.title) + Markdown.render(p.content || '', p.citations || []) + '<hr>'
+            ).join('');
+            return `
+                <h3>⛓️ ${Markdown.escape(wfData.workflowName || '')}</h3>
+                ${completedHtml}
+                ${renderPhaseHeading('⏳', wfData.activePhase.index, wfData.activePhase.title)}
+                ${Markdown.render(wfData.activePhase.content || '')}
+            `;
+        }
+
+        const allHtml = phases.map((p, idx) =>
+            renderPhaseHeading('✅', idx, p.title) + Markdown.render(p.content || '', p.citations || [])
+        ).join('<hr>');
+        return `<h3>⛓️ ${Markdown.escape(wfData.workflowName || '')}</h3>${allHtml}`;
+    }
+
     renderMessageHTML(msg, index) {
         const isUser = msg.role === 'user';
 
@@ -1823,7 +1881,8 @@ export class ChatController {
             }
 
             const cleanContent = this.cleanSuggestionsFromText(msg.content);
-            const markdownHtml = cleanContent ? Markdown.render(cleanContent, msg.citations) : statusHtml;
+            const workflowHtml = msg.workflowData ? this.renderWorkflowHTML(msg.workflowData) : '';
+            const markdownHtml = workflowHtml || (cleanContent ? Markdown.render(cleanContent, msg.citations) : statusHtml);
             const sourcesHtml = (msg.citations && msg.citations.length > 0) ? Markdown.renderSourcesBlock(msg.citations) : '';
             bodyHtml = agentHtml + markdownHtml + sourcesHtml;
         }
@@ -2212,7 +2271,7 @@ export class ChatController {
                     if (activeDebateMsg && activeDebateMsg.debateData) {
                         const tIdx = activeDebateMsg.debateData.turns.length;
                         activeDebateMsg.debateData.turns.push({
-                            round: this.debateEngine.currentRound || 1,
+                            round: this.debateEngine.state?.currentRound || 1,
                             phase: 'intervention',
                             speaker: isKa ? 'თქვენ (ჩარევა)' : 'You (Intervention)',
                             position: 'INTERVENTION',
@@ -2273,7 +2332,7 @@ export class ChatController {
         }
 
         // Check for /factcheck command
-        if (rawInput === '/factcheck' || rawInput.startsWith('/factcheck ') || rawInput.startsWith('/factcheck')) {
+        if (rawInput === '/factcheck' || rawInput.startsWith('/factcheck ')) {
             if (this.slashMenu) this.slashMenu.classList.add('hidden');
             const customQuery = rawInput.replace(/^\/factcheck\s*/i, '').trim();
             this.messageInput.value = '';
@@ -2285,7 +2344,7 @@ export class ChatController {
         }
 
         // Check for Autonomous Agent Mode (/agent command or Agent Mode active)
-        if (this.isAgentMode || rawInput === '/agent' || rawInput.startsWith('/agent ') || rawInput.startsWith('/agent')) {
+        if (this.isAgentMode || rawInput === '/agent' || rawInput.startsWith('/agent ')) {
             if (this.slashMenu) this.slashMenu.classList.add('hidden');
             const agentPrompt = rawInput.replace(/^\/agent\s*/i, '').trim();
             this.isProcessing = false;
@@ -2294,7 +2353,7 @@ export class ChatController {
         }
 
         // Check for Council Mode or /council command
-        if (this.chatMode === 'council' || rawInput === '/council' || rawInput.startsWith('/council ') || rawInput.startsWith('/council')) {
+        if (this.chatMode === 'council' || rawInput === '/council' || rawInput.startsWith('/council ')) {
             if (this.slashMenu) this.slashMenu.classList.add('hidden');
             const councilTopic = rawInput.replace(/^\/council\s*/i, '').trim();
             this.messageInput.value = '';
@@ -2305,7 +2364,7 @@ export class ChatController {
         }
 
         // Check for Debate Mode or /debate command
-        if (this.chatMode === 'debate' || rawInput === '/debate' || rawInput.startsWith('/debate ') || rawInput.startsWith('/debate')) {
+        if (this.chatMode === 'debate' || rawInput === '/debate' || rawInput.startsWith('/debate ')) {
             if (this.slashMenu) this.slashMenu.classList.add('hidden');
             const debateTopic = rawInput.replace(/^\/debate\s*/i, '').trim();
             this.messageInput.value = '';
@@ -2316,7 +2375,7 @@ export class ChatController {
         }
 
         // Check for /incognito command
-        if (rawInput === '/incognito' || rawInput.startsWith('/incognito')) {
+        if (rawInput === '/incognito' || rawInput.startsWith('/incognito ')) {
             if (this.slashMenu) this.slashMenu.classList.add('hidden');
             this.messageInput.value = '';
             this.messageInput.style.height = 'auto';
@@ -2325,7 +2384,7 @@ export class ChatController {
             return;
         }
 
-        const userPrompt = rawInput;
+        let userPrompt = rawInput;
         const attachedFilesCopy = [...this.attachedFiles];
         const attachedImages = attachedFilesCopy.filter(f => f.type === 'image' && f.dataUrl);
 
@@ -3062,9 +3121,6 @@ You must critically evaluate and verify all factual claims in this request again
                         this.renderContextBar();
                     }
                 } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'twitter') {
-                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'twitter') {
-                        updateStatus(t('status.analyzingTwitter') || t('status.analyzingPage'));
-                    }
                     const twContext = await PageReader.extractContext();
                     if (twContext && twContext.available) {
                         this.pageContext = twContext;
@@ -3072,9 +3128,6 @@ You must critically evaluate and verify all factual claims in this request again
                         this.renderContextBar();
                     }
                 } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'tiktok') {
-                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'tiktok') {
-                        updateStatus(t('status.analyzingTikTok') || t('status.analyzingPage'));
-                    }
                     const ttContext = await PageReader.extractContext();
                     if (ttContext && ttContext.available) {
                         this.pageContext = ttContext;
@@ -3082,9 +3135,6 @@ You must critically evaluate and verify all factual claims in this request again
                         this.renderContextBar();
                     }
                 } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'facebook') {
-                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'facebook') {
-                        updateStatus(t('status.analyzingFacebook') || t('status.analyzingPage'));
-                    }
                     const fbContext = await PageReader.extractContext();
                     if (fbContext && fbContext.available) {
                         this.pageContext = fbContext;
@@ -3328,9 +3378,8 @@ You must critically evaluate and verify all factual claims in this request again
             this.updateActionButtons(false);
             delete assistantMsg.statusText;
 
-            // Render complete card including metrics bar and bind actions
+            // Render complete card including metrics bar (renderMessages already binds action events)
             this.renderMessages();
-            this.bindMessageActionEvents();
 
             if (!this.isIncognito) {
                 await db.saveConversation(this.currentConversation).catch(() => {});
@@ -3433,6 +3482,20 @@ You must critically evaluate and verify all factual claims in this request again
         const lastUser = this.currentConversation.messages[this.currentConversation.messages.length - 1];
         if (lastUser && lastUser.role === 'user') {
             this.messageInput.value = lastUser.content;
+            if (Array.isArray(lastUser.images) && lastUser.images.length > 0) {
+                const existingUrls = new Set(this.attachedFiles.map(f => f.dataUrl).filter(Boolean));
+                for (const img of lastUser.images) {
+                    const dataUrl = img?.dataUrl || img?.url || (typeof img === 'string' ? img : null);
+                    if (dataUrl && !existingUrls.has(dataUrl)) {
+                        this.attachedFiles.push({
+                            type: 'image',
+                            name: img?.name || 'image.png',
+                            dataUrl
+                        });
+                    }
+                }
+                this.renderContextBar();
+            }
             this.currentConversation.messages.pop(); // pop user message too, handleSend re-adds it
             await this.handleSend();
         }
@@ -3540,13 +3603,24 @@ You must critically evaluate and verify all factual claims in this request again
 
         const prompts = await PromptStorage.getAll();
         this.promptButtonsContainer.innerHTML = '';
+        if (this.promptToolbarContainer) this.promptToolbarContainer.classList.remove('hidden');
 
         if (!prompts || prompts.length === 0) {
-            if (this.promptToolbarContainer) this.promptToolbarContainer.classList.add('hidden');
+            const addBtn = document.createElement('button');
+            addBtn.type = 'button';
+            addBtn.className = 'prompt-pill prompt-pill-add';
+            if (this.isGenerating || this.isProcessing) {
+                addBtn.classList.add('disabled');
+            }
+            addBtn.innerHTML = `${createIcon('plus', 12)}<span>${t('promptsToolbar.addPrompt')}</span>`;
+            addBtn.title = t('promptsToolbar.addPromptTitle');
+            addBtn.setAttribute('aria-label', t('promptsToolbar.addPrompt'));
+            addBtn.onclick = () => {
+                if (this.onManagePrompts) this.onManagePrompts({ openAddForm: true });
+            };
+            this.promptButtonsContainer.appendChild(addBtn);
             return;
         }
-
-        if (this.promptToolbarContainer) this.promptToolbarContainer.classList.remove('hidden');
 
         prompts.forEach(prompt => {
             const btn = document.createElement('button');
@@ -3696,7 +3770,7 @@ You must critically evaluate and verify all factual claims in this request again
         }
     }
 
-    showToast(msg, type = 'info') {
+    showToast(msg, type = 'info', duration = 4000) {
         const existing = document.querySelector('.toast');
         if (existing) existing.remove();
 
@@ -3708,7 +3782,7 @@ You must critically evaluate and verify all factual claims in this request again
         setTimeout(() => {
             toast.classList.remove('show');
             setTimeout(() => toast.remove(), 300);
-        }, 4000);
+        }, duration);
     }
 
     /**
@@ -3837,7 +3911,7 @@ You must critically evaluate and verify all factual claims in this request again
         if (!this.autoTTSBtn) return;
         if (this.autoReadTTS) {
             this.autoTTSBtn.classList.add('is-active');
-            this.autoTTSBtn.title = 'ავტომატური გახმოვანება (Auto-Read TTS) — ჩართულია (დააჭირეთ გამოსართავად)';
+            this.autoTTSBtn.title = t('input.autoTTSOn') || 'Auto-Read TTS — On';
             this.autoTTSBtn.innerHTML = `
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
@@ -3847,7 +3921,7 @@ You must critically evaluate and verify all factual claims in this request again
             `;
         } else {
             this.autoTTSBtn.classList.remove('is-active');
-            this.autoTTSBtn.title = 'ავტომატური გახმოვანება (Auto-Read TTS) — გამორთულია (დააჭირეთ ჩასართავად)';
+            this.autoTTSBtn.title = t('input.autoTTSOff') || 'Auto-Read TTS — Off';
             this.autoTTSBtn.innerHTML = `
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
@@ -4028,7 +4102,17 @@ You must critically evaluate and verify all factual claims in this request again
     stopVoiceInput() {
         this.isRecordingVoice = false;
         this.voiceBtn?.classList.remove('is-recording');
-        this.messageInput.placeholder = 'Ask anything, type / for commands, or drop files...';
+        if (this.chatMode === 'council') {
+            this.messageInput.placeholder = t('modes.councilPlaceholder') || '🏛️ [AI Council] Present a complex issue...';
+        } else if (this.chatMode === 'debate') {
+            this.messageInput.placeholder = t('modes.debatePlaceholder') || '⚔️ [AI Debate] State a proposition or topic...';
+        } else if (this.isAgentMode) {
+            this.messageInput.placeholder = t('input.agentPlaceholder') || '🤖 Give me a research or analysis task...';
+        } else if (this.isIncognito) {
+            this.messageInput.placeholder = t('input.incognitoPlaceholder');
+        } else {
+            this.messageInput.placeholder = t('input.placeholder');
+        }
     }
 
     async exportCurrentChat(format) {
@@ -4229,6 +4313,8 @@ You must critically evaluate and verify all factual claims in this request again
                     contextParts.push(`--- Attached File (${f.name}) ---\n${f.text}`);
                 }
             }
+            this.attachedFiles = [];
+            this.renderContextBar();
         }
 
         let fullInputForChain = cleanInput;
@@ -4308,43 +4394,32 @@ You must critically evaluate and verify all factual claims in this request again
                     activePhaseContent = fullContent;
 
                     const isFinalStep = stepIndex === totalSteps - 1;
-                    let combinedMarkdown = '';
+                    let combinedMarkdown = `### ⛓️ ${activeWorkflow.name}\n\n`;
+                    completedPhases.forEach((p, idx) => {
+                        combinedMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n---\n\n`;
+                    });
+                    combinedMarkdown += `#### ⏳ ${phaseWord} ${stepIndex + 1}: ${step.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${activePhaseContent}`;
 
-                    if (isFinalStep && completedPhases.length > 0) {
-                        const accordionTitle = isKa
-                            ? `კვლევისა და ლაივ ვებ-გადამოწმების ლოგი (${completedPhases.length} ეტაპი)`
-                            : `Research & Live Web Verification Log (${completedPhases.length} Phases)`;
-                        const badgeText = isKa ? 'გადამოწმებული' : 'Verified';
-
-                        combinedMarkdown += `<details class="workflow-steps-accordion">\n`;
-                        combinedMarkdown += `<summary class="workflow-steps-summary"><span class="workflow-summary-icon">🔬</span><span class="workflow-summary-title">${accordionTitle}</span><span class="workflow-summary-badge">${badgeText}</span><span class="workflow-summary-chevron">${createIcon('chevronDown', 14)}</span></summary>\n`;
-                        combinedMarkdown += `<div class="workflow-steps-body">\n\n`;
-
-                        completedPhases.forEach((p, idx) => {
-                            combinedMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n`;
-                            if (idx < completedPhases.length - 1) {
-                                combinedMarkdown += `---\n\n`;
-                            }
-                        });
-
-                        combinedMarkdown += `</div>\n</details>\n\n`;
-                        combinedMarkdown += `### 📋 ${activeWorkflow.name}\n\n`;
-                        combinedMarkdown += `#### ⏳ ${phaseWord} ${stepIndex + 1}: ${step.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${activePhaseContent}`;
-                    } else {
-                        combinedMarkdown += `### ⛓️ ${activeWorkflow.name}\n\n`;
-                        completedPhases.forEach((p, idx) => {
-                            combinedMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n---\n\n`;
-                        });
-                        combinedMarkdown += `#### ⏳ ${phaseWord} ${stepIndex + 1}: ${step.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${activePhaseContent}`;
-                    }
-
+                    assistantMsg.workflowData = {
+                        workflowName: activeWorkflow.name,
+                        phaseWord,
+                        phases: [...completedPhases],
+                        activePhase: { index: stepIndex, title: step.title, content: activePhaseContent },
+                        accordionTitle: (isFinalStep && completedPhases.length > 0)
+                            ? (isKa
+                                ? `კვლევისა და ლაივ ვებ-გადამოწმების ლოგი (${completedPhases.length} ეტაპი)`
+                                : `Research & Live Web Verification Log (${completedPhases.length} Phases)`)
+                            : '',
+                        badgeText: isKa ? 'გადამოწმებული' : 'Verified',
+                        isCompleted: false
+                    };
                     assistantMsg.content = combinedMarkdown;
                     delete assistantMsg.statusText;
 
                     const assistantEl = getAssistantEl();
                     const bodyEl = assistantEl?.querySelector('.message-body');
                     if (bodyEl) {
-                        bodyEl.innerHTML = Markdown.render(combinedMarkdown);
+                        bodyEl.innerHTML = this.renderWorkflowHTML(assistantMsg.workflowData);
                         this.scrollToBottom();
                     }
                 },
@@ -4379,28 +4454,37 @@ You must critically evaluate and verify all factual claims in this request again
                         const intermediatePhases = completedPhases.slice(0, -1);
                         const finalPhase = completedPhases[completedPhases.length - 1];
 
-                        const accordionTitle = isKa
-                            ? `კვლევისა და ლაივ ვებ-გადამოწმების ლოგი (${intermediatePhases.length} ეტაპი)`
-                            : `Research & Live Web Verification Log (${intermediatePhases.length} Phases)`;
-                        const badgeText = isKa ? 'დასრულებული' : 'Completed';
+                        assistantMsg.workflowData = {
+                            workflowName: activeWorkflow.name,
+                            phaseWord,
+                            phases: intermediatePhases,
+                            finalPhase,
+                            accordionTitle: isKa
+                                ? `კვლევისა და ლაივ ვებ-გადამოწმების ლოგი (${intermediatePhases.length} ეტაპი)`
+                                : `Research & Live Web Verification Log (${intermediatePhases.length} Phases)`,
+                            badgeText: isKa ? 'დასრულებული' : 'Completed',
+                            isCompleted: true
+                        };
 
-                        let finalMarkdown = `<details class="workflow-steps-accordion">\n`;
-                        finalMarkdown += `<summary class="workflow-steps-summary"><span class="workflow-summary-icon">🔬</span><span class="workflow-summary-title">${accordionTitle}</span><span class="workflow-summary-badge">${badgeText}</span><span class="workflow-summary-chevron">${createIcon('chevronDown', 14)}</span></summary>\n`;
-                        finalMarkdown += `<div class="workflow-steps-body">\n\n`;
-
+                        let finalMarkdown = '';
                         intermediatePhases.forEach((p, idx) => {
-                            finalMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n`;
-                            if (idx < intermediatePhases.length - 1) {
-                                finalMarkdown += `---\n\n`;
-                            }
+                            finalMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n---\n\n`;
                         });
-
-                        finalMarkdown += `</div>\n</details>\n\n`;
                         finalMarkdown += `### 📋 ${activeWorkflow.name}\n\n${finalPhase.content}`;
 
                         assistantMsg.content = finalMarkdown;
                         assistantMsg.ttsContent = finalPhase.content;
                     } else {
+                        assistantMsg.workflowData = {
+                            workflowName: activeWorkflow.name,
+                            phaseWord,
+                            phases: [...completedPhases],
+                            finalPhase: null,
+                            accordionTitle: '',
+                            badgeText: isKa ? 'დასრულებული' : 'Completed',
+                            isCompleted: true
+                        };
+
                         let finalMarkdown = `### ⛓️ ${activeWorkflow.name}\n\n`;
                         completedPhases.forEach((p, idx) => {
                             finalMarkdown += `#### ✅ ${phaseWord} ${idx + 1}: ${p.title.replace(/^(Phase|ეტაპი)\s*\d+:\s*/, '')}\n\n${p.content}\n\n`;
@@ -4489,7 +4573,6 @@ You must critically evaluate and verify all factual claims in this request again
             this.updateActionButtons(false);
             delete assistantMsg.statusText;
             this.renderMessages();
-            this.bindMessageActionEvents();
             if (!this.isIncognito) {
                 await db.saveConversation(this.currentConversation);
             }
@@ -4637,9 +4720,6 @@ You must critically evaluate and verify all factual claims in this request again
                         this.renderContextBar();
                     }
                 } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'twitter') {
-                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'twitter') {
-                        updateStatus(t('status.analyzingTwitter') || t('status.analyzingPage'));
-                    }
                     const twContext = await PageReader.extractContext();
                     if (twContext && twContext.available) {
                         this.pageContext = twContext;
@@ -4647,9 +4727,6 @@ You must critically evaluate and verify all factual claims in this request again
                         this.renderContextBar();
                     }
                 } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'tiktok') {
-                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'tiktok') {
-                        updateStatus(t('status.analyzingTikTok') || t('status.analyzingPage'));
-                    }
                     const ttContext = await PageReader.extractContext();
                     if (ttContext && ttContext.available) {
                         this.pageContext = ttContext;
@@ -4657,9 +4734,6 @@ You must critically evaluate and verify all factual claims in this request again
                         this.renderContextBar();
                     }
                 } else if (activeTab && PageReader.detectPageType(activeTab.url) === 'facebook') {
-                    if (!this.pageContext || this.pageContext.tabId !== activeTab.id || this.pageContext.type !== 'facebook') {
-                        updateStatus(t('status.analyzingFacebook') || t('status.analyzingPage'));
-                    }
                     const fbContext = await PageReader.extractContext();
                     if (fbContext && fbContext.available) {
                         this.pageContext = fbContext;
@@ -4690,14 +4764,6 @@ You must critically evaluate and verify all factual claims in this request again
             for (const f of this.attachedFiles) {
                 if (f.text) {
                     contextText += `[Attached File: ${f.name}]\n${f.text.slice(0, 15000)}\n\n`;
-                }
-            }
-        }
-
-        if (this.multiTabContexts && this.multiTabContexts.length > 0) {
-            for (const mt of this.multiTabContexts) {
-                if (mt.content) {
-                    contextText += `[Attached Tab: ${mt.title || ''} (${mt.url || ''})]\n${mt.content.slice(0, 15000)}\n\n`;
                 }
             }
         }
@@ -4775,6 +4841,10 @@ You must critically evaluate and verify all factual claims in this request again
             councilMsg.statusText = status;
             this._updateCouncilDOMStatus(councilMsg, status);
         });
+        if (this.attachedFiles.length > 0) {
+            this.attachedFiles = [];
+            this.renderContextBar();
+        }
 
         try {
             const sessionResult = await this.councilEngine.runSession({
@@ -4858,13 +4928,17 @@ You must critically evaluate and verify all factual claims in this request again
 
             if (sessionResult) {
                 delete councilMsg.statusText;
+                const promptTokens = sessionResult.promptTokens ?? Math.round(sessionResult.totalTokens * 0.4);
+                const completionTokens = sessionResult.completionTokens ?? Math.max(0, sessionResult.totalTokens - promptTokens);
+                const durationSec = Math.max(0.1, (sessionResult.durationMs || 1000) / 1000);
+                const speed = completionTokens > 0 ? Math.round(completionTokens / durationSec) : 0;
                 councilMsg.metrics = {
                     totalTokens: sessionResult.totalTokens,
-                    promptTokens: Math.round(sessionResult.totalTokens * 0.4),
-                    completionTokens: Math.round(sessionResult.totalTokens * 0.6),
+                    promptTokens,
+                    completionTokens,
                     cost: sessionResult.totalCostUsd,
                     tokenCost: sessionResult.totalCostUsd,
-                    speed: 45,
+                    speed,
                     durationMs: sessionResult.durationMs
                 };
             }
@@ -4940,6 +5014,10 @@ You must critically evaluate and verify all factual claims in this request again
             debateMsg.statusText = status;
             this._updateDebateDOMStatus(debateMsg, status);
         });
+        if (this.attachedFiles.length > 0) {
+            this.attachedFiles = [];
+            this.renderContextBar();
+        }
 
         let currentTurnIndex = -1;
 
@@ -5001,13 +5079,17 @@ You must critically evaluate and verify all factual claims in this request again
 
             if (sessionResult) {
                 debateMsg.content = sessionResult.summary;
+                const promptTokens = sessionResult.promptTokens ?? Math.round(sessionResult.totalTokens * 0.4);
+                const completionTokens = sessionResult.completionTokens ?? Math.max(0, sessionResult.totalTokens - promptTokens);
+                const durationSec = Math.max(0.1, (sessionResult.durationMs || 1000) / 1000);
+                const speed = completionTokens > 0 ? Math.round(completionTokens / durationSec) : 0;
                 debateMsg.metrics = {
                     totalTokens: sessionResult.totalTokens,
-                    promptTokens: Math.round(sessionResult.totalTokens * 0.4),
-                    completionTokens: Math.round(sessionResult.totalTokens * 0.6),
+                    promptTokens,
+                    completionTokens,
                     cost: sessionResult.totalCostUsd,
                     tokenCost: sessionResult.totalCostUsd,
-                    speed: 40,
+                    speed,
                     durationMs: sessionResult.durationMs
                 };
             }
@@ -5137,6 +5219,13 @@ You must critically evaluate and verify all factual claims in this request again
     _updateDebateTurnDOM(debateMsg, turnIndex) {
         const msgEl = this.chatContainer?.querySelector(`.debate-message[data-idx="${this.currentConversation.messages.indexOf(debateMsg)}"]`);
         if (!msgEl) return;
+        const pauseBtn = msgEl.querySelector('[data-action="pause-debate"]');
+        if (pauseBtn && this.debateEngine) {
+            pauseBtn.textContent = this.debateEngine.isPaused
+                ? `▶️ ${t('modes.resume')}`
+                : `⏸️ ${t('modes.pause')}`;
+        }
+
         const turn = debateMsg.debateData.turns[turnIndex];
         let cardEl = msgEl.querySelector(`.debate-turn-card[data-turn-idx="${turnIndex}"]`);
         if (!cardEl) {
@@ -5329,8 +5418,9 @@ You must critically evaluate and verify all factual claims in this request again
         const headerControlsHtml = isSessionActive ? `
             <div class="session-inline-controls">
                 <span class="session-live-status-pill" title="${this.escape(msg.statusText)}"><span class="status-spinner"></span> <span class="status-text">${this.escape(msg.statusText)}</span></span>
-                <button type="button" class="session-ctrl-btn" data-action="pause-debate" title="Pause / Resume">${isPaused ? '▶️ Resume' : '⏸️ Pause'}</button>
-                <button type="button" class="session-ctrl-btn btn-danger" data-action="stop-debate" title="Stop Debate">⏹️ Stop</button>
+                <button type="button" class="session-ctrl-btn" data-action="pause-debate" title="${t('modes.pause')} / ${t('modes.resume')}">${isPaused ? `▶️ ${t('modes.resume')}` : `⏸️ ${t('modes.pause')}`}</button>
+                <button type="button" class="session-ctrl-btn" data-action="step-debate" title="${t('modes.next')}">⏭️ ${t('modes.next')}</button>
+                <button type="button" class="session-ctrl-btn btn-danger" data-action="stop-debate" title="${t('modes.stop')}">⏹️ ${t('modes.stop')}</button>
             </div>
         ` : `<span class="session-rounds-badge">✅ ${isKa ? 'დასრულებულია' : 'Completed'}</span>`;
 

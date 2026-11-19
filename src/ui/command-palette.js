@@ -5,7 +5,7 @@
  * models, agent modes, workflows, and tools.
  */
 
-import { t, getLanguage } from '../i18n/translations.js';
+import { getLanguage } from '../i18n/translations.js';
 
 export class CommandPalette {
     constructor({
@@ -124,7 +124,7 @@ export class CommandPalette {
                 id: 'new_chat',
                 icon: '➕',
                 title: isKa ? 'ახალი ჩატი' : 'New Chat',
-                desc: isKa ? 'სუფთა საუბრის დაწყება (Ctrl+N)' : 'Start fresh conversation (Ctrl+N)',
+                desc: isKa ? 'სუფთა საუბრის დაწყება (Alt+N)' : 'Start fresh conversation (Alt+N)',
                 badge: 'Chat',
                 action: () => this.callbacks.onNewChat?.()
             },
@@ -148,7 +148,7 @@ export class CommandPalette {
                 id: 'open_image_studio',
                 icon: '🎨',
                 title: isKa ? 'სურათების სტუდია (Image Studio)' : 'Image Studio',
-                desc: isKa ? 'ხელოვნური ინტელექტით არტვორკების გენერაცია (Flux / Fluently)' : 'Generate AI imagery with Venice Studio',
+                desc: isKa ? 'ხელოვნური ინტელექტით სურათების გენერაცია (Venice Image Studio)' : 'Generate AI imagery with Venice Studio',
                 badge: 'Image',
                 action: () => this.callbacks.onOpenImageStudio?.()
             },
@@ -271,9 +271,10 @@ export class CommandPalette {
         if (!this.dom.results) return;
 
         if (this.filteredCommands.length === 0) {
+            const isKa = getLanguage() === 'ka';
             this.dom.results.innerHTML = `
                 <div class="command-palette-empty">
-                    <span>No commands matching your search</span>
+                    <span>${isKa ? 'შესაბამისი ბრძანება ვერ მოიძებნა' : 'No commands matching your search'}</span>
                 </div>
             `;
             return;

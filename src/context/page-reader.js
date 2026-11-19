@@ -1,5 +1,6 @@
 import { DocumentReader } from './document-reader.js';
 import { veniceAPI } from '../api/venice.js';
+import { estimateTokens } from '../utils/tokens.js';
 
 export const PageReader = {
     // Memory cache for extracted transcripts by YouTube video ID
@@ -8,6 +9,17 @@ export const PageReader = {
     pdfCache: new Map(),
     // In-flight extraction promises to prevent duplicate concurrent extractions
     inFlightExtractions: new Map(),
+
+    _setBoundedCache(map, key, val, max = 20) {
+        if (!map || !key) return;
+        if (map.has(key)) {
+            map.delete(key);
+        } else if (map.size >= max) {
+            const oldestKey = map.keys().next().value;
+            if (oldestKey !== undefined) map.delete(oldestKey);
+        }
+        map.set(key, val);
+    },
 
     /**
      * Helper to determine if a URL or Title represents a PDF file
@@ -168,8 +180,8 @@ export const PageReader = {
                 summary
             };
 
-            // Cache result for quick tab switching
-            this.pdfCache.set(tab.url, {
+            // Cache result for quick tab switching (LRU max 20)
+            this._setBoundedCache(this.pdfCache, tab.url, {
                 title: parsed.name,
                 content: parsed.text,
                 pages: parsed.pages,
@@ -312,6 +324,7 @@ export const PageReader = {
                 url,
                 content: cached.content,
                 transcript: cached.transcript,
+                comments: cached.comments || [],
                 tokenEstimate: cached.tokenEstimate,
                 hasTranscript: true,
                 summary: `📺 YouTube: ${this.truncate(cached.title || fallbackTitle, 35)} (~${this.formatTokens(cached.tokenEstimate)})`
@@ -349,14 +362,6 @@ export const PageReader = {
                                         if (!targetVid || window.ytInitialPlayerResponse.videoDetails?.videoId === targetVid) {
                                             playerRes = window.ytInitialPlayerResponse;
                                         }
-                                    }
-                                    if (!playerRes && window.ytplayermanger && typeof window.ytplayermanger.getCurrentVideo === 'function') {
-                                        try {
-                                            const mgrResp = window.ytplayermanger.getCurrentVideo();
-                                            if (mgrResp && (!targetVid || mgrResp.videoDetails?.videoId === targetVid)) {
-                                                playerRes = mgrResp;
-                                            }
-                                        } catch (_) {}
                                     }
 
                                     const videoTitle = playerRes?.videoDetails?.title || document.title || 'YouTube Video';
@@ -462,7 +467,7 @@ export const PageReader = {
                             const title = data.title || fallbackTitle;
                             const comments = await this.extractYouTubeComments(tabId);
                             const content = this.formatYouTubeContent(title, data.transcript, comments);
-                            const tokenEstimate = Math.ceil(content.length / 4);
+                            const tokenEstimate = estimateTokens(content);
                             const result = {
                                 available: true,
                                 tabId,
@@ -478,10 +483,11 @@ export const PageReader = {
                             };
 
                             if (videoId) {
-                                this.transcriptCache.set(videoId, {
+                                this._setBoundedCache(this.transcriptCache, videoId, {
                                     title,
                                     content,
                                     transcript: data.transcript,
+                                    comments,
                                     tokenEstimate,
                                     timestamp: Date.now()
                                 });
@@ -549,7 +555,7 @@ export const PageReader = {
                             const title = data.title || fallbackTitle;
                             const comments = await this.extractYouTubeComments(tabId);
                             const content = this.formatYouTubeContent(title, data.transcript, comments);
-                            const tokenEstimate = Math.ceil(content.length / 4);
+                            const tokenEstimate = estimateTokens(content);
                             const result = {
                                 available: true,
                                 tabId,
@@ -564,10 +570,11 @@ export const PageReader = {
                                 summary: `📺 YouTube: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
                             };
                             if (videoId) {
-                                this.transcriptCache.set(videoId, {
+                                this._setBoundedCache(this.transcriptCache, videoId, {
                                     title,
                                     content,
                                     transcript: data.transcript,
+                                    comments,
                                     tokenEstimate,
                                     timestamp: Date.now()
                                 });
@@ -711,7 +718,7 @@ export const PageReader = {
                             const title = data.title || fallbackTitle;
                             const comments = await this.extractYouTubeComments(tabId);
                             const content = this.formatYouTubeContent(title, data.transcript, comments);
-                            const tokenEstimate = Math.ceil(content.length / 4);
+                            const tokenEstimate = estimateTokens(content);
                             const result = {
                                 available: true,
                                 tabId,
@@ -726,7 +733,7 @@ export const PageReader = {
                                 summary: `📺 YouTube: ${this.truncate(title, 35)} (~${this.formatTokens(tokenEstimate)})`
                             };
                             if (videoId) {
-                                this.transcriptCache.set(videoId, {
+                                this._setBoundedCache(this.transcriptCache, videoId, {
                                     title,
                                     content,
                                     transcript: data.transcript,
@@ -753,7 +760,7 @@ export const PageReader = {
                             finalContent += `\n\n[Top Comments & Audience Reactions (${comments.length})]:\n` +
                                 comments.slice(0, 15).map((c, i) => `${i + 1}. ${c.author} (${c.likes} likes): "${c.text.slice(0, 300)}"`).join('\n');
                         }
-                        const tokenEstimate = Math.ceil(finalContent.length / 4);
+                        const tokenEstimate = estimateTokens(finalContent);
                         return {
                             available: true,
                             tabId,
@@ -831,7 +838,7 @@ export const PageReader = {
                     }
                 }
 
-                const tokenEstimate = Math.ceil(content.length / 4);
+                const tokenEstimate = estimateTokens(content);
                 const title = mainTweet.text ? this.truncate(mainTweet.text, 40) : (fallbackTitle || 'X/Twitter Post');
 
                 return {
@@ -858,7 +865,7 @@ export const PageReader = {
         try {
             const pageResp = await this.sendMessageToTab(tabId, { action: 'getPageContent' });
             if (pageResp && pageResp.content) {
-                const tokenEstimate = Math.ceil(pageResp.content.length / 4);
+                const tokenEstimate = estimateTokens(pageResp.content);
                 return {
                     available: true,
                     tabId,
@@ -971,7 +978,7 @@ export const PageReader = {
                         tt.comments.slice(0, 15).map((c, i) => `${i + 1}. ${c.author} (${c.likes} likes): "${c.text.slice(0, 300)}"`).join('\n');
                 }
 
-                const tokenEstimate = Math.ceil(content.length / 4);
+                const tokenEstimate = estimateTokens(content);
                 const title = tt.desc ? this.truncate(tt.desc, 40) : (fallbackTitle || 'TikTok Video');
 
                 return {
@@ -997,7 +1004,7 @@ export const PageReader = {
         try {
             const pageResp = await this.sendMessageToTab(tabId, { action: 'getPageContent' });
             if (pageResp && pageResp.content) {
-                const tokenEstimate = Math.ceil(pageResp.content.length / 4);
+                const tokenEstimate = estimateTokens(pageResp.content);
                 return {
                     available: true,
                     tabId,
@@ -1059,7 +1066,7 @@ export const PageReader = {
                     }
                 }
 
-                const tokenEstimate = Math.ceil(content.length / 4);
+                const tokenEstimate = estimateTokens(content);
                 const title = fb.text ? this.truncate(fb.text, 40) : (fallbackTitle || 'Facebook Post');
 
                 return {
@@ -1086,7 +1093,7 @@ export const PageReader = {
         try {
             const pageResp = await this.sendMessageToTab(tabId, { action: 'getPageContent' });
             if (pageResp && pageResp.content) {
-                const tokenEstimate = Math.ceil(pageResp.content.length / 4);
+                const tokenEstimate = estimateTokens(pageResp.content);
                 return {
                     available: true,
                     tabId,
@@ -1127,6 +1134,10 @@ export const PageReader = {
             throw new Error(`Failed to download ${platformName} video stream (${resp.status})`);
         }
         const blob = await resp.blob();
+        const MAX_WHISPER_BYTES = 25 * 1024 * 1024;
+        if (blob.size > MAX_WHISPER_BYTES) {
+            throw new Error(`${platformName} video stream exceeds 25 MB Whisper limit (${(blob.size / 1024 / 1024).toFixed(1)} MB)`);
+        }
 
         console.log(`[PageReader] Sending ${platformName} video blob to Venice ASR API, size:`, (blob.size / 1024 / 1024).toFixed(2), 'MB');
         const asrResult = await veniceAPI.transcribeAudio(blob, {
@@ -1199,8 +1210,7 @@ export const PageReader = {
         try {
             const response = await this.sendMessageToTab(tab.id, { action: 'getPageContent' });
             if (response && response.content) {
-                const charCount = response.content.length;
-                const tokenEstimate = Math.ceil(charCount / 4);
+                const tokenEstimate = estimateTokens(response.content);
 
                 return {
                     available: true,
@@ -1236,7 +1246,7 @@ export const PageReader = {
 
             if (results && results[0]?.result?.text) {
                 const data = results[0].result;
-                const tokenEstimate = Math.ceil(data.text.length / 4);
+                const tokenEstimate = estimateTokens(data.text);
                 return {
                     available: true,
                     tabId: tab.id,
@@ -1381,7 +1391,7 @@ export const PageReader = {
         try {
             const resp = await this.sendMessageToTab(tab.id, { action: 'getPageContent' });
             if (resp && resp.content) {
-                const tokenEstimate = Math.ceil(resp.content.length / 4);
+                const tokenEstimate = estimateTokens(resp.content);
                 return {
                     available: true,
                     tabId: tab.id,
@@ -1411,10 +1421,11 @@ export const PageReader = {
                     });
                     if (results && results[0]?.result?.text) {
                         const data = results[0].result;
-                        const tokenEstimate = Math.ceil(data.text.length / 4);
+                        const tokenEstimate = estimateTokens(data.text);
                         return {
                             available: true,
                             tabId: tab.id,
+                            type: 'webpage',
                             title: data.title || tab.title,
                             url: data.url || tab.url,
                             content: data.text,

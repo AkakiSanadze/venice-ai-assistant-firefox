@@ -7,7 +7,6 @@
 
 import { veniceAPI } from '../api/venice.js';
 import { Settings } from '../storage/settings.js';
-import { createIcon } from './icons.js';
 import { t, getLanguage, subscribeLanguage } from '../i18n/translations.js';
 
 export class BalanceWidget {

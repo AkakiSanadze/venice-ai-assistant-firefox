@@ -8,6 +8,7 @@
 
 import { modelRegistry } from './registry.js';
 import { Settings } from '../storage/settings.js';
+import { getLanguage } from '../i18n/translations.js';
 
 export class PriceMonitor {
     /**
@@ -165,12 +166,15 @@ export async function notifyPriceChanges(changes = [], quiet = false) {
     const enabled = await Settings.get('priceAlertsEnabled', true);
     if (!enabled) return;
 
+    const isKa = getLanguage() === 'ka';
     const favChanges = changes.filter(c => c.isFavorite);
-    const title = 'Venice AI: მოდელების ფასების ცვლილება';
+    const title = isKa ? 'Venice AI: მოდელების ფასების ცვლილება' : 'Venice AI: Model Price Changes';
     let body = '';
 
     if (favChanges.length > 0) {
-        body += `⭐ ${favChanges.length} რჩეული (Favorite) მოდელის ფასი შეიცვალა!\n`;
+        body += isKa
+            ? `⭐ ${favChanges.length} რჩეული (Favorite) მოდელის ფასი შეიცვალა!\n`
+            : `⭐ ${favChanges.length} favorite model(s) changed price!\n`;
         const favDetails = favChanges.slice(0, 2).map(c => {
             const f = c.fieldChanges[0];
             const arrow = f.diff < 0 ? '↓' : '↑';
@@ -178,10 +182,14 @@ export async function notifyPriceChanges(changes = [], quiet = false) {
         }).join('\n');
         body += favDetails;
         if (changes.length > favChanges.length) {
-            body += `\n+ კიდევ ${changes.length - favChanges.length} სხვა მოდელი.`;
+            body += isKa
+                ? `\n+ კიდევ ${changes.length - favChanges.length} სხვა მოდელი.`
+                : `\n+ ${changes.length - favChanges.length} more model(s).`;
         }
     } else {
-        body += `${changes.length} მოდელის ფასი განახლდა.\n`;
+        body += isKa
+            ? `${changes.length} მოდელის ფასი განახლდა.\n`
+            : `${changes.length} model price(s) updated.\n`;
         const details = changes.slice(0, 2).map(c => {
             const f = c.fieldChanges[0];
             const arrow = f.diff < 0 ? '↓' : '↑';
@@ -189,7 +197,9 @@ export async function notifyPriceChanges(changes = [], quiet = false) {
         }).join('\n');
         body += details;
         if (changes.length > 2) {
-            body += `\n+ კიდევ ${changes.length - 2} სხვა მოდელი.`;
+            body += isKa
+                ? `\n+ კიდევ ${changes.length - 2} სხვა მოდელი.`
+                : `\n+ ${changes.length - 2} more model(s).`;
         }
     }
 
@@ -217,14 +227,17 @@ export async function notifyNewModels(newModels = [], quiet = false) {
     const enabled = await Settings.get('newModelAlertsEnabled', true);
     if (!enabled) return;
 
+    const isKa = getLanguage() === 'ka';
     let title = '';
     let body = '';
     let notificationId = '';
 
     if (newModels.length === 1) {
         const m = newModels[0];
-        title = `✨ ახალი მოდელი: ${m.name}`;
-        const typeStr = m.type === 'text' ? 'ტექსტური მოდელი' : 'გამოსახულების მოდელი';
+        title = isKa ? `✨ ახალი მოდელი: ${m.name}` : `✨ New Model: ${m.name}`;
+        const typeStr = isKa
+            ? (m.type === 'text' ? 'ტექსტური მოდელი' : 'გამოსახულების მოდელი')
+            : (m.type === 'text' ? 'text model' : 'image model');
         let priceStr = '';
         if (m.type === 'text' && m.pricing) {
             const parts = [];
@@ -234,13 +247,21 @@ export async function notifyNewModels(newModels = [], quiet = false) {
         } else if (m.pricing?.generation != null) {
             priceStr = `$${m.pricing.generation}/img`;
         }
-        body = `დაემატა ახალი ${typeStr} Venice AI-ში!\n${priceStr ? 'ფასი: ' + priceStr : ''}`;
+        body = isKa
+            ? `დაემატა ახალი ${typeStr} Venice AI-ში!\n${priceStr ? 'ფასი: ' + priceStr : ''}`
+            : `A new ${typeStr} was added to Venice AI!\n${priceStr ? 'Price: ' + priceStr : ''}`;
         notificationId = `venice-new-model-${m.id}-${Date.now()}`;
     } else {
-        title = `✨ Venice AI: დაემატა ${newModels.length} ახალი მოდელი`;
+        title = isKa
+            ? `✨ Venice AI: დაემატა ${newModels.length} ახალი მოდელი`
+            : `✨ Venice AI: ${newModels.length} New Models Added`;
         const names = newModels.slice(0, 3).map(m => m.name).join(', ');
-        const extra = newModels.length > 3 ? ` და კიდევ ${newModels.length - 3}` : '';
-        body = `ახალი მოდელები: ${names}${extra}.\nდააკლიკეთ ასარჩევად.`;
+        const extra = newModels.length > 3
+            ? (isKa ? ` და კიდევ ${newModels.length - 3}` : ` and ${newModels.length - 3} more`)
+            : '';
+        body = isKa
+            ? `ახალი მოდელები: ${names}${extra}.\nდააკლიკეთ ასარჩევად.`
+            : `New models: ${names}${extra}.\nClick to select.`;
         notificationId = `venice-new-model-${newModels[0].id}-${Date.now()}`;
     }
 
@@ -263,10 +284,39 @@ export async function notifyNewModels(newModels = [], quiet = false) {
  * Execute a price and model check against Venice API
  * Compares against stored baseline, logs events, dispatches notifications
  */
-export async function runPriceCheck({ force = false, source = 'manual' } = {}) {
+export async function runPriceCheck({ force = false, source = 'manual', useRegistry = false } = {}) {
     try {
         const apiKey = await Settings.getApiKey();
         if (!apiKey) return { changes: [], newModels: [], isInitial: false };
+
+        if (useRegistry && modelRegistry.models.length > 0 && modelRegistry.lastFetched) {
+            const [lastPrices, favoriteModels, recentModels] = await Promise.all([
+                Settings.getLastKnownPrices(),
+                Settings.get('favoriteModels', []),
+                Settings.get('recentModels', [])
+            ]);
+
+            const currentPrices = PriceMonitor.extractPrices(modelRegistry.models, modelRegistry.imageModels);
+            if (!lastPrices || Object.keys(lastPrices).length === 0) {
+                await Settings.saveLastKnownPrices(currentPrices);
+                return { changes: [], newModels: [], isInitial: true };
+            }
+
+            const changes = PriceMonitor.diffPrices(lastPrices, currentPrices, favoriteModels, recentModels);
+            const newModels = PriceMonitor.detectNewModels(lastPrices, currentPrices, modelRegistry.models, modelRegistry.imageModels);
+
+            if (changes.length > 0 || newModels.length > 0 || force) {
+                await Settings.saveLastKnownPrices(currentPrices);
+            }
+            if (changes.length > 0) {
+                await Settings.appendPriceHistory(changes, source);
+                await notifyPriceChanges(changes, false);
+            }
+            if (newModels.length > 0) {
+                await notifyNewModels(newModels, false);
+            }
+            return { changes, newModels, isInitial: false };
+        }
 
         const headers = {
             'Authorization': `Bearer ${apiKey}`,

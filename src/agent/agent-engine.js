@@ -148,13 +148,17 @@ export const BROWSER_TOOLS = {
     read_tab_by_id: async ({ tabId }) => {
         if (!tabId) return 'Error: tabId is required.';
         try {
-            const res = await PageReader.extractTabContent({ id: Number(tabId) }, { autoOpenTranscript: true });
+            const numericId = Number(tabId);
+            if (!Number.isFinite(numericId)) return `Invalid tabId: ${tabId}`;
+            const tab = await chrome.tabs.get(numericId);
+            if (!tab) return `Tab ${tabId} not found.`;
+            const res = await PageReader.extractTabContent(tab, { autoOpenTranscript: true });
             if (!res || !res.content) {
                 return `Tab ${tabId} returned no readable text or is inaccessible.`;
             }
             return JSON.stringify({
-                title: res.title || 'Untitled',
-                url: res.url || '',
+                title: res.title || tab.title || 'Untitled',
+                url: res.url || tab.url || '',
                 type: res.type || 'webpage',
                 content: (res.content || '').slice(0, 32000)
             });
@@ -165,8 +169,17 @@ export const BROWSER_TOOLS = {
 
     scrape_url: async ({ url }) => {
         if (!url) return 'Error: url is required.';
+        let parsedUrl;
         try {
-            const resp = await fetch(url);
+            parsedUrl = new URL(url);
+        } catch {
+            return 'Error: Invalid URL format.';
+        }
+        if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+            return `Error: Unsupported URL protocol "${parsedUrl.protocol}". Only http and https are allowed.`;
+        }
+        try {
+            const resp = await fetch(parsedUrl.toString());
             if (!resp.ok) return `HTTP error fetching URL: ${resp.status}`;
             const html = await resp.text();
             const clean = html
@@ -184,9 +197,7 @@ export const BROWSER_TOOLS = {
     calculate: async ({ expression }) => {
         if (!expression) return 'Error: expression is required.';
         try {
-            const sanitized = expression.replace(/[^0-9+\-*/().,%^ Math.sqrtpowsincoabremxPIE]/g, '');
-            const fn = new Function(`return (${sanitized});`);
-            const val = fn();
+            const val = safeEvaluateMath(expression);
             return `Calculation Result: ${val}`;
         } catch (err) {
             return `Calculation error: ${err.message}`;
@@ -245,35 +256,250 @@ export function parseThought(text = '') {
     return match ? match[1].trim() : null;
 }
 
+const MATH_CONSTANTS = {
+    PI: Math.PI,
+    E: Math.E
+};
+
+const MATH_FUNCTIONS = {
+    sqrt: Math.sqrt,
+    pow: Math.pow,
+    sin: Math.sin,
+    cos: Math.cos,
+    tan: Math.tan,
+    abs: Math.abs,
+    round: Math.round,
+    floor: Math.floor,
+    ceil: Math.ceil,
+    min: Math.min,
+    max: Math.max,
+    log: Math.log
+};
+
 /**
- * Parse Action: tool_name({...}) from model output
+ * CSP-safe recursive-descent math expression evaluator (no eval/new Function)
+ */
+export function safeEvaluateMath(expression) {
+    if (typeof expression !== 'string' || !expression.trim()) {
+        throw new Error('Empty expression');
+    }
+
+    const tokens = [];
+    let i = 0;
+    const len = expression.length;
+
+    while (i < len) {
+        const ch = expression[i];
+        if (/\s/.test(ch)) {
+            i++;
+            continue;
+        }
+        if (/[0-9.]/.test(ch)) {
+            const numMatch = expression.slice(i).match(/^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/);
+            if (!numMatch) throw new Error(`Invalid number at position ${i}`);
+            tokens.push({ type: 'num', value: parseFloat(numMatch[0]) });
+            i += numMatch[0].length;
+            continue;
+        }
+        if (/[a-zA-Z_]/.test(ch)) {
+            const idMatch = expression.slice(i).match(/^[a-zA-Z_][a-zA-Z0-9_.]*/);
+            let name = idMatch[0];
+            if (name.startsWith('Math.')) {
+                name = name.slice(5);
+            }
+            tokens.push({ type: 'id', value: name });
+            i += idMatch[0].length;
+            continue;
+        }
+        if (expression.slice(i, i + 2) === '**') {
+            tokens.push({ type: 'op', value: '^' });
+            i += 2;
+            continue;
+        }
+        if ('+-*/%^(),'.includes(ch)) {
+            tokens.push({ type: ch === '(' || ch === ')' || ch === ',' ? ch : 'op', value: ch });
+            i++;
+            continue;
+        }
+        throw new Error(`Unsupported character "${ch}"`);
+    }
+
+    let pos = 0;
+    const peek = () => tokens[pos] || null;
+    const consume = () => tokens[pos++];
+
+    function parseExpr() {
+        let left = parseTerm();
+        while (peek()?.type === 'op' && (peek().value === '+' || peek().value === '-')) {
+            const op = consume().value;
+            const right = parseTerm();
+            left = op === '+' ? left + right : left - right;
+        }
+        return left;
+    }
+
+    function parseTerm() {
+        let left = parsePower();
+        while (peek()?.type === 'op' && (peek().value === '*' || peek().value === '/' || peek().value === '%')) {
+            const op = consume().value;
+            const right = parsePower();
+            if (op === '*') left *= right;
+            else if (op === '/') {
+                if (right === 0) throw new Error('Division by zero');
+                left /= right;
+            } else {
+                left %= right;
+            }
+        }
+        return left;
+    }
+
+    function parsePower() {
+        const base = parseUnary();
+        if (peek()?.type === 'op' && peek().value === '^') {
+            consume();
+            const exp = parsePower();
+            return Math.pow(base, exp);
+        }
+        return base;
+    }
+
+    function parseUnary() {
+        if (peek()?.type === 'op' && (peek().value === '+' || peek().value === '-')) {
+            const op = consume().value;
+            const val = parseUnary();
+            return op === '-' ? -val : val;
+        }
+        return parsePrimary();
+    }
+
+    function parsePrimary() {
+        const tok = peek();
+        if (!tok) throw new Error('Unexpected end of expression');
+        if (tok.type === 'num') {
+            consume();
+            return tok.value;
+        }
+        if (tok.type === '(') {
+            consume();
+            const val = parseExpr();
+            if (peek()?.type !== ')') throw new Error('Missing closing parenthesis');
+            consume();
+            return val;
+        }
+        if (tok.type === 'id') {
+            consume();
+            if (peek()?.type === '(') {
+                const fn = MATH_FUNCTIONS[tok.value];
+                if (!fn) throw new Error(`Unknown function: ${tok.value}`);
+                consume(); // '('
+                const args = [];
+                if (peek()?.type !== ')') {
+                    args.push(parseExpr());
+                    while (peek()?.type === ',') {
+                        consume();
+                        args.push(parseExpr());
+                    }
+                }
+                if (peek()?.type !== ')') throw new Error('Missing closing parenthesis in function call');
+                consume();
+                return fn(...args);
+            }
+            if (Object.prototype.hasOwnProperty.call(MATH_CONSTANTS, tok.value)) {
+                return MATH_CONSTANTS[tok.value];
+            }
+            throw new Error(`Unknown identifier: ${tok.value}`);
+        }
+        throw new Error(`Unexpected token: ${tok.value}`);
+    }
+
+    const result = parseExpr();
+    if (pos < tokens.length) {
+        throw new Error(`Unexpected trailing token: ${tokens[pos].value}`);
+    }
+    if (!Number.isFinite(result)) {
+        throw new Error('Result is not finite');
+    }
+    return result;
+}
+
+/**
+ * Extract balanced outer (...) content starting at openIdx, respecting strings and escapes.
+ */
+function extractBalancedParens(text, openIdx) {
+    let depth = 0;
+    let inQuote = null;
+    let escaped = false;
+
+    for (let i = openIdx; i < text.length; i++) {
+        const ch = text[i];
+        if (escaped) {
+            escaped = false;
+            continue;
+        }
+        if (inQuote) {
+            if (ch === '\\') {
+                escaped = true;
+            } else if (ch === inQuote) {
+                inQuote = null;
+            }
+            continue;
+        }
+        if (ch === '"' || ch === "'") {
+            inQuote = ch;
+            continue;
+        }
+        if (ch === '(') {
+            depth++;
+        } else if (ch === ')') {
+            depth--;
+            if (depth === 0) {
+                return text.slice(openIdx + 1, i);
+            }
+        }
+    }
+    return text.slice(openIdx + 1);
+}
+
+/**
+ * Parse Action line from model output: e.g., Action: search_web({"query": "bitcoin price"})
  */
 export function parseToolAction(text = '') {
-    const actionMatch = text.match(/(?:Action|მოქმედება|ხელსაწყო):\s*`?([a-zA-Z0-9_]+)`?(?:\s*\(([\s\S]*?)\))?/i);
+    const actionMatch = text.match(/(?:Action|მოქმედება|ხელსაწყო):\s*`?([a-zA-Z0-9_]+)`?/i);
     if (!actionMatch) return null;
 
     const tool = actionMatch[1].trim();
-    let rawArgs = (actionMatch[2] || '').trim();
+    let rawArgs = '';
+    let cursor = actionMatch.index + actionMatch[0].length;
+    while (cursor < text.length && /\s/.test(text[cursor])) cursor++;
+    if (text[cursor] === '(') {
+        rawArgs = extractBalancedParens(text, cursor).trim();
+    }
     let args = {};
 
     if (rawArgs) {
+        const mapSingleArg = (singleStr) => {
+            if (tool === 'search_web') return { query: singleStr };
+            if (tool === 'scrape_url') return { url: singleStr };
+            if (tool === 'calculate') return { expression: singleStr };
+            if (tool === 'generate_image') return { prompt: singleStr };
+            return { arg: singleStr };
+        };
+
         try {
-            args = JSON.parse(rawArgs);
+            const parsed = JSON.parse(rawArgs);
+            args = (typeof parsed === 'string') ? mapSingleArg(parsed) : (parsed || {});
         } catch (err) {
             // Handle single quotes e.g. {'query': 'abc'}
             try {
                 const jsonized = rawArgs.replace(/'/g, '"');
-                args = JSON.parse(jsonized);
+                const parsed = JSON.parse(jsonized);
+                args = (typeof parsed === 'string') ? mapSingleArg(parsed) : (parsed || {});
             } catch (_) {
                 // Fallback: handle single string arguments like Action: search_web("news") or ('news')
                 const strMatch = rawArgs.match(/^['"]([\s\S]*?)['"]$/);
                 if (strMatch) {
-                    const singleStr = strMatch[1];
-                    if (tool === 'search_web') args = { query: singleStr };
-                    else if (tool === 'scrape_url') args = { url: singleStr };
-                    else if (tool === 'calculate') args = { expression: singleStr };
-                    else if (tool === 'generate_image') args = { prompt: singleStr };
-                    else args = { arg: singleStr };
+                    args = mapSingleArg(strMatch[1]);
                 } else {
                     // Fallback: key=value or key="value"
                     const kwMatch = rawArgs.match(/^([a-zA-Z0-9_]+)\s*=\s*['"]?([\s\S]*?)['"]?$/);
@@ -476,12 +702,13 @@ export async function runAgentTask({
         // Tool Action identified
         // Budget Cap Check: Stop calling further tools if budget ceiling is reached
         const estimatedSearchFee = action.tool === 'search_web' ? 0.01 : 0;
-        if (budgetCap > 0 && (totalCost + estimatedSearchFee >= budgetCap)) {
+        const currentEffectiveCost = totalCost + (searchCount * 0.01);
+        if (budgetCap > 0 && (currentEffectiveCost + estimatedSearchFee >= budgetCap)) {
             budgetCapReached = true;
             await onStepUpdate({
                 type: 'budget_limit',
                 message: `Budget ceiling of $${budgetCap.toFixed(3)} reached. Synthesizing answer with current findings...`,
-                currentCost: totalCost,
+                currentCost: currentEffectiveCost,
                 budgetCap
             });
             break;
@@ -524,7 +751,20 @@ export async function runAgentTask({
     // Synthesize final response if max steps or budget cap reached
     if (!finalAnswer) {
         if (signal?.aborted) {
-            return { success: false, error: 'Agent execution stopped by user.', steps };
+            return {
+                success: false,
+                error: 'Agent execution stopped by user.',
+                steps,
+                metrics: {
+                    promptTokens: totalPromptTokens,
+                    completionTokens: totalCompletionTokens,
+                    totalTokens: totalPromptTokens + totalCompletionTokens,
+                    durationMs: Date.now() - startTime,
+                    cost: totalCost,
+                    searchCount,
+                    budgetCapReached
+                }
+            };
         }
 
         await onStepUpdate({
@@ -545,7 +785,7 @@ export async function runAgentTask({
 
         try {
             const synthResult = await veniceAPI.chatCompletion({
-                model,
+                model: effectiveModel,
                 messages,
                 temperature: 0.2,
                 signal

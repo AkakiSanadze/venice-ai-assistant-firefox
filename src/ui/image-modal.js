@@ -323,6 +323,7 @@ export class ImageModal {
                 this.modalEl.querySelectorAll('.res-pill').forEach(p => p.classList.remove('active'));
                 pill.classList.add('active');
                 this.updateCostUI();
+                Settings.update({ defaultImageResolution: this.selectedResolution }).catch(() => {});
             };
         });
 
@@ -372,6 +373,7 @@ export class ImageModal {
         // Global ESC
         window.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && this.isOpen() && !this.isGenerating) {
+                e.preventDefault();
                 this.close();
             }
         });
@@ -387,7 +389,12 @@ export class ImageModal {
         const settings = await Settings.getAll();
         this.selectedModelId = settings.defaultImageModel || 'flux-2-pro';
         this.selectedAspectRatio = settings.defaultImageAspectRatio || '1:1';
-        this.selectedStyle = settings.defaultImageStyle || 'photographic';
+        this.selectedResolution = settings.defaultImageResolution || '1K';
+        const rawStyle = (settings.defaultImageStyle || 'photographic').trim().toLowerCase().replace(/-/g, ' ');
+        const matchedStyleOpt = Array.from(this.styleSelect.options).find(
+            o => o.value.toLowerCase().replace(/-/g, ' ') === rawStyle
+        );
+        this.selectedStyle = matchedStyleOpt ? matchedStyleOpt.value : 'photographic';
         this.safeMode = Boolean(settings.imageSafeMode);
 
         if (initialPrompt && initialPrompt.trim()) {
@@ -396,6 +403,13 @@ export class ImageModal {
         this.promptCount.textContent = `${this.promptInput.value.length} chars`;
         this.safeModeToggle.checked = this.safeMode;
         this.styleSelect.value = this.selectedStyle;
+
+        this.aspectGrid.querySelectorAll('.aspect-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.ratio === this.selectedAspectRatio);
+        });
+        this.modalEl.querySelectorAll('.res-pill').forEach(pill => {
+            pill.classList.toggle('active', pill.dataset.res === this.selectedResolution);
+        });
 
         this.populateModelsDropdown();
         this.updateModelUI();

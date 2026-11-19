@@ -188,11 +188,14 @@ This is your **OPENING STATEMENT**.
     getDebateRebuttalPrompt({ topic, position = 'PRO', role = '', opponentName = '', opponentArgument = '', round = 1, totalRounds = 2, context = '', lang = 'ka' }) {
         const isKa = lang === 'ka';
         const isPro = position === 'PRO';
+        const ctxBlock = context
+            ? (isKa ? `\nსაწყისი კონტექსტი / მასალა:\n"""\n${context}\n"""\n` : `\nORIGINAL CONTEXT / SOURCE:\n"""\n${context}\n"""\n`)
+            : '';
 
         if (isKa) {
             return `მიმდინარეობს დებატების **რეპლიკების რაუნდი #${round} / ${totalRounds}**.
 თქვენი პოზიცია: ${isPro ? 'მომხრე (PRO)' : 'ოპონენტი (CON)'} (${role})
-თემა: "${topic}"
+თემა: "${topic}"${ctxBlock}
 
 ოპონენტის (${opponentName}) ბოლო არგუმენტი:
 """
@@ -208,7 +211,7 @@ ${opponentArgument}
         } else {
             return `This is **REBUTTAL ROUND #${round} of ${totalRounds}**.
 YOUR POSITION: ${isPro ? 'PRO' : 'CON'} (${role})
-TOPIC: "${topic}"
+TOPIC: "${topic}"${ctxBlock}
 
 OPPONENT'S (${opponentName}) LATEST ARGUMENT:
 """
@@ -255,7 +258,7 @@ TOPIC: "${topic}"
      */
     getDebateHostSummaryPrompt({ topic, transcript = [], debaters = [], lang = 'ka' }) {
         const isKa = lang === 'ka';
-        let transcriptText = transcript.map(t => `[${t.speaker} - ${t.stage}]:\n${t.content}`).join('\n\n');
+        let transcriptText = transcript.map(t => `[${t.speaker} (${t.position}${t.stage ? ' · ' + t.stage : ''})]:\n${t.content}`).join('\n\n');
 
         if (isKa) {
             return `თქვენ ხართ დებატების მოდერატორი. დებატები დასრულდა.

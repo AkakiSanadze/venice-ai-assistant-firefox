@@ -86,10 +86,25 @@ export class HistoryModal {
             }
         };
 
-        this.searchInput.addEventListener('input', async (e) => {
+        let searchTimer = null;
+        let searchSeq = 0;
+        this.searchInput.addEventListener('input', (e) => {
             const q = e.target.value;
-            this.conversations = await db.searchConversations(q);
-            this.renderList();
+            const mySeq = ++searchSeq;
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(async () => {
+                const results = await db.searchConversations(q);
+                if (mySeq !== searchSeq) return;
+                this.conversations = results;
+                this.renderList();
+            }, 180);
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && this.modalEl && !this.modalEl.classList.contains('hidden')) {
+                e.preventDefault();
+                this.close();
+            }
         });
     }
 

@@ -217,9 +217,12 @@ export const Theme = {
     }
 };
 
-const DEFAULT_SETTINGS = {
+export const DEFAULT_SETTINGS = {
     apiKey: '',
+    adminApiKey: '',
+    cachedBalance: null,
     theme: 'system',
+    themeExplicitlySet: false,
     defaultModel: 'deepseek-v4-flash',
     favoriteModels: [
         'deepseek-v4-flash',
@@ -293,6 +296,8 @@ const DEFAULT_SETTINGS = {
 };
 
 let _cachedSettings = null;
+let _updateQueue = Promise.resolve();
+let _migrationInFlight = false;
 
 export const Settings = {
     /**
@@ -369,7 +374,12 @@ export const Settings = {
                     }
 
                     merged.settingsVersion = SETTINGS_MIGRATION_VERSION;
-                    chrome.storage.local.set({ [SETTINGS_KEY]: merged });
+                    if (!_migrationInFlight) {
+                        _migrationInFlight = true;
+                        chrome.storage.local.set({ [SETTINGS_KEY]: merged }, () => {
+                            _migrationInFlight = false;
+                        });
+                    }
                 }
 
                 _cachedSettings = merged;
@@ -394,17 +404,22 @@ export const Settings = {
     },
 
     /**
-     * Update settings
+     * Update settings (serialized so concurrent updates never clobber each other)
      */
-    async update(partial) {
-        const current = await this.getAll();
-        const updated = { ...current, ...partial };
-        _cachedSettings = updated;
-        return new Promise((resolve) => {
-            chrome.storage.local.set({ [SETTINGS_KEY]: updated }, () => {
-                resolve(updated);
+    update(partial) {
+        const runUpdate = async () => {
+            const current = await this.getAll();
+            const updated = { ...current, ...partial };
+            _cachedSettings = updated;
+            return new Promise((resolve) => {
+                chrome.storage.local.set({ [SETTINGS_KEY]: updated }, () => {
+                    resolve(updated);
+                });
             });
-        });
+        };
+        const next = _updateQueue.then(runUpdate, runUpdate);
+        _updateQueue = next.catch(() => {});
+        return next;
     },
 
     /**

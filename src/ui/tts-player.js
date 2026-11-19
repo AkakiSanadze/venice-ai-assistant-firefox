@@ -125,17 +125,17 @@ export function splitIntoSentences(paragraph) {
     // Protect common domains and filenames (e.g. google.com, test.js)
     text = text.replace(/(\b\w+)\.(com|org|net|ge|edu|gov|io|ai|js|ts|py|html|css|json|md|txt|png|jpg|mp3|wav)\b/gi, '$1§DOT§$2');
 
-    // Protect numbers with decimals (e.g., 3.14, 25.5)
-    text = text.replace(/(\d+)\.(\d+)/g, '$1§DOT§$2');
+    // Protect numbers with decimals & multi-part version numbers (e.g., 3.14, 5.7.2)
+    text = text.replace(/(?<=\d)\.(?=\d)/g, '§DOT§');
 
     // Protect numbered list prefixes at start of line or after whitespace (e.g., 1. -> 1§LISTDOT§)
     text = text.replace(/(^|\s)(\d+)\.(\s+)/g, '$1$2§LISTDOT§$3');
 
-    // Protect Georgian and Latin abbreviations
+    // Protect Georgian and Latin abbreviations (replace internal dots as well so splitter ignores them)
     const allAbbrs = [...GEORGIAN_ABBRS, ...LATIN_ABBRS];
     allAbbrs.forEach((abbr, idx) => {
         const regex = new RegExp(`(^|\\s)(${abbr})\\.(\\s|$)`, 'gi');
-        text = text.replace(regex, `$1$2§ABBR${idx}§$3`);
+        text = text.replace(regex, (_, pre, mAbbr, post) => `${pre}${mAbbr.replace(/\./g, '§DOT§')}§ABBR${idx}§${post}`);
     });
 
     // Split on sentence-ending punctuation (. ! ? … \n)
@@ -151,24 +151,6 @@ export function splitIntoSentences(paragraph) {
             return restored.trim();
         })
         .filter(s => s.length > 0);
-}
-
-/**
- * Build a regular expression that matches a sentence segment across HTML formatting tags
- * (e.g. <strong>, <em>, <a>, <code>) and trailing punctuation.
- */
-function buildSegmentRegex(seg) {
-    const words = seg.trim().split(/\s+/);
-    const parts = words.map(word => {
-        const m = word.match(/^(.*?)([.,!?;:։]+)$/);
-        if (m) {
-            const base = escapeRegex(m[1]);
-            const punct = escapeRegex(m[2]);
-            return base + '(?:<[^>]+>)*' + punct;
-        }
-        return escapeRegex(word);
-    });
-    return parts.join('(?:\\s|<[^>]+>)+');
 }
 
 /**
@@ -781,7 +763,7 @@ export class TTSPlayerController {
         this.currentHighlightIdx = -1;
 
         // Click-to-seek binding: clicking any sentence jumps speech directly to it!
-        items.forEach(item => {
+        this.highlightItems.forEach(item => {
             item.el.title = t('ttsPlayer.seekTitle');
             item.el.onclick = (e) => {
                 e.stopPropagation();
@@ -1003,6 +985,7 @@ export class TTSPlayerController {
         // Determine if we should use Free Neural TTS:
         // Free by default, or whenever Georgian text is detected, or when voice is auto/neural
         const useFreeTTS = (provider === 'free-neural') || isGeorgianText || (requestedVoice === 'auto') || requestedVoice.startsWith('ka-GE') || requestedVoice.includes('Neural');
+        const cloudModel = (!model || model === 'free-neural' || model === 'edge-tts') ? 'tts-kokoro' : model;
 
         if (useFreeTTS) {
             this.activeVoice = freeTTS.resolveVoice(rawCleanText, requestedVoice);
@@ -1103,10 +1086,11 @@ export class TTSPlayerController {
                     const result = await veniceAPI.generateSpeech({
                         text: chunks[0],
                         voice: this.activeVoice,
-                        model,
+                        model: cloudModel,
                         signal: this.abortController.signal,
                         speed: 1
                     });
+                    if (result.url) URL.revokeObjectURL(result.url);
                     blobs = [result.blob];
                 } else {
                     blobs = await runConcurrent(
@@ -1115,10 +1099,13 @@ export class TTSPlayerController {
                         chunk => veniceAPI.generateSpeech({
                             text: chunk,
                             voice: this.activeVoice,
-                            model,
+                            model: cloudModel,
                             signal: this.abortController.signal,
                             speed: 1
-                        }).then(r => r.blob)
+                        }).then(r => {
+                            if (r.url) URL.revokeObjectURL(r.url);
+                            return r.blob;
+                        })
                     );
                 }
             }

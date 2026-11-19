@@ -22,8 +22,9 @@ The extension uses standard Manifest V3 architecture with modular ECMAScript Mod
 - **`src/storage/`** - Local storage wrappers: `db.js` (IndexedDB conversations), `prompts.js` (curated defaults & CRUD), `settings.js` (preferences, personas, council/debate presets & keys)
 - **`src/i18n/`** - Bilingual internationalization subsystem (`translations.js` with Georgian KA / English EN)
 - **`src/utils/tokens.js`** - Context token estimation, limit checking, web search surcharge, and DIEM/USD currency formatting
-- **`content-script.js`** - DOM content extraction and YouTube transcript extraction (DOM, InnerTube, timedtext)
-- **`background.js`** - Background script handling native Firefox sidebar behavior (`sidebarAction`), context menus, and YouTube transcript access
+- **`content-script.js`** - DOM content extraction (articles, X/Twitter threads, TikTok, Facebook, YouTube metadata)
+- **`background.js`** - Background script handling native Firefox sidebar behavior (`sidebarAction`), context menus, and background price/new-model alarms
+- **`tests/unit.test.mjs`** - Zero-dependency Node unit test suite (`node --test tests/unit.test.mjs`)
 
 ## Data Flow
 

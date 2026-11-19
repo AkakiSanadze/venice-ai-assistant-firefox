@@ -412,13 +412,13 @@
         <div class="mode-config-row">
           <span class="mode-config-label" data-i18n="modes.preset">პრესეტი:</span>
           <select id="council-preset-select" class="mode-preset-select">
-            <option value="custom" selected>⚙️ საკუთარი გუნდი (Custom Models)</option>
-            <option value="executive-board">🏛️ სტრატეგიული კონსილიუმი</option>
-            <option value="code-audit-council">💻 პროგრამული აუდიტი</option>
-            <option value="scientific-research">🔬 სამეცნიერო საბჭო</option>
-            <option value="private-tee-council">🛡️ TEE დაცული საბჭო</option>
+            <option value="custom" selected data-i18n="modes.customTeam">⚙️ საკუთარი გუნდი (Custom Models)</option>
+            <option value="executive-board" data-i18n="modes.councilExecutive">🏛️ სტრატეგიული კონსილიუმი</option>
+            <option value="code-audit-council" data-i18n="modes.councilCodeAudit">💻 პროგრამული აუდიტი</option>
+            <option value="scientific-research" data-i18n="modes.councilScientific">🔬 სამეცნიერო საბჭო</option>
+            <option value="private-tee-council" data-i18n="modes.councilTee">🛡️ TEE დაცული საბჭო</option>
           </select>
-          <button type="button" id="btn-configure-council" class="mode-config-btn" title="მოდელებისა და როლების მორგება">⚙️ მორგება</button>
+          <button type="button" id="btn-configure-council" class="mode-config-btn" data-i18n="modes.configure" data-i18n-title="modes.configureTitle" title="მოდელებისა და როლების მორგება">⚙️ მორგება</button>
         </div>
         <div id="council-members-preview" class="mode-members-preview"></div>
       </div>
@@ -428,12 +428,12 @@
         <div class="mode-config-row">
           <span class="mode-config-label" data-i18n="modes.preset">პრესეტი:</span>
           <select id="debate-preset-select" class="mode-preset-select">
-            <option value="custom" selected>⚙️ საკუთარი გუნდი (Custom Models)</option>
-            <option value="titans-clash">⚔️ ტიტანების დებატები</option>
-            <option value="tech-philosophical">🤖 ტექნოლოგიური მომავალი</option>
-            <option value="code-philosophy">💻 არქიტექტურული დაპირისპირება</option>
+            <option value="custom" selected data-i18n="modes.customTeam">⚙️ საკუთარი გუნდი (Custom Models)</option>
+            <option value="titans-clash" data-i18n="modes.debateTitans">⚔️ ტიტანების დებატები</option>
+            <option value="tech-philosophical" data-i18n="modes.debateTech">🤖 ტექნოლოგიური მომავალი</option>
+            <option value="code-philosophy" data-i18n="modes.debateCode">💻 არქიტექტურული დაპირისპირება</option>
           </select>
-          <button type="button" id="btn-configure-debate" class="mode-config-btn" title="მოდელებისა და როლების მორგება">⚙️ მორგება</button>
+          <button type="button" id="btn-configure-debate" class="mode-config-btn" data-i18n="modes.configure" data-i18n-title="modes.configureTitle" title="მოდელებისა და როლების მორგება">⚙️ მორგება</button>
           <div class="debate-rounds-wrap">
             <span class="mode-config-label" data-i18n="modes.rounds">რაუნდები:</span>
             <select id="debate-rounds-select" class="debate-rounds-select">

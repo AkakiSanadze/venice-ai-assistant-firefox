@@ -6,7 +6,7 @@
 
 import { PromptStorage } from '../storage/prompts.js';
 import { createIcon } from './icons.js';
-import { t, getLanguage, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
+import { t, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
 
 export class PromptModal {
     constructor({ onPromptsChange }) {
@@ -96,9 +96,13 @@ export class PromptModal {
                         <input type="file" id="prompt-import-file" accept=".json" hidden>
                     </div>
                     <div class="footer-right-actions">
-                        <button id="btn-reset-prompts" class="btn btn-ghost btn-xs text-danger" title="${t('promptModal.resetConfirm')}">
+                        <button id="btn-reset-prompts" class="btn btn-ghost btn-xs" title="${t('promptModal.resetDefaults')}" data-i18n-title="promptModal.resetDefaults">
                             ${createIcon('refresh', 12)}
                             <span data-i18n="promptModal.resetDefaults">${t('promptModal.resetDefaults')}</span>
+                        </button>
+                        <button id="btn-delete-all-prompts" class="btn btn-danger-ghost btn-xs" title="${t('promptModal.deleteAll')}" data-i18n-title="promptModal.deleteAll">
+                            ${createIcon('trash', 12)}
+                            <span data-i18n="promptModal.deleteAll">${t('promptModal.deleteAll')}</span>
                         </button>
                     </div>
                 </div>
@@ -164,17 +168,38 @@ export class PromptModal {
         this.modalEl.querySelector('#btn-reset-prompts').onclick = async () => {
             if (confirm(t('promptModal.resetConfirm'))) {
                 await PromptStorage.resetDefaults();
+                this.closeForm();
                 await this.refresh();
             }
         };
+
+        // Delete All Prompts
+        const deleteAllBtn = this.modalEl.querySelector('#btn-delete-all-prompts');
+        if (deleteAllBtn) {
+            deleteAllBtn.onclick = async () => {
+                if (this.prompts.length === 0) return;
+                if (confirm(t('promptModal.deleteAllConfirm', { n: this.prompts.length }))) {
+                    await PromptStorage.deleteAll();
+                    this.closeForm();
+                    await this.refresh();
+                }
+            };
+        }
 
         subscribeLanguage(() => {
             updateDOMTranslations(this.modalEl);
             this.renderList();
         });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && this.modalEl && !this.modalEl.classList.contains('hidden')) {
+                e.preventDefault();
+                this.close();
+            }
+        });
     }
 
-    async open() {
+    async open(options = {}) {
         this.modalEl.classList.remove('hidden');
         this.closeForm();
         const searchInput = this.modalEl.querySelector('#prompt-search-input');
@@ -183,6 +208,9 @@ export class PromptModal {
             this.searchQuery = '';
         }
         await this.refresh();
+        if (options?.openAddForm) {
+            this.openForm();
+        }
     }
 
     close() {
@@ -201,6 +229,7 @@ export class PromptModal {
     renderList() {
         const listEl = this.modalEl.querySelector('#prompt-items-list');
         const countBadge = this.modalEl.querySelector('#prompt-count-badge');
+        const deleteAllBtn = this.modalEl.querySelector('#btn-delete-all-prompts');
         listEl.innerHTML = '';
 
         const filtered = this.prompts.filter(p => {
@@ -210,13 +239,26 @@ export class PromptModal {
         });
 
         countBadge.textContent = this.prompts.length;
+        if (deleteAllBtn) {
+            deleteAllBtn.disabled = this.prompts.length === 0;
+        }
 
         if (filtered.length === 0) {
             listEl.innerHTML = `
                 <div class="prompt-empty-state">
                     <p>${this.searchQuery ? t('promptModal.noSearchMatch') : t('promptModal.empty')}</p>
+                    ${!this.searchQuery ? `
+                        <button type="button" id="btn-empty-add-prompt" class="btn btn-primary btn-xs">
+                            ${createIcon('plus', 12)}
+                            <span>${t('promptModal.newPrompt')}</span>
+                        </button>
+                    ` : ''}
                 </div>
             `;
+            const emptyAddBtn = listEl.querySelector('#btn-empty-add-prompt');
+            if (emptyAddBtn) {
+                emptyAddBtn.onclick = () => this.openForm();
+            }
             return;
         }
 

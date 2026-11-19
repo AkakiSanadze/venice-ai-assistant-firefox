@@ -73,6 +73,8 @@ export class CouncilEngine {
         const memberResponses = [];
         let totalCostUsd = 0;
         let totalTokens = 0;
+        let totalPromptTokens = 0;
+        let totalCompletionTokens = 0;
 
         // 2. STAGE 1: Parallel Expert Deliberation
         onStageChange('experts', isKa ? 'ეტაპი 1: დამოუკიდებელი ექსპერტიზა (პარალელური მსჯელობა)...' : 'Stage 1: Independent Expert Assessments...');
@@ -122,6 +124,7 @@ export class CouncilEngine {
                         onMemberThinking(index, thinking);
                     },
                     onDone: (data) => {
+                        if (data.cancelled || this.isCancelled) return resolve(null);
                         memberUsage = data.usage;
                         memberCost = data.cost;
 
@@ -143,6 +146,8 @@ export class CouncilEngine {
                             content: memberContent,
                             thinking: memberThinking,
                             citations: data.citations || [],
+                            promptTokens,
+                            completionTokens,
                             tokens: promptTokens + completionTokens,
                             costUsd: breakdown.totalCost,
                             durationMs: data.durationMs || 0
@@ -178,6 +183,8 @@ export class CouncilEngine {
                 memberResponses.push(res);
                 totalCostUsd += (res.costUsd || 0);
                 totalTokens += (res.tokens || 0);
+                totalPromptTokens += (res.promptTokens || 0);
+                totalCompletionTokens += (res.completionTokens || 0);
             }
         }
 
@@ -226,6 +233,7 @@ export class CouncilEngine {
                     onChairmanThinking(thinking);
                 },
                 onDone: (data) => {
+                    if (data.cancelled || this.isCancelled) return resolve(null);
                     chairmanUsage = data.usage;
                     chairmanCost = data.cost;
 
@@ -246,6 +254,8 @@ export class CouncilEngine {
                         role: chairmanRole,
                         content: chairmanContent,
                         thinking: chairmanThinking,
+                        promptTokens,
+                        completionTokens,
                         tokens: promptTokens + completionTokens,
                         costUsd: breakdown.totalCost,
                         durationMs: data.durationMs || 0
@@ -272,10 +282,12 @@ export class CouncilEngine {
             });
         });
 
-        if (this.isCancelled) return null;
+        if (this.isCancelled || !chairmanResult) return null;
 
         totalCostUsd += (chairmanResult.costUsd || 0);
         totalTokens += (chairmanResult.tokens || 0);
+        totalPromptTokens += (chairmanResult.promptTokens || 0);
+        totalCompletionTokens += (chairmanResult.completionTokens || 0);
 
         onStageChange('completed', isKa ? 'კონსილიუმი წარმატებით დასრულდა!' : 'Council session completed!');
 
@@ -284,6 +296,8 @@ export class CouncilEngine {
             context,
             members: memberResponses,
             chairman: chairmanResult,
+            promptTokens: totalPromptTokens,
+            completionTokens: totalCompletionTokens,
             totalTokens,
             totalCostUsd,
             durationMs: Date.now() - startTime

@@ -11,12 +11,25 @@ export const Markdown = {
      * Escape raw HTML
      */
     escape(str = '') {
-        return str
+        return String(str)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#39;');
+    },
+
+    /**
+     * Allow only http(s) URLs in rendered anchors to block javascript:/data: XSS
+     */
+    isSafeHttpUrl(url = '') {
+        if (!url || typeof url !== 'string') return false;
+        try {
+            const parsed = new URL(url.trim());
+            return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        } catch {
+            return false;
+        }
     },
 
     /**
@@ -27,8 +40,9 @@ export const Markdown = {
         let escaped = this.escape(code);
 
         // Comments: // ... or /* ... */ or # ... or -- ...
+        // Note: negative lookbehind includes '&' so HTML entities like &#39; are never treated as '#' comments
         const comments = [];
-        escaped = escaped.replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/|(?<!\w)#[^\n]*|--[^\n]*)/g, (m) => {
+        escaped = escaped.replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/|(?<![&\w])#[^\n]*|--[^\n]*)/g, (m) => {
             const ph = `__COMMENT_${comments.length}__`;
             comments.push(`<span class="token-comment">${m}</span>`);
             return ph;
@@ -106,7 +120,7 @@ export const Markdown = {
 
             const badges = numbers.map(num => {
                 const cit = (citations && citations[num - 1]) ? citations[num - 1] : null;
-                if (cit && cit.url) {
+                if (cit && this.isSafeHttpUrl(cit.url)) {
                     let domain = '';
                     try {
                         domain = new URL(cit.url).hostname.replace(/^www\./, '');
@@ -127,7 +141,7 @@ export const Markdown = {
             const num = parseInt(numStr, 10);
             if (isNaN(num)) return match;
             const cit = (citations && citations[num - 1]) ? citations[num - 1] : null;
-            if (cit && cit.url) {
+            if (cit && this.isSafeHttpUrl(cit.url)) {
                 let domain = '';
                 try {
                     domain = new URL(cit.url).hostname.replace(/^www\./, '');
@@ -222,7 +236,6 @@ export const Markdown = {
         content = content.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (match, lang, code) => {
             const index = codeBlocks.length;
             const cleanLang = lang ? lang.trim().toLowerCase() : 'text';
-            const escapedCode = this.escape(code.trim());
 
             const blockHtml = `
                 <div class="code-block" data-lang="${cleanLang}">
@@ -264,15 +277,7 @@ export const Markdown = {
             return `\n__TABLE_BLOCK_${index}__\n`;
         });
 
-        // 3.5. Process HTML Accordions (<details>...</details>) before escaping
-        const accordionBlocks = [];
-        content = content.replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, (match) => {
-            const index = accordionBlocks.length;
-            accordionBlocks.push(match);
-            return `\n__ACCORDION_BLOCK_${index}__\n`;
-        });
-
-        // 4. Escape remaining text
+        // 4. Escape remaining text (including any raw HTML tags such as <details>/<script>)
         content = this.escape(content);
 
         // 4.5. Render YouTube Timestamps
@@ -324,18 +329,13 @@ export const Markdown = {
             if (!p) return '';
             if (p.startsWith('<h') || p.startsWith('<ul>') || p.startsWith('<ol>') ||
                 p.startsWith('<blockquote>') || p.startsWith('<hr>') ||
-                p.startsWith('__CODE_BLOCK_') || p.startsWith('__TABLE_BLOCK_') || p.startsWith('__MATH_BLOCK_') ||
-                p.startsWith('__ACCORDION_BLOCK_')) {
+                p.startsWith('__CODE_BLOCK_') || p.startsWith('__TABLE_BLOCK_') || p.startsWith('__MATH_BLOCK_')) {
                 return p;
             }
             return `<p>${p.replace(/\n/g, '<br>')}</p>`;
         }).join('\n');
 
-        // 13. Restore Accordions, Table, Math, and Code Blocks
-        content = content.replace(/__ACCORDION_BLOCK_(\d+)__/g, (match, index) => {
-            return accordionBlocks[Number(index)] || '';
-        });
-
+        // 13. Restore Table, Math, and Code Blocks
         content = content.replace(/__TABLE_BLOCK_(\d+)__/g, (match, index) => {
             return tableBlocks[Number(index)] || '';
         });
@@ -390,6 +390,7 @@ export const Markdown = {
         let itemsHtml = '';
         citations.forEach((cit, index) => {
             if (!cit || !cit.url) return;
+            if (!this.isSafeHttpUrl(cit?.url)) return;
             const num = index + 1;
             let domain = '';
             try {

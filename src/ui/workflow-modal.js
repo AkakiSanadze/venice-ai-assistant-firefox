@@ -3,10 +3,10 @@
  * Workflow selector and configuration modal for multi-step AI reasoning chains.
  */
 
-import { DEFAULT_WORKFLOWS, getWorkflows } from '../workflows/chain-runner.js';
+import { getWorkflows } from '../workflows/chain-runner.js';
 import { PageReader } from '../context/page-reader.js';
 import { createIcon } from './icons.js';
-import { t, getLanguage, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
+import { t, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
 
 export class WorkflowModal {
     constructor({ onRunWorkflow }) {

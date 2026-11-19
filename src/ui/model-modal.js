@@ -192,7 +192,7 @@ export class ModelModal {
             if (this.currentCategory === 'favorites') {
                 emptyMsg = t('modelModal.noStarredMsg');
             } else if (this.searchQuery && this.searchQuery.trim()) {
-                emptyMsg = t('modelModal.noSearchMatch', { query: this.searchQuery });
+                emptyMsg = t('modelModal.noSearchMatch', { query: this.escape(this.searchQuery) });
             } else {
                 emptyMsg = t('modelModal.noFilterResults');
             }
@@ -312,22 +312,22 @@ export class ModelModal {
             }
 
             return `
-                <div class="model-card ${isSelected ? 'selected' : ''} ${isActive ? 'active-model' : ''}" data-index="${idx}" data-id="${model.id}">
+                <div class="model-card ${isSelected ? 'selected' : ''} ${isActive ? 'active-model' : ''}" data-index="${idx}" data-id="${this.escape(model.id)}">
                     <div class="model-card-main">
                         <div class="model-card-title-row">
-                            ${brandLogoHtml ? `<span class="model-brand-icon" title="${model.provider || family}">${brandLogoHtml}</span>` : ''}
-                            <span class="model-name">${model.name}</span>
-                            ${model.isNew ? `<span class="model-new-tag" data-dismiss-new="${model.id}" title="Click to dismiss NEW badge">NEW ✕</span>` : ''}
-                            <span class="model-provider">${model.provider}</span>
+                            ${brandLogoHtml ? `<span class="model-brand-icon" title="${this.escape(model.provider || family)}">${brandLogoHtml}</span>` : ''}
+                            <span class="model-name">${this.escape(model.name || model.id)}</span>
+                            ${model.isNew ? `<span class="model-new-tag" data-dismiss-new="${this.escape(model.id)}" title="Click to dismiss NEW badge">NEW ✕</span>` : ''}
+                            <span class="model-provider">${this.escape(model.provider || '')}</span>
                             ${isActive ? '<span class="active-indicator">Current</span>' : ''}
                         </div>
-                        <p class="model-desc">${model.description || ''}</p>
+                        <p class="model-desc">${this.escape(model.description || '')}</p>
                         <div class="model-badges-row">
                             ${badges}
                         </div>
                     </div>
                     <div class="model-card-actions">
-                        <button class="star-btn ${isStarred ? 'starred' : ''}" title="${isStarred ? 'Remove from Quick Favorites (⭐)' : 'Add to Quick Favorites (⭐)'}" data-star-id="${model.id}">
+                        <button class="star-btn ${isStarred ? 'starred' : ''}" title="${isStarred ? 'Remove from Quick Favorites (⭐)' : 'Add to Quick Favorites (⭐)'}" data-star-id="${this.escape(model.id)}">
                             ${createIcon('star', 16)}
                         </button>
                     </div>
@@ -379,7 +379,7 @@ export class ModelModal {
         }
     }
 
-    selectModel(modelId) {
+    async selectModel(modelId) {
         const model = modelRegistry.getModel(modelId) || modelRegistry.getImageModel(modelId);
         if (model) {
             if (model.isNew) {
@@ -387,17 +387,21 @@ export class ModelModal {
                 model.isNew = false;
             }
             if (model.isImageModel || model.category === 'image') {
-                Settings.update({ defaultImageModel: model.id });
+                await Settings.update({ defaultImageModel: model.id });
             } else {
                 this.activeModelId = model.id;
-                Settings.addRecentModel(model.id);
-                Settings.update({ defaultModel: model.id });
+                await Settings.addRecentModel(model.id);
+                await Settings.update({ defaultModel: model.id });
             }
             if (this.onModelSelect) {
                 this.onModelSelect(model);
             }
             this.close();
         }
+    }
+
+    escape(str = '') {
+        return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
     }
 
     handleKeyDown(e) {

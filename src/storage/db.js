@@ -8,6 +8,17 @@ const DB_NAME = 'VeniceAssistantDB';
 const DB_VERSION = 1;
 const CONVERSATIONS_STORE = 'conversations';
 
+export function extractMessageText(content) {
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) {
+        return content
+            .map(part => (typeof part === 'string' ? part : (part?.text || '')))
+            .filter(Boolean)
+            .join(' ');
+    }
+    return '';
+}
+
 class Database {
     constructor() {
         this.db = null;
@@ -57,34 +68,41 @@ class Database {
             const index = store.index('updatedAt');
             const request = index.openCursor(null, 'prev'); // Most recent first
 
-            const list = [];
+            const pinned = [];
+            const unpinned = [];
             request.onsuccess = (event) => {
                 const cursor = event.target.result;
-                if (cursor && list.length < limit) {
+                if (cursor) {
                     const conv = cursor.value;
-                    list.push({
+                    const msgs = Array.isArray(conv.messages) ? conv.messages : [];
+                    const entry = {
                         id: conv.id,
                         title: conv.title || 'New Conversation',
                         createdAt: conv.createdAt,
                         updatedAt: conv.updatedAt,
                         isPinned: !!conv.isPinned,
                         modelUsed: conv.modelUsed || 'default',
-                        messageCount: conv.messageCount ?? (conv.messages ? conv.messages.length : 0),
+                        messageCount: conv.messageCount ?? msgs.length,
                         lastMessagePreview: conv.lastMessagePreview ?? (
-                            conv.messages && conv.messages.length > 0
-                                ? (conv.messages[conv.messages.length - 1].content || '').substring(0, 80)
+                            msgs.length > 0
+                                ? extractMessageText(msgs[msgs.length - 1].content).substring(0, 80)
                                 : ''
                         )
-                    });
+                    };
+                    if (entry.isPinned) {
+                        pinned.push(entry);
+                    } else if (unpinned.length < limit) {
+                        unpinned.push(entry);
+                    }
                     cursor.continue();
                 } else {
-                    // Sort pinned to top, then by updatedAt
-                    list.sort((a, b) => {
+                    const combined = [...pinned, ...unpinned.slice(0, Math.max(0, limit - pinned.length))];
+                    combined.sort((a, b) => {
                         if (a.isPinned && !b.isPinned) return -1;
                         if (!a.isPinned && b.isPinned) return 1;
                         return b.updatedAt - a.updatedAt;
                     });
-                    resolve(list);
+                    resolve(combined.length > limit && pinned.length <= limit ? combined.slice(0, limit) : combined);
                 }
             };
 
@@ -110,7 +128,7 @@ class Database {
     /**
      * Save or update conversation
      */
-    async saveConversation(conv) {
+    async saveConversation(conv, { preserveUpdatedAt = false } = {}) {
         const db = await this.init();
         return new Promise((resolve, reject) => {
             const transaction = db.transaction([CONVERSATIONS_STORE], 'readwrite');
@@ -118,7 +136,7 @@ class Database {
 
             const record = {
                 ...conv,
-                updatedAt: Date.now()
+                updatedAt: preserveUpdatedAt && conv.updatedAt ? conv.updatedAt : Date.now()
             };
 
             if (!record.createdAt) {
@@ -130,7 +148,7 @@ class Database {
             const msgs = Array.isArray(record.messages) ? record.messages : [];
             record.messageCount = msgs.length;
             record.lastMessagePreview = msgs.length > 0
-                ? String(msgs[msgs.length - 1].content || '').substring(0, 80)
+                ? extractMessageText(msgs[msgs.length - 1].content).substring(0, 80)
                 : '';
 
             const request = store.put(record);
@@ -161,7 +179,7 @@ class Database {
         const conv = await this.getConversation(id);
         if (!conv) return false;
         conv.isPinned = !conv.isPinned;
-        await this.saveConversation(conv);
+        await this.saveConversation(conv, { preserveUpdatedAt: true });
         return conv.isPinned;
     }
 
@@ -198,21 +216,33 @@ class Database {
                 const matches = all.filter(conv => {
                     const titleMatch = (conv.title || '').toLowerCase().includes(q);
                     const messageMatch = (conv.messages || []).some(m =>
-                        (m.content || '').toLowerCase().includes(q)
+                        extractMessageText(m.content).toLowerCase().includes(q)
                     );
                     return titleMatch || messageMatch;
                 });
 
-                matches.sort((a, b) => b.updatedAt - a.updatedAt);
-                resolve(matches.map(conv => ({
-                    id: conv.id,
-                    title: conv.title,
-                    createdAt: conv.createdAt,
-                    updatedAt: conv.updatedAt,
-                    isPinned: !!conv.isPinned,
-                    modelUsed: conv.modelUsed,
-                    messageCount: conv.messages ? conv.messages.length : 0
-                })));
+                matches.sort((a, b) => {
+                    if (a.isPinned && !b.isPinned) return -1;
+                    if (!a.isPinned && b.isPinned) return 1;
+                    return (b.updatedAt || 0) - (a.updatedAt || 0);
+                });
+                resolve(matches.map(conv => {
+                    const msgs = Array.isArray(conv.messages) ? conv.messages : [];
+                    return {
+                        id: conv.id,
+                        title: conv.title,
+                        createdAt: conv.createdAt,
+                        updatedAt: conv.updatedAt,
+                        isPinned: !!conv.isPinned,
+                        modelUsed: conv.modelUsed,
+                        messageCount: conv.messageCount ?? msgs.length,
+                        lastMessagePreview: conv.lastMessagePreview ?? (
+                            msgs.length > 0
+                                ? extractMessageText(msgs[msgs.length - 1].content).substring(0, 80)
+                                : ''
+                        )
+                    };
+                }));
             };
 
             request.onerror = () => reject(request.error);
@@ -266,7 +296,7 @@ class Database {
                     id: (conv.id || `conv_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`).substring(0, 128),
                     messageCount: msgs.length,
                     lastMessagePreview: msgs.length > 0
-                        ? String(msgs[msgs.length - 1].content || '').substring(0, 80)
+                        ? extractMessageText(msgs[msgs.length - 1].content).substring(0, 80)
                         : '',
                     updatedAt: conv.updatedAt || Date.now(),
                     createdAt: conv.createdAt || conv.updatedAt || Date.now()

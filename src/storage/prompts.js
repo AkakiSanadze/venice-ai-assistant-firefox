@@ -102,33 +102,36 @@ let _memoryStorage = null;
 
 export const PromptStorage = {
     /**
-     * Get all saved prompts, initializing with defaults if none exist.
+     * Get all saved prompts, initializing with defaults only if storage has never been initialized.
      * @returns {Promise<Array<{id: string, name: string, text: string}>>}
      */
     async getAll() {
         return new Promise((resolve) => {
             if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) {
                 // Fallback for non-extension environments (e.g. testing)
-                if (_memoryStorage) {
-                    return resolve([..._memoryStorage]);
+                if (Array.isArray(_memoryStorage)) {
+                    return resolve(_memoryStorage.map(p => ({ ...p })));
                 }
                 try {
                     if (typeof localStorage !== 'undefined') {
                         const localData = localStorage.getItem(STORAGE_KEY);
-                        if (localData) {
-                            _memoryStorage = JSON.parse(localData);
-                            return resolve([..._memoryStorage]);
+                        if (localData !== null) {
+                            const parsed = JSON.parse(localData);
+                            if (Array.isArray(parsed)) {
+                                _memoryStorage = parsed;
+                                return resolve(_memoryStorage.map(p => ({ ...p })));
+                            }
                         }
                     }
                 } catch (e) {}
-                _memoryStorage = JSON.parse(JSON.stringify(DEFAULT_PROMPTS));
-                return resolve([..._memoryStorage]);
+                _memoryStorage = DEFAULT_PROMPTS.map(p => ({ ...p }));
+                return resolve(_memoryStorage.map(p => ({ ...p })));
             }
 
             chrome.storage.local.get([STORAGE_KEY], (result) => {
                 let prompts = result[STORAGE_KEY];
-                if (!prompts || !Array.isArray(prompts) || prompts.length === 0) {
-                    prompts = [...DEFAULT_PROMPTS];
+                if (!Array.isArray(prompts)) {
+                    prompts = DEFAULT_PROMPTS.map(p => ({ ...p }));
                     chrome.storage.local.set({ [STORAGE_KEY]: prompts });
                 }
                 resolve(prompts);
@@ -222,6 +225,15 @@ export const PromptStorage = {
         const filtered = prompts.filter(p => p.id !== id);
         await this.saveAll(filtered);
         return filtered;
+    },
+
+    /**
+     * Delete all saved prompts without restoring defaults
+     * @returns {Promise<Array>}
+     */
+    async deleteAll() {
+        await this.saveAll([]);
+        return [];
     },
 
     /**

@@ -295,7 +295,7 @@ export class ChainRunner {
                         },
                         onThinking: (thinkingChunk) => {
                             if (this.isCancelled) return;
-                            stepThinking += thinkingChunk;
+                            stepThinking = thinkingChunk;
                         },
                         onDone: ({ citations, usage, cost, durationMs } = {}) => {
                             if (citations && Array.isArray(citations) && citations.length > 0) {

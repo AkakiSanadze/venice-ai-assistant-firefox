@@ -50,6 +50,15 @@ export class VeniceAPI {
      * Fetch active models from Venice API
      */
     async fetchModels(forceRefresh = false) {
+        if (
+            !forceRefresh &&
+            modelRegistry.models.length > 0 &&
+            modelRegistry.lastFetched &&
+            (Date.now() - modelRegistry.lastFetched < modelRegistry.cacheDuration)
+        ) {
+            return modelRegistry.models;
+        }
+
         const apiKey = await this.getApiKey();
         if (!apiKey) {
             const [discoveredMap, seenNewModels] = await Promise.all([
@@ -626,9 +635,9 @@ export class VeniceAPI {
             payload.negative_prompt = negativePrompt.trim();
         }
 
-        // Style preset (validate case-insensitively against Venice official style presets)
+        // Style preset (validate case-insensitively and handle legacy hyphenated values)
         if (style && style !== 'none' && style !== 'raw') {
-            const clean = String(style).trim().toLowerCase();
+            const clean = String(style).trim().toLowerCase().replace(/-/g, ' ');
             const matched = VENICE_STYLE_PRESETS.find(s => s.toLowerCase() === clean);
             if (matched) {
                 payload.style_preset = matched;
@@ -756,8 +765,9 @@ export class VeniceAPI {
             throw new Error('No text provided for speech synthesis.');
         }
 
-        // Guard: 'auto' is a Free-TTS concept, not a valid Kokoro voice id.
+        // Guard: 'auto' is a Free-TTS concept; 'free-neural'/'edge-tts' are Free-TTS engine IDs
         const safeVoice = (!voice || voice === 'auto') ? 'af_sky' : voice;
+        const safeModel = (!model || model === 'free-neural' || model === 'edge-tts') ? 'tts-kokoro' : model;
 
         const response = await fetch(`${this.baseUrl}/audio/speech`, {
             method: 'POST',
@@ -766,7 +776,7 @@ export class VeniceAPI {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                model: model || 'tts-kokoro',
+                model: safeModel,
                 voice: safeVoice,
                 input: cleanText,
                 speed: speed || 1

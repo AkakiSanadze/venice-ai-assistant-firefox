@@ -94,6 +94,7 @@ export class PriceModal {
 
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && !this.modalEl.classList.contains('hidden')) {
+                e.preventDefault();
                 close();
             }
         });
@@ -160,10 +161,15 @@ export class PriceModal {
     }
 
     close() {
+        if (this.modalEl.classList.contains('hidden')) return;
         this.modalEl.classList.add('hidden');
         Settings.markAllAlertsAsRead().then(() => {
             if (this.onPriceAlertDismissed) this.onPriceAlertDismissed();
         });
+    }
+
+    escape(str = '') {
+        return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
     }
 
     async refresh() {
@@ -230,7 +236,7 @@ export class PriceModal {
                     <div class="price-change-card ${item.unread ? 'unread' : ''}">
                         <div class="price-change-card-header">
                             <div class="price-change-model-info">
-                                <span class="price-change-model-name">${item.name}</span>
+                                <span class="price-change-model-name">${this.escape(item.name || item.id)}</span>
                                 <span class="price-tag-pill">${item.type === 'image' ? t('priceAlert.imageType') : t('priceAlert.textType')}</span>
                                 ${item.unread ? '<span class="price-new-pill">NEW</span>' : ''}
                             </div>
@@ -240,7 +246,7 @@ export class PriceModal {
                             ${pricingHtml}
                         </div>
                         <div class="price-card-actions" style="margin-top: 8px; display: flex; justify-content: flex-end;">
-                            <button type="button" class="btn btn-xs btn-primary btn-select-model" data-model-id="${item.id}">
+                            <button type="button" class="btn btn-xs btn-primary btn-select-model" data-model-id="${this.escape(item.id)}">
                                 ${t('priceAlert.selectModel')}
                             </button>
                         </div>
@@ -293,7 +299,7 @@ export class PriceModal {
 
                 return `
                     <div class="price-field-row">
-                        <span class="price-field-label">${f.label || f.field}:</span>
+                        <span class="price-field-label">${this.escape(f.label || f.field)}:</span>
                         <span class="price-val-old">$${f.oldVal.toFixed(3)}</span>
                         <span class="price-arrow">→</span>
                         <span class="price-val-new">$${f.newVal.toFixed(3)}</span>
@@ -306,7 +312,7 @@ export class PriceModal {
                 <div class="price-change-card ${item.unread ? 'unread' : ''}">
                     <div class="price-change-card-header">
                         <div class="price-change-model-info">
-                            <span class="price-change-model-name">${item.name}</span>
+                            <span class="price-change-model-name">${this.escape(item.name || item.id)}</span>
                             ${item.isFavorite ? `<span class="price-fav-badge" title="Favorite Model">${t('priceAlert.starredBadge')}</span>` : ''}
                             ${item.unread ? '<span class="price-new-pill">NEW</span>' : ''}
                         </div>

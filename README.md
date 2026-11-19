@@ -6,7 +6,7 @@
   <!-- Badges -->
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="#"><img src="https://img.shields.io/badge/Firefox-WebExtension%20(MV3)-orange.svg" alt="Firefox WebExtension MV3"></a>
-  <a href="#"><img src="https://img.shields.io/badge/Version-5.7.0-informational.svg" alt="Version 5.7.0"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Version-5.7.2-informational.svg" alt="Version 5.7.2"></a>
   <a href="https://venice.ai"><img src="https://img.shields.io/badge/Powered_by-Venice_AI-purple.svg" alt="Venice AI"></a>
   <a href="#"><img src="https://img.shields.io/badge/Architecture-Modular_ESM-brightgreen.svg" alt="Modular ESM"></a>
   <a href="#"><img src="https://img.shields.io/badge/Privacy-100%25_Local_Storage-success.svg" alt="Privacy First"></a>
@@ -14,7 +14,17 @@
 
 ---
 
-## 🌟 What's New in v5.7.0 & v5.5.x
+## 🌟 What's New in v5.7.2 & v5.7.x
+
+### 🛡️ Security Hardening, Debate Closing & Unit Tests (v5.7.2)
+- **XSS, CSP & Protocol Hardening:** Removed raw HTML `<details>` passthrough in Markdown rendering, enforced strict `http(s):` citation/scrape validation, HTML-escaped model/price modals, and replaced `new Function()` in agent math evaluation with a CSP-safe recursive-descent parser (`safeEvaluateMath`).
+- **Debate Closing Statements & Next-Turn Stepping:** Added dedicated Pro/Con closing statements before final moderator synthesis and wired the inline `Next ⏭️` step control.
+- **Configurable Free TTS Endpoint & Privacy Notice:** Added custom Free TTS endpoint input (`freeTTSEndpoint`) and clear external proxy privacy disclosure in Settings.
+- **Zero-Dependency Unit Test Suite:** Added `tests/unit.test.mjs` (`node --test`) verifying math parser, action parsing, XSS/citation safety, TTS sentence splitting, token estimation, metric parsing, and 100% bilingual i18n parity.
+- **Dead Code & Race Condition Cleanup:** Removed legacy YouTube/Twitter message handlers from `background.js` and `content-script.js`, serialized `Settings.update()`, and prevented background price checks from overwriting concurrent UI changes.
+
+### 🧹 Prompt Manager Improvements (v5.7.1)
+- **Persistent Empty State & Delete All:** Fixed default prompt re-seeding after user clears all prompts, added **Delete All** action in Prompt Manager, and added a quick **+ Add Prompt** button in the toolbar.
 
 ### 👁️ Dedicated Vision Model & Facebook Integration (v5.7.0)
 - **Dedicated Vision Model Fallback:** Automatically switches to an ultra-fast vision model (`e2ee-glm-5-3-flash` by default) whenever social media posts contain images or diagrams, even when the user's active chat model is text-only.
@@ -154,38 +164,55 @@ Venice AI Assistant comes pre-loaded with **16 production-grade, highly practica
 ## 🏗️ Technical Architecture
 
 ```
-├── app.js                   # Main application bootstrap & modal orchestrator
-├── manifest.json            # Chrome Manifest V3 configuration & permissions
-├── sidebar.html             # Clean, semantic Side Panel layout
-├── styles.css               # Modern, accessible styling with full theming
-├── background.js            # Service worker (SidePanel, InnerTube & Context Menus)
-├── content-script.js        # DOM extraction heuristics & YouTube transcript engine
+├── app.js                   # Application entry point, modal orchestrator, & event bus
+├── manifest.json            # Firefox Manifest V3 configuration & sidebar_action
+├── sidebar.html             # Clean, semantic Sidebar layout
+├── styles.css               # Modern, accessible styling with full theming & Firefox scrollbars
+├── background.js            # Background script (sidebarAction, price alarms, & context menus)
+├── content-script.js        # DOM extraction heuristics (articles, X/Twitter, TikTok, Facebook, YouTube metadata)
+├── tests/
+│   └── unit.test.mjs        # Zero-dependency Node unit test suite (node --test)
 ├── libs/                    # Local parsers (PDF.js worker, Mammoth.js)
 ├── icons/                   # Extension icons (16px, 48px, 128px)
 └── src/
+    ├── agent/
+    │   └── agent-engine.js  # ReAct Autonomous Agent, CSP-safe math, & browser/search tools
     ├── api/
-    │   └── venice.js        # Venice API client (SSE streaming, multimodal vision, models, TTS)
+    │   ├── free-tts.js      # Free neural TTS audio synthesizer (configurable Edge TTS endpoint)
+    │   └── venice.js        # Venice API client (SSE streaming, web search citations, vision, models, Kokoro TTS)
     ├── context/
-    │   ├── page-reader.js   # Active tab & multi-tab context coordinator
-    │   └── document-reader.js# Local PDF & DOCX file reader
+    │   ├── page-reader.js   # Active tab, MAIN-world YouTube transcript/comments, PDF, & social extractor
+    │   └── document-reader.js # Local PDF & DOCX file reader
+    ├── i18n/
+    │   └── translations.js  # Bilingual Internationalization subsystem (🇬🇪 KA / 🇺🇸 EN)
     ├── models/
-    │   └── registry.js      # Model catalog, capabilities, categories, context limits
+    │   ├── price-monitor.js # Model price check & new model discovery engine
+    │   └── registry.js      # Dynamic model catalog, capabilities, context limits, & pricing
+    ├── modes/
+    │   ├── council-engine.js# Multi-expert parallel council & Chairman synthesis engine
+    │   ├── debate-engine.js # 5-phase adversarial debate engine (step, pause/resume, closing, interventions)
+    │   ├── presets.js       # Curated Council & Debate expert presets
+    │   └── prompts.js       # Structured mode prompts
     ├── storage/
-    │   ├── db.js            # Indexed conversation threads & message metrics
+    │   ├── db.js            # IndexedDB conversation store & message metrics
     │   ├── prompts.js       # 16 Curated default prompts & prompt storage CRUD
-    │   └── settings.js      # User preferences, AI personas, & encrypted API key persistence
+    │   └── settings.js      # Serialized settings persistence, DIEM cache, & encrypted API keys
     ├── ui/
-    │   ├── chat.js          # Primary chat controller & streaming coordinator
+    │   ├── balance-widget.js# Header DIEM/USD balance pill, popover, & epoch reset countdown
+    │   ├── chat.js          # Primary chat controller, streaming coordinator, & metrics
+    │   ├── command-palette.js# Keyboard launcher (Cmd/Ctrl+K)
     │   ├── history-modal.js # Searchable chat history & session manager
-    │   ├── icons.js         # Lightweight SVG icon factory
+    │   ├── icons.js         # Lightweight SVG icon factory & brand logos
     │   ├── image-modal.js   # Image Studio modal controller
-    │   ├── markdown.js      # Streaming markdown renderer with tables, math, & <think>
+    │   ├── markdown.js      # Safe Markdown renderer (tables, math, <think>, citations, timestamps)
     │   ├── model-modal.js   # Model selector & favorite manager
-    │   ├── prompt-modal.js  # Prompt management modal (CRUD & JSON import/export)
-    │   ├── settings-modal.js# Settings modal with AI Personas selector
+    │   ├── price-modal.js   # Model price changes & new model release alerts modal
+    │   ├── prompt-modal.js  # Prompt management modal (CRUD, Delete All, & JSON import/export)
+    │   ├── settings-modal.js# Comprehensive settings dialog (API Keys, Currency, Typography, TTS, Personas)
+    │   ├── tts-player.js    # Audio player with real-time word-boundary sentence highlighting
     │   └── workflow-modal.js# AI Reasoning Chains & Workflows configuration modal
     ├── utils/
-    │   └── tokens.js        # Token estimation & context window monitor
+    │   └── tokens.js        # Token estimation, currency formatting, & search surcharge calculation
     └── workflows/
         └── chain-runner.js  # Multi-pass sequential AI reasoning pipeline executor
 ```

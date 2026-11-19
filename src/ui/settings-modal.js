@@ -43,7 +43,7 @@ export class SettingsModal {
                             <input type="password" id="setting-api-key" placeholder="${t('settings.apiKeyPlaceholder')}" data-i18n-placeholder="settings.apiKeyPlaceholder">
                             <button class="btn btn-primary btn-sm" id="save-api-key-btn" data-i18n="settings.apiKeySave">${t('settings.apiKeySave')}</button>
                         </div>
-                        <div id="setting-api-key-status" class="setting-api-key-status hidden"></div>
+                        <div id="setting-api-key-status" class="settings-api-key-status hidden"></div>
                         <span class="setting-hint" data-i18n="settings.apiKeyHint" data-i18n-html="true">${t('settings.apiKeyHint')}</span>
                     </div>
 
@@ -301,6 +301,10 @@ export class SettingsModal {
                             <option value="venice-cloud">Venice Cloud TTS (Kokoro - ფასიანი/Tokens)</option>
                         </select>
                         <span class="setting-hint" data-i18n="settings.ttsEngineHint">${t('settings.ttsEngineHint')}</span>
+                        <span class="setting-hint" style="display:block; margin-top:4px; color: var(--text-muted);" data-i18n="settings.ttsPrivacyNote">${t('settings.ttsPrivacyNote')}</span>
+                        <label for="setting-free-tts-endpoint" class="setting-sublabel" style="display:block; font-size: 12px; color: var(--text-secondary); margin-top: 8px; margin-bottom: 4px;" data-i18n="settings.ttsEndpointLabel">${t('settings.ttsEndpointLabel')}</label>
+                        <input type="url" id="setting-free-tts-endpoint" class="setting-input" placeholder="https://smart-reader-pro.vercel.app" style="width: 100%;">
+                        <span class="setting-hint" data-i18n="settings.ttsEndpointHint">${t('settings.ttsEndpointHint')}</span>
                     </div>
 
                     <!-- TTS Voice Section -->
@@ -415,13 +419,13 @@ export class SettingsModal {
                                 <label for="setting-image-style" class="setting-sublabel" data-i18n="settings.defaultStyle" style="display:block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">${t('settings.defaultStyle')}</label>
                                 <select id="setting-image-style" class="setting-select">
                                     <option value="none">None (Raw)</option>
-                                    <option value="photographic">Photographic</option>
-                                    <option value="cinematic">Cinematic</option>
-                                    <option value="anime">Anime</option>
-                                    <option value="digital-art">Digital Art</option>
-                                    <option value="3d-model">3D Model</option>
-                                    <option value="fantasy-art">Fantasy Art</option>
-                                    <option value="neon-punk">Neon Punk</option>
+                                    <option value="Photographic">Photographic</option>
+                                    <option value="Cinematic">Cinematic</option>
+                                    <option value="Anime">Anime</option>
+                                    <option value="Digital Art">Digital Art</option>
+                                    <option value="3D Model">3D Model</option>
+                                    <option value="Fantasy Art">Fantasy Art</option>
+                                    <option value="Neon Punk">Neon Punk</option>
                                 </select>
                             </div>
                         </div>
@@ -627,6 +631,7 @@ export class SettingsModal {
         this.apiKeyStatusEl = this.modalEl.querySelector('#setting-api-key-status');
         this.personaSelect = this.modalEl.querySelector('#setting-ai-persona');
         this.ttsProviderSelect = this.modalEl.querySelector('#setting-tts-provider');
+        this.freeTTSEndpointInput = this.modalEl.querySelector('#setting-free-tts-endpoint');
         this.voiceSelect = this.modalEl.querySelector('#setting-tts-voice');
         this.testTTSBtn = this.modalEl.querySelector('#btn-test-tts');
         this.testTTSText = this.modalEl.querySelector('#test-tts-text');
@@ -865,11 +870,37 @@ export class SettingsModal {
         if (this.ttsProviderSelect) {
             this.ttsProviderSelect.onchange = async () => {
                 const provider = this.ttsProviderSelect.value;
-                await Settings.update({ ttsProvider: provider });
-                if (provider === 'free-neural' && (!this.voiceSelect.value || this.voiceSelect.value.startsWith('af_'))) {
+                const nextModel = provider === 'venice-cloud' ? 'tts-kokoro' : 'free-neural';
+                const curVoice = this.voiceSelect.value || '';
+                const updatePayload = { ttsProvider: provider, defaultTTSModel: nextModel };
+
+                if (provider === 'free-neural' && (!curVoice || /^(af_|am_|bf_|bm_|Rachel|Aria)/.test(curVoice))) {
                     this.voiceSelect.value = 'auto';
-                    await Settings.update({ defaultTTSVoice: 'auto' });
+                    updatePayload.defaultTTSVoice = 'auto';
+                } else if (provider === 'venice-cloud' && (!curVoice || curVoice === 'auto' || curVoice.includes('Neural'))) {
+                    this.voiceSelect.value = 'af_sky';
+                    updatePayload.defaultTTSVoice = 'af_sky';
                 }
+                await Settings.update(updatePayload);
+            };
+        }
+
+        if (this.freeTTSEndpointInput) {
+            this.freeTTSEndpointInput.onchange = async () => {
+                const raw = (this.freeTTSEndpointInput.value || '').trim().replace(/\/+$/, '');
+                if (!raw) {
+                    const fallback = 'https://smart-reader-pro.vercel.app';
+                    this.freeTTSEndpointInput.value = fallback;
+                    await Settings.update({ freeTTSEndpoint: fallback });
+                    return;
+                }
+                if (!/^https?:\/\/[^/\s]+/i.test(raw)) {
+                    this.showToast('Invalid TTS endpoint URL (must start with http:// or https://)');
+                    this.freeTTSEndpointInput.value = await Settings.get('freeTTSEndpoint', 'https://smart-reader-pro.vercel.app');
+                    return;
+                }
+                this.freeTTSEndpointInput.value = raw;
+                await Settings.update({ freeTTSEndpoint: raw });
             };
         }
 
@@ -882,36 +913,53 @@ export class SettingsModal {
                 if (this.testTTSAudio && !this.testTTSAudio.paused) {
                     this.testTTSAudio.pause();
                     this.testTTSAudio = null;
-                    if (this.testTTSText) this.testTTSText.textContent = 'ხმის ტესტი';
+                    if (this.testTTSText) this.testTTSText.textContent = t('settings.testVoice');
                     return;
                 }
-                const selectedVoice = this.voiceSelect.value || 'auto';
-                const isGeorgian = selectedVoice.startsWith('ka-GE') || selectedVoice === 'auto';
+                const provider = this.ttsProviderSelect?.value || 'free-neural';
+                const selectedVoice = this.voiceSelect.value || (provider === 'venice-cloud' ? 'af_sky' : 'auto');
+                const useFree = provider === 'free-neural' || selectedVoice === 'auto' || selectedVoice.includes('Neural');
+                const isGeorgian = selectedVoice.startsWith('ka-GE') || (useFree && selectedVoice === 'auto');
                 const testPhrase = isGeorgian
                     ? 'გამარჯობა! მე ვარ თქვენი AI ასისტენტი ქართული ნეირონული ხმით.'
                     : 'Hello! I am your AI assistant with high quality neural speech.';
 
-                if (this.testTTSText) this.testTTSText.textContent = 'იტვირთება...';
+                if (this.testTTSText) this.testTTSText.textContent = t('settings.testingVoice') || '...';
+                let audioUrl = null;
                 try {
-                    const result = await freeTTS.generateSpeech({
-                        text: testPhrase,
-                        voice: selectedVoice === 'auto' ? 'ka-GE-EkaNeural' : selectedVoice,
-                        speed: 1
-                    });
-                    const url = URL.createObjectURL(result.blob);
-                    this.testTTSAudio = new Audio(url);
-                    if (this.testTTSText) this.testTTSText.textContent = 'უკრავს...';
-                    this.testTTSAudio.onended = () => {
-                        if (this.testTTSText) this.testTTSText.textContent = 'ხმის ტესტი';
-                        URL.revokeObjectURL(url);
+                    const result = useFree
+                        ? await freeTTS.generateSpeech({
+                            text: testPhrase,
+                            voice: selectedVoice === 'auto' ? 'ka-GE-EkaNeural' : selectedVoice,
+                            speed: 1
+                        })
+                        : await veniceAPI.generateSpeech({
+                            text: testPhrase,
+                            voice: selectedVoice === 'auto' ? 'af_sky' : selectedVoice,
+                            model: 'tts-kokoro',
+                            speed: 1
+                        });
+                    audioUrl = result.url || URL.createObjectURL(result.blob);
+                    this.testTTSAudio = new Audio(audioUrl);
+                    const playingLabel = getLanguage() === 'ka' ? 'უკრავს...' : 'Playing...';
+                    if (this.testTTSText) this.testTTSText.textContent = playingLabel;
+                    const cleanup = () => {
+                        if (this.testTTSText) this.testTTSText.textContent = t('settings.testVoice');
+                        if (audioUrl) {
+                            URL.revokeObjectURL(audioUrl);
+                            audioUrl = null;
+                        }
                         this.testTTSAudio = null;
                     };
+                    this.testTTSAudio.onended = cleanup;
+                    this.testTTSAudio.onerror = cleanup;
                     await this.testTTSAudio.play();
                 } catch (e) {
                     console.error('Test TTS failed:', e);
-                    if (this.testTTSText) this.testTTSText.textContent = 'შეცდომა';
+                    if (audioUrl) URL.revokeObjectURL(audioUrl);
+                    if (this.testTTSText) this.testTTSText.textContent = getLanguage() === 'ka' ? 'შეცდომა' : 'Error';
                     setTimeout(() => {
-                        if (this.testTTSText) this.testTTSText.textContent = 'ხმის ტესტი';
+                        if (this.testTTSText) this.testTTSText.textContent = t('settings.testVoice');
                     }, 2000);
                 }
             };
@@ -1127,10 +1175,10 @@ export class SettingsModal {
                 const settings = await Settings.getAll();
                 const prompts = await PromptStorage.getAll();
 
-                // Never write the API key (or its encrypted envelope) into an
-                // export file - the envelope is bound to this browser session
-                // and a plaintext key must not leave storage.
-                const { apiKey: _strippedApiKey, ...safeSettings } = settings;
+                // Never write API keys (or encrypted envelopes) into an
+                // export file - envelopes are bound to this browser session
+                // and plaintext keys must not leave storage.
+                const { apiKey: _strippedApiKey, adminApiKey: _strippedAdminApiKey, ...safeSettings } = settings;
 
                 const payload = {
                     version: 4,
@@ -1175,8 +1223,8 @@ export class SettingsModal {
                 }
                 // Case B: Single chat export file (e.g. download-json from chat header)
                 else if (json.id && Array.isArray(json.messages)) {
-                    await db.saveConversation(json);
-                    importedSummary.push(`1 conversation ("${json.title || 'Chat'}")`);
+                    const count = await db.importAll([json]);
+                    if (count > 0) importedSummary.push(`1 conversation ("${json.title || 'Chat'}")`);
                 }
                 // Case C: Array of conversations
                 else if (Array.isArray(json) && json.length > 0 && json[0] && Array.isArray(json[0].messages)) {
@@ -1195,11 +1243,13 @@ export class SettingsModal {
                         if (validKeys.has(k)) filtered[k] = v;
                     }
 
-                    // API key from a legacy (plaintext) backup is re-encrypted
-                    // via setApiKey; encrypted envelopes from other installs
-                    // are useless here and are dropped.
+                    // API keys from a legacy (plaintext) backup are re-encrypted
+                    // via setApiKey/setAdminApiKey; encrypted envelopes from
+                    // other installs are useless here and are dropped.
                     const importedApiKey = filtered.apiKey;
+                    const importedAdminApiKey = filtered.adminApiKey;
                     delete filtered.apiKey;
+                    delete filtered.adminApiKey;
 
                     if (Object.keys(filtered).length > 0) {
                         await Settings.update(filtered);
@@ -1211,13 +1261,19 @@ export class SettingsModal {
                             importedSummary.push('settings');
                         }
                     }
+                    if (typeof importedAdminApiKey === 'string' && importedAdminApiKey.trim()) {
+                        await Settings.setAdminApiKey(importedAdminApiKey);
+                        if (!importedSummary.includes('settings')) {
+                            importedSummary.push('settings');
+                        }
+                    }
                 }
 
                 // 3. Prompts:
                 // Case A: Backup format with json.prompts array
                 if (json.prompts && Array.isArray(json.prompts) && json.prompts.length > 0) {
-                    await PromptStorage.saveAll(json.prompts);
-                    importedSummary.push(`${json.prompts.length} prompt(s)`);
+                    const imported = await PromptStorage.importJSON(JSON.stringify(json.prompts), false);
+                    if (imported.length > 0) importedSummary.push(`${imported.length} prompt(s)`);
                 }
                 // Case B: Dedicated prompt export file (array of { name, text })
                 else if (Array.isArray(json) && json.length > 0 && json[0] && json[0].name && json[0].text) {
@@ -1257,6 +1313,9 @@ export class SettingsModal {
         }
         if (this.ttsProviderSelect) {
             this.ttsProviderSelect.value = settings.ttsProvider || 'free-neural';
+        }
+        if (this.freeTTSEndpointInput) {
+            this.freeTTSEndpointInput.value = settings.freeTTSEndpoint || 'https://smart-reader-pro.vercel.app';
         }
         this.voiceSelect.value = settings.defaultTTSVoice || 'auto';
         if (this.autoReadTTSToggle) {
@@ -1303,7 +1362,11 @@ export class SettingsModal {
         }
 
         if (this.imageStyleSelect) {
-            this.imageStyleSelect.value = settings.defaultImageStyle || 'photographic';
+            const rawStyle = (settings.defaultImageStyle || 'Photographic').trim().toLowerCase().replace(/-/g, ' ');
+            const matchedOpt = Array.from(this.imageStyleSelect.options).find(
+                o => o.value.toLowerCase().replace(/-/g, ' ') === rawStyle
+            );
+            this.imageStyleSelect.value = matchedOpt ? matchedOpt.value : 'Photographic';
         }
 
         if (this.imageSafeModeToggle) {
@@ -1337,7 +1400,7 @@ export class SettingsModal {
             });
             html += `</optgroup>`;
 
-            const otherModels = allModels.filter(m => !candidates.some(c => c.id === m.id) && !m.isImage);
+            const otherModels = allModels.filter(m => !candidates.some(c => c.id === m.id) && !m.isImageModel);
             if (otherModels.length > 0) {
                 html += `<optgroup label="── 🌐 ${isKa ? 'სხვა მოდელები' : 'Other Models'} ──">`;
                 otherModels.forEach(m => {
@@ -1364,14 +1427,14 @@ export class SettingsModal {
             html += `</optgroup>`;
 
             // All active text models dynamically from registry
-            const textModels = allModels.filter(m => !m.isImage);
+            const textModels = allModels.filter(m => !m.isImageModel);
             html += `<optgroup label="── 🌐 ${isKa ? 'ყველა ხელმისაწვდომი Venice მოდელი' : 'All Available Venice Models'} (${textModels.length}) ──">`;
             textModels.forEach(m => {
                 const inRate = m.pricing?.input !== undefined ? `$${m.pricing.input.toFixed(2)}` : '$0.50';
                 const outRate = m.pricing?.output !== undefined ? `$${m.pricing.output.toFixed(2)}` : '$2.00';
                 const provider = m.provider ? ` · ${m.provider}` : '';
                 const reasoningTag = m.isReasoning ? ' 🧠' : '';
-                const uncensoredTag = m.uncensored ? ' 🔓' : '';
+                const uncensoredTag = m.isUncensored ? ' 🔓' : '';
                 html += `<option value="${m.id}" ${m.id === currentAgentModel ? 'selected' : ''}>${m.name}${reasoningTag}${uncensoredTag} [In: ${inRate} / Out: ${outRate}]${provider}</option>`;
             });
             html += `</optgroup>`;
@@ -1467,7 +1530,7 @@ export class SettingsModal {
             const outRate = m.pricing?.output !== undefined ? `$${m.pricing.output.toFixed(2)}` : '';
             const priceStr = inRate && outRate ? ` [${inRate}/${outRate}]` : '';
             const reasoningTag = m.isReasoning ? ' 🧠' : '';
-            const uncensoredTag = m.uncensored ? ' 🔓' : '';
+            const uncensoredTag = m.isUncensored ? ' 🔓' : '';
             const teeTag = m.isE2EE || m.isTEE ? ' 🛡️' : '';
             html += `<option value="${m.id}" ${m.id === selectedId ? 'selected' : ''}>${m.name}${reasoningTag}${uncensoredTag}${teeTag}${priceStr}</option>`;
         });
@@ -1485,7 +1548,7 @@ export class SettingsModal {
         const maxSteps = Math.max(1, Math.min(25, parseInt(this.agentMaxStepsInput?.value, 10) || 5));
         const budgetCap = Math.max(0.005, Math.min(2.0, parseFloat(this.agentBudgetCapInput?.value) || 0.05));
 
-        const effectiveModelId = modelId === 'current' ? (this.defaultModelSelect?.value || 'deepseek-v4-flash') : modelId;
+        const effectiveModelId = modelId === 'current' ? (Settings.getCached()?.defaultModel || 'deepseek-v4-flash') : modelId;
         const model = modelRegistry.getModel(effectiveModelId);
         const pricing = model?.pricing || { input: 0.50, output: 2.00 };
         const inRate = pricing.input !== undefined ? pricing.input : 0.50;
