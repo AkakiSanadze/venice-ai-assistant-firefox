@@ -24,7 +24,7 @@ globalThis.chrome = {
     runtime: {
         id: 'test-extension-id',
         getURL: (p) => `chrome-extension://test/${p}`,
-        getManifest: () => ({ version: '5.7.2' }),
+        getManifest: () => ({ version: '5.7.3' }),
         onMessage: { addListener: () => {} },
         sendMessage: () => {}
     },
@@ -39,6 +39,8 @@ const { Markdown } = await import('../src/ui/markdown.js');
 const { splitIntoSentences } = await import('../src/ui/tts-player.js');
 const { estimateTokens, calculateCostBreakdown } = await import('../src/utils/tokens.js');
 const { TRANSLATIONS } = await import('../src/i18n/translations.js');
+const { modelRegistry } = await import('../src/models/registry.js');
+const { PriceMonitor } = await import('../src/models/price-monitor.js');
 
 function loadContentScriptExports() {
     const code = fs.readFileSync(path.join(ROOT, 'content-script.js'), 'utf8');
@@ -180,4 +182,111 @@ test('Content script parseMetricCount parses US, European, and Georgian formats 
     assert.equal(cs.parseMetricCount('2 მილიონი'), 2000000);
     assert.equal(cs.parseMetricCount('1.234,56'), 1235);
     assert.equal(cs.parseMetricCount('1,234.56'), 1235);
+});
+
+test('ModelRegistry handles both dynamic API models and fallbacks without ReferenceError', () => {
+    // 1. Initial fallback specs
+    modelRegistry.models = [];
+    modelRegistry.imageModels = [];
+    modelRegistry.lastFetched = 0;
+
+    const fallbackModels = modelRegistry.processModels([], []);
+    assert.equal(fallbackModels.length, 26, 'Fallback catalog should contain exactly 26 baseline models');
+    assert.equal(modelRegistry.imageModels.length, 12, 'Fallback catalog should contain 12 image models');
+    assert.equal(modelRegistry.lastFetched, 0, 'Fallback initialization should not set lastFetched');
+
+    // 2. Dynamic API models enrichment
+    const mockTextModels = [
+        {
+            id: 'zai-org-glm-5-2',
+            model_spec: {
+                name: 'GLM 5.2',
+                availableContextTokens: 1000000,
+                pricing: { input: 1.4, output: 4.4, cache_input: 0.26 }
+            }
+        },
+        {
+            id: 'qwen3-coder-480b-a35b-instruct',
+            model_spec: {
+                name: 'Qwen 3 Coder (480B)',
+                availableContextTokens: 256000,
+                pricing: { input: 0.75, output: 3.0 }
+            }
+        },
+        {
+            id: 'custom-new-model',
+            model_spec: {
+                name: 'Custom New Model',
+                availableContextTokens: 128000,
+                pricing: { input: 0.2, output: 0.8 }
+            }
+        }
+    ];
+    const mockImageModels = [
+        {
+            id: 'flux-2-pro',
+            model_spec: {
+                name: 'Flux 2 Pro',
+                pricing: { generation: { usd: 0.03 } }
+            }
+        }
+    ];
+
+    const dynamicRes = modelRegistry.processModels(mockTextModels, mockImageModels);
+    assert.equal(dynamicRes.length, 3, 'Dynamic models should enrich all input API models');
+    assert.equal(modelRegistry.imageModels.length, 1);
+    assert.ok(modelRegistry.lastFetched > 0, 'lastFetched should be updated with timestamp on API model fetch');
+
+    // 3. Robustness: passing empty arrays subsequently does not wipe loaded models
+    const preserved = modelRegistry.processModels([], []);
+    assert.equal(preserved.length, 3, 'Loaded models should be preserved rather than wiped by empty fallback call');
+    assert.equal(modelRegistry.imageModels.length, 1);
+});
+
+test('PriceMonitor detectChanges and detectNewModels accurately identify modifications and additions', () => {
+    const oldPrices = {
+        'deepseek-v4-flash': {
+            type: 'text',
+            name: 'DeepSeek V4 Flash',
+            input: 0.138,
+            output: 0.275,
+            cache_input: 0.069
+        },
+        'flux-2-pro': {
+            type: 'image',
+            name: 'Flux 2 Pro',
+            generation: 0.03
+        }
+    };
+
+    const newPrices = {
+        'deepseek-v4-flash': {
+            type: 'text',
+            name: 'DeepSeek V4 Flash',
+            input: 0.100, // price dropped!
+            output: 0.275,
+            cache_input: 0.050
+        },
+        'flux-2-pro': {
+            type: 'image',
+            name: 'Flux 2 Pro',
+            generation: 0.03
+        },
+        'brand-new-model': {
+            type: 'text',
+            name: 'Brand New Model',
+            input: 0.50,
+            output: 2.00
+        }
+    };
+
+    const changes = PriceMonitor.detectChanges(oldPrices, newPrices, ['deepseek-v4-flash']);
+    assert.equal(changes.length, 1);
+    assert.equal(changes[0].id, 'deepseek-v4-flash');
+    assert.equal(changes[0].isFavorite, true);
+    assert.equal(changes[0].fieldChanges.length, 2); // input and cache_input changed
+
+    const newModels = PriceMonitor.detectNewModels(oldPrices, newPrices);
+    assert.equal(newModels.length, 1);
+    assert.equal(newModels[0].id, 'brand-new-model');
 });

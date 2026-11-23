@@ -691,7 +691,8 @@ class ModelRegistry {
                     tags: known.tags || (isNew ? [category, 'new'] : [category])
                 });
             }
-        } else {
+            this.models = enriched;
+        } else if (!this.models || this.models.length === 0) {
             // Use known specs as fallback
             for (const [id, spec] of Object.entries(MODEL_SPECS)) {
                 const pricing = spec.pricing || { input: 0.5, output: 2.0 };
@@ -737,9 +738,11 @@ class ModelRegistry {
                     tags: spec.tags
                 });
             }
+            this.models = enriched;
+        } else {
+            // Preserve existing models if already loaded
+            enriched.push(...this.models);
         }
-
-        this.models = enriched;
 
         // Process Image Models
         const enrichedImages = [];
@@ -782,7 +785,8 @@ class ModelRegistry {
                     traits: spec.traits || known.traits || (isNew ? ['new'] : [])
                 });
             }
-        } else {
+            this.imageModels = enrichedImages;
+        } else if (!this.imageModels || this.imageModels.length === 0) {
             // Use fallback image model specs
             for (const [id, spec] of Object.entries(IMAGE_MODEL_SPECS)) {
                 const price = spec.priceUsd ?? (spec.pricing?.generation?.usd ?? 0.03);
@@ -814,10 +818,12 @@ class ModelRegistry {
                     traits: spec.traits || []
                 });
             }
+            this.imageModels = enrichedImages;
+        } else {
+            enrichedImages.push(...this.imageModels);
         }
 
-        this.imageModels = enrichedImages;
-        if (apiModels && apiModels.length > 0) {
+        if ((apiTextModels && apiTextModels.length > 0) || (apiImageModels && apiImageModels.length > 0)) {
             this.lastFetched = Date.now();
         }
         return enriched;

@@ -302,18 +302,33 @@ export async function runPriceCheck({ force = false, source = 'manual', useRegis
                 return { changes: [], newModels: [], isInitial: true };
             }
 
-            const changes = PriceMonitor.diffPrices(lastPrices, currentPrices, favoriteModels, recentModels);
-            const newModels = PriceMonitor.detectNewModels(lastPrices, currentPrices, modelRegistry.models, modelRegistry.imageModels);
+            const changes = PriceMonitor.detectChanges(lastPrices, currentPrices, favoriteModels, recentModels);
+            const newModels = PriceMonitor.detectNewModels(lastPrices, currentPrices);
 
             if (changes.length > 0 || newModels.length > 0 || force) {
                 await Settings.saveLastKnownPrices(currentPrices);
             }
-            if (changes.length > 0) {
-                await Settings.appendPriceHistory(changes, source);
-                await notifyPriceChanges(changes, false);
-            }
             if (newModels.length > 0) {
+                await Settings.addNewModelEvents(newModels);
                 await notifyNewModels(newModels, false);
+                if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+                    chrome.runtime.sendMessage({
+                        action: 'newModelsDetected',
+                        newModels,
+                        source
+                    }).catch(() => {});
+                }
+            }
+            if (changes.length > 0) {
+                await Settings.addPriceChangeEvents(changes);
+                await notifyPriceChanges(changes, false);
+                if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+                    chrome.runtime.sendMessage({
+                        action: 'priceChangesDetected',
+                        changes,
+                        source
+                    }).catch(() => {});
+                }
             }
             return { changes, newModels, isInitial: false };
         }

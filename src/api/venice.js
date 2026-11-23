@@ -60,24 +60,28 @@ export class VeniceAPI {
         }
 
         const apiKey = await this.getApiKey();
-        if (!apiKey) {
-            const [discoveredMap, seenNewModels] = await Promise.all([
-                Settings.getDiscoveredModels().catch(() => ({})),
-                Settings.getSeenNewModels().catch(() => ([]))
-            ]);
-            return modelRegistry.processModels([], [], discoveredMap, seenNewModels);
-        }
-
         const headers = {
-            'Authorization': `Bearer ${apiKey}`,
             'Accept': 'application/json'
         };
+        if (apiKey) {
+            headers['Authorization'] = `Bearer ${apiKey}`;
+        }
 
         try {
-            const [textResp, imageResp] = await Promise.all([
+            let [textResp, imageResp] = await Promise.all([
                 fetch(`${this.baseUrl}/models`, { headers }),
                 fetch(`${this.baseUrl}/models?type=image`, { headers }).catch(() => ({ ok: false }))
             ]);
+
+            // If authenticated request failed with 401/403, retry with public endpoints (no key)
+            if (!textResp.ok && apiKey && (textResp.status === 401 || textResp.status === 403)) {
+                console.warn('[API] /models failed with user key (' + textResp.status + '), retrying public catalog...');
+                const publicHeaders = { 'Accept': 'application/json' };
+                [textResp, imageResp] = await Promise.all([
+                    fetch(`${this.baseUrl}/models`, { headers: publicHeaders }),
+                    fetch(`${this.baseUrl}/models?type=image`, { headers: publicHeaders }).catch(() => ({ ok: false }))
+                ]);
+            }
 
             if (!textResp.ok) {
                 console.warn('[API] /models returned error status:', textResp.status);

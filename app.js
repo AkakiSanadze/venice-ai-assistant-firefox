@@ -262,6 +262,17 @@ class VeniceAssistantApp {
         veniceAPI.fetchModels().then(async () => {
             this.chat.updateModelUI();
             this.chat.renderQuickFavorites();
+            if (this.chat.renderCouncilPreview) await this.chat.renderCouncilPreview();
+            if (this.chat.renderDebatePreview) await this.chat.renderDebatePreview();
+            if (this.modelModal && this.modelModal.isOpen()) {
+                this.modelModal.renderList();
+            }
+            if (this.imageModal && this.imageModal.isOpen()) {
+                this.imageModal.populateModelsDropdown();
+            }
+            if (this.settingsModal && !this.settingsModal.modalEl.classList.contains('hidden')) {
+                await this.settingsModal.open();
+            }
             // Perform passive price check using already-fetched modelRegistry (avoids duplicate HTTP fetch)
             await runPriceCheck({ source: 'sidebar_open', useRegistry: true });
             await this.updatePriceAlertBanner();
