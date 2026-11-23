@@ -18,6 +18,9 @@ export const MODEL_CATEGORIES = [
     { id: 'qwen', name: 'Qwen', isBrand: true },
     { id: 'mistral', name: 'Mistral', isBrand: true },
     { id: 'google', name: 'Google', isBrand: true },
+    { id: 'glm', name: 'GLM', isBrand: true },
+    { id: 'kimi', name: 'Kimi', isBrand: true },
+    { id: 'minimax', name: 'MiniMax', isBrand: true },
     { id: 'reasoning', name: 'Reasoning', icon: '🧠' },
     { id: 'coding', name: 'Coding', icon: '💻' },
     { id: 'fast', name: 'Fast & Light', icon: '⚡' },
@@ -456,6 +459,7 @@ class ModelRegistry {
         if (idLower.includes('mistral') || nameLower.includes('mistral') || idLower.includes('codestral') || idLower.includes('pixtral')) return 'Mistral';
         if (idLower.includes('hermes') || idLower.includes('nous')) return 'Nous Research';
         if (idLower.includes('kimi') || idLower.includes('moonshot')) return 'Moonshot';
+        if (idLower.includes('minimax')) return 'MiniMax';
         if (idLower.includes('flux') || idLower.includes('bfl')) return 'Black Forest Labs';
         if (idLower.includes('sd35') || idLower.includes('stability')) return 'Stability AI';
         if (idLower.includes('civitai') || idLower.includes('wai')) return 'Civitai';
@@ -488,8 +492,8 @@ class ModelRegistry {
             return 'fast';
         }
 
-        // Default for standard large/general models is reasoning
-        return 'reasoning';
+        // Default for standard general-purpose models (do not mislabel as reasoning)
+        return 'flagship';
     }
 
     /**
@@ -594,6 +598,12 @@ class ModelRegistry {
                 const known = MODEL_SPECS[id] || {};
                 const spec = item.model_spec || {};
 
+                // Skip models whose scheduled removal date has already passed; badge the rest
+                const deprecation = spec.deprecation || null;
+                const removesAtMs = deprecation?.removesAt ? Date.parse(deprecation.removesAt) : NaN;
+                if (!isNaN(removesAtMs) && removesAtMs <= Date.now()) continue;
+                const isDeprecated = !!deprecation;
+
                 const name = spec.name || known.name || id;
                 const provider = known.provider || this.detectProvider(id, name, spec);
                 const contextLimit = spec.availableContextTokens || known.contextLimit || 128000;
@@ -633,9 +643,12 @@ class ModelRegistry {
                 const isAnonymized = !isPrivate;
                 const privacyTier = isTEE ? 'tee' : (isPrivate ? 'private' : 'anonymized');
 
-                const isCoding = !!(known.category === 'coding' || spec.capabilities?.isCoding || idLower.includes('coder') || idLower.includes('codex') || idLower.includes('code-') || idLower.includes('-code') || descLower.includes('code') || descLower.includes('coding') || traits.includes('code') || traits.includes('coding'));
+                const heuristicCoding = !!(known.category === 'coding' || spec.capabilities?.isCoding || idLower.includes('coder') || idLower.includes('codex') || idLower.includes('code-') || idLower.includes('-code') || descLower.includes('code') || descLower.includes('coding') || traits.includes('code') || traits.includes('coding'));
+                // Prefer authoritative API capability flag; fall back to heuristics only when absent
+                const isCoding = typeof caps.optimizedForCode === 'boolean' ? (caps.optimizedForCode || known.category === 'coding') : heuristicCoding;
 
-                const isReasoning = !!(known.isReasoning || spec.capabilities?.isReasoning || spec.capabilities?.supportsReasoning || idLower.includes('thinking') || idLower.includes('reason') || idLower.includes('think') || idLower.includes('-r1') || idLower.includes('qwq') || idLower.includes('o1') || idLower.includes('o3') || descLower.includes('reasoning') || descLower.includes('chain-of-thought') || traits.includes('reasoning') || idLower.includes('glm-5.3') || idLower.includes('glm-5.2') || idLower.includes('glm-5.1'));
+                const heuristicReasoning = !!(known.isReasoning || spec.capabilities?.isReasoning || spec.capabilities?.supportsReasoning || idLower.includes('thinking') || idLower.includes('reason') || idLower.includes('think') || idLower.includes('-r1') || idLower.includes('qwq') || idLower.includes('o1') || idLower.includes('o3') || descLower.includes('reasoning') || descLower.includes('chain-of-thought') || traits.includes('reasoning') || idLower.includes('glm-5.3') || idLower.includes('glm-5.2') || idLower.includes('glm-5.1'));
+                const isReasoning = typeof caps.supportsReasoning === 'boolean' ? (caps.supportsReasoning || !!known.isReasoning) : heuristicReasoning;
 
                 const supportsVision = !!(spec.capabilities?.supportsVision || known.supportsVision || idLower.includes('vl-') || idLower.includes('vision') || idLower.includes('-vl') || traits.includes('vision'));
 
@@ -687,6 +700,8 @@ class ModelRegistry {
                     isAnonymized,
                     privacyTier,
                     isNew,
+                    isDeprecated,
+                    deprecation,
                     description: spec.description || known.description || 'High-performance AI model on Venice.',
                     tags: known.tags || (isNew ? [category, 'new'] : [category])
                 });
@@ -1007,6 +1022,8 @@ class ModelRegistry {
         if (id.includes('gemini') || id.includes('gemma') || name.includes('gemini') || provider.includes('google')) return 'google';
         if (id.includes('mistral') || name.includes('mistral') || provider.includes('mistral') || id.includes('codestral') || id.includes('pixtral')) return 'mistral';
         if (id.includes('glm') || id.includes('zai') || name.includes('glm') || provider.includes('zhipu')) return 'glm';
+        if (id.includes('kimi') || name.includes('kimi') || provider.includes('moonshot')) return 'kimi';
+        if (id.includes('minimax') || name.includes('minimax') || provider.includes('minimax')) return 'minimax';
         return 'all';
     }
 
@@ -1028,7 +1045,9 @@ class ModelRegistry {
             qwen: m => m.id.toLowerCase().includes('qwen') || m.name.toLowerCase().includes('qwen') || (m.provider || '').toLowerCase().includes('alibaba') || (m.provider || '').toLowerCase().includes('tongyi'),
             mistral: m => m.id.toLowerCase().includes('mistral') || m.name.toLowerCase().includes('mistral') || (m.provider || '').toLowerCase().includes('mistral') || m.id.toLowerCase().includes('codestral') || m.id.toLowerCase().includes('pixtral'),
             google: m => m.id.toLowerCase().includes('gemini') || m.id.toLowerCase().includes('gemma') || m.name.toLowerCase().includes('gemini') || (m.provider || '').toLowerCase().includes('google'),
-            glm: m => m.id.toLowerCase().includes('glm') || m.id.toLowerCase().includes('zai') || m.name.toLowerCase().includes('glm') || (m.provider || '').toLowerCase().includes('zhipu')
+            glm: m => m.id.toLowerCase().includes('glm') || m.id.toLowerCase().includes('zai') || m.name.toLowerCase().includes('glm') || (m.provider || '').toLowerCase().includes('zhipu'),
+            kimi: m => m.id.toLowerCase().includes('kimi') || m.name.toLowerCase().includes('kimi') || (m.provider || '').toLowerCase().includes('moonshot'),
+            minimax: m => m.id.toLowerCase().includes('minimax') || m.name.toLowerCase().includes('minimax') || (m.provider || '').toLowerCase().includes('minimax')
         };
 
         if (category === 'new') {

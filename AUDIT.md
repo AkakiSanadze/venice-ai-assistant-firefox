@@ -1,4 +1,4 @@
-# Venice AI Assistant Extension — Full Audit (v5.7.2)
+# Venice AI Assistant Extension — Full Audit (v5.7.4)
 
 Date: 2026-11-19 · Scope: security, bugs, architecture, store-readiness, test coverage
 
@@ -43,3 +43,13 @@ Status: Updated after the v5.7.2 comprehensive audit & hardening pass (`tests/un
 
 - Syntax verification (`node --check`) across all extension ES modules and entry scripts.
 - Zero-dependency `node:test` unit suite in `tests/unit.test.mjs` covering `safeEvaluateMath`, `parseToolAction`, `Markdown.render`/`highlightCode`, `tokens.js` estimation & cost math, and i18n parity.
+
+---
+
+## 4. v5.7.3 – v5.7.4 FIXES
+
+- **Model catalog capped at 26 (v5.7.3)** — `registry.js` referenced undefined `apiModels`, so a `ReferenceError` made `fetchModels()` fall back to the 26 static models. Fixed; `/models` now also loads without an API key (public endpoint) and loaded models are never overwritten by an empty fallback call. `price-monitor.js` `useRegistry` branch repaired (`detectChanges`, `addPriceChangeEvents`, `addNewModelEvents`).
+- **Broken code highlighting HTML (v5.7.4)** — `Markdown.highlightCode` replaced chained regex passes (which re-matched inside generated `<span>` tags, e.g. `<span <span class=...>`) with a single-pass tokenizer.
+- **Model classification (v5.7.4)** — Coding/Reasoning now use API `capabilities.optimizedForCode` / `supportsReasoning` when present (heuristics only as fallback); default category no longer mislabels general models as reasoning.
+- **Brand filters & deprecation (v5.7.4)** — added GLM, Kimi, MiniMax pills; models past `deprecation.removesAt` are hidden, others get a ⚠️ Deprecated badge.
+- Manual QA procedure: see `TESTING_GUIDE.md`.

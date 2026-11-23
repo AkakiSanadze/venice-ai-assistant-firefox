@@ -24,7 +24,7 @@ globalThis.chrome = {
     runtime: {
         id: 'test-extension-id',
         getURL: (p) => `chrome-extension://test/${p}`,
-        getManifest: () => ({ version: '5.7.3' }),
+        getManifest: () => ({ version: '5.7.4' }),
         onMessage: { addListener: () => {} },
         sendMessage: () => {}
     },
@@ -289,4 +289,46 @@ test('PriceMonitor detectChanges and detectNewModels accurately identify modific
     const newModels = PriceMonitor.detectNewModels(oldPrices, newPrices);
     assert.equal(newModels.length, 1);
     assert.equal(newModels[0].id, 'brand-new-model');
+});
+
+test('Markdown highlightCode emits well-formed, non-nested token spans', () => {
+    const samples = [
+        'def hello():\n    return 42',
+        'class Foo { x = 1.5e3; }',
+        'const s = "a // b"; // trailing',
+        "x = 0x1F # note\nprint('it is')",
+        'if (true) { return null; }'
+    ];
+    for (const code of samples) {
+        const html = Markdown.highlightCode(code);
+        assert.equal(html.includes('<span <span'), false, `broken nested tag for: ${code}`);
+        const opens = (html.match(/<span /g) || []).length;
+        const closes = (html.match(/<\/span>/g) || []).length;
+        assert.equal(opens, closes, `unbalanced spans for: ${code}`);
+        assert.equal(html.replace(/<\/?span[^>]*>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&'), code);
+    }
+    assert.ok(Markdown.highlightCode('return 42').includes('<span class="token-number">42</span>'));
+});
+
+test('ModelRegistry uses API capability flags and handles deprecation', () => {
+    modelRegistry.models = [];
+    modelRegistry.imageModels = [];
+    const day = 24 * 60 * 60 * 1000;
+    const res = modelRegistry.processModels([
+        { id: 'plain-model', model_spec: { name: 'Plain', description: 'Great at code review prose', capabilities: { optimizedForCode: false, supportsReasoning: false } } },
+        { id: 'coder-flagged', model_spec: { name: 'Flagged', capabilities: { optimizedForCode: true, supportsReasoning: true } } },
+        { id: 'expired-model', model_spec: { name: 'Expired', deprecation: { removesAt: new Date(Date.now() - day).toISOString() } } },
+        { id: 'soon-removed', model_spec: { name: 'Soon', deprecation: { removesAt: new Date(Date.now() + 5 * day).toISOString(), replacementModelId: 'plain-model' } } },
+        { id: 'kimi-test', model_spec: { name: 'Kimi Test' } }
+    ], []);
+    const byId = Object.fromEntries(res.map(m => [m.id, m]));
+    assert.equal(byId['expired-model'], undefined, 'expired deprecated model must be hidden');
+    assert.equal(byId['soon-removed'].isDeprecated, true);
+    assert.equal(byId['plain-model'].isCoding, false);
+    assert.equal(byId['plain-model'].isReasoning, false);
+    assert.equal(byId['coder-flagged'].isCoding, true);
+    assert.equal(byId['coder-flagged'].isReasoning, true);
+    assert.equal(modelRegistry.filterModels({ category: 'coding' }).some(m => m.id === 'plain-model'), false);
+    assert.equal(modelRegistry.filterModels({ category: 'reasoning' }).some(m => m.id === 'plain-model'), false);
+    assert.equal(modelRegistry.filterModels({ category: 'kimi' }).some(m => m.id === 'kimi-test'), true);
 });

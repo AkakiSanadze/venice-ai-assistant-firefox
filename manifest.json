@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Venice AI Assistant",
-  "version": "5.7.3",
+  "version": "5.7.4",
   "description": "Privacy-first Firefox Sidebar for Venice AI: AI Council, AI Debate, Vision Model, Audio Transcription, Agentic Fact-Checking, Citations, & Free TTS.",
   "browser_specific_settings": {
     "gecko": {

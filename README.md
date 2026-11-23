@@ -6,7 +6,7 @@
   <!-- Badges -->
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="#"><img src="https://img.shields.io/badge/Firefox-WebExtension%20(MV3)-orange.svg" alt="Firefox WebExtension MV3"></a>
-  <a href="#"><img src="https://img.shields.io/badge/Version-5.7.2-informational.svg" alt="Version 5.7.2"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Version-5.7.4-informational.svg" alt="Version 5.7.4"></a>
   <a href="https://venice.ai"><img src="https://img.shields.io/badge/Powered_by-Venice_AI-purple.svg" alt="Venice AI"></a>
   <a href="#"><img src="https://img.shields.io/badge/Architecture-Modular_ESM-brightgreen.svg" alt="Modular ESM"></a>
   <a href="#"><img src="https://img.shields.io/badge/Privacy-100%25_Local_Storage-success.svg" alt="Privacy First"></a>
@@ -14,7 +14,17 @@
 
 ---
 
-## 🌟 What's New in v5.7.2 & v5.7.x
+## 🌟 What's New in v5.7.4 & v5.7.x
+
+### 🚀 Highlighter, Capability-based Classification & Deprecation (v5.7.4)
+- **Single-Pass Code Highlighter:** Replaced multi-pass chained regexes in `Markdown.highlightCode` with a single-pass tokenizer, preventing broken nested span tags (e.g. `<span <span class=...>`) and escaping issues.
+- **Authoritative Model Classification:** Coding and Reasoning categories now use authoritative API capability flags (`capabilities.optimizedForCode`, `capabilities.supportsReasoning`) when available. Default fallback no longer mislabels general models as reasoning.
+- **Brand Filters & Deprecation Handling:** Added GLM, Kimi, and MiniMax brand filters. Models past scheduled removal dates are automatically hidden, while soon-to-be-deprecated models display a clear `⚠️ Deprecated` badge with replacement model hints.
+- **Full Testing & QA Guide:** Added comprehensive pre-release QA checklist in `TESTING_GUIDE.md` covering automated checks and smoke testing for Firefox & Chrome.
+
+### 🌐 Full Venice Model Catalog & Public Loading (v5.7.3)
+- **Full Catalog Sync:** Fixed undefined variable reference in `registry.js` that previously triggered a fallback to 26 static models, unlocking the full 140+ text and 50+ image model catalog.
+- **Public `/models` Support:** The model catalog now loads freely even without entering an API key.
 
 ### 🛡️ Security Hardening, Debate Closing & Unit Tests (v5.7.2)
 - **XSS, CSP & Protocol Hardening:** Removed raw HTML `<details>` passthrough in Markdown rendering, enforced strict `http(s):` citation/scrape validation, HTML-escaped model/price modals, and replaced `new Function()` in agent math evaluation with a CSP-safe recursive-descent parser (`safeEvaluateMath`).

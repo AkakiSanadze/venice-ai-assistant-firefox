@@ -254,6 +254,12 @@ export class ModelModal {
                 badges += `<span class="model-badge badge-anon" title="${t('privacy.anonTooltip')}">${t('privacy.anonBadge')}</span>`;
             }
 
+            if (model.isDeprecated) {
+                const dep = model.deprecation || {};
+                const depDate = dep.removesAt ? String(dep.removesAt).slice(0, 10) : '';
+                const depTitle = `Deprecated${depDate ? ' — removed on ' + depDate : ''}${dep.replacementModelId ? '. Replacement: ' + dep.replacementModelId : ''}`;
+                badges += `<span class="model-badge" style="background:rgba(245,158,11,0.15);color:#f59e0b;" title="${this.escape(depTitle)}">⚠️ Deprecated</span>`;
+            }
             if (model.isNew) {
                 badges += `<span class="model-badge new" data-dismiss-new="${model.id}" title="Click to dismiss NEW badge">✨ NEW ✕</span>`;
             }

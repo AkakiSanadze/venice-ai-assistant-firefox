@@ -6,6 +6,17 @@
 import { createIcon } from './icons.js';
 import { t, getLanguage } from '../i18n/translations.js';
 
+const CODE_KEYWORDS = [
+    'abstract', 'as', 'async', 'await', 'boolean', 'break', 'byte', 'case', 'catch', 'class', 'const', 'continue',
+    'debugger', 'default', 'delete', 'do', 'else', 'enum', 'export', 'extends', 'final', 'finally', 'for', 'from',
+    'function', 'get', 'goto', 'if', 'implements', 'import', 'in', 'instanceof', 'interface', 'let', 'new', 'of',
+    'package', 'private', 'protected', 'public', 'return', 'set', 'static', 'super', 'switch', 'symbol', 'this',
+    'throw', 'try', 'typeof', 'var', 'void', 'while', 'with', 'yield', 'def', 'elif', 'lambda', 'pass', 'raise',
+    'self', 'select', 'where', 'insert', 'into', 'update', 'group', 'by', 'order', 'limit', 'join', 'left', 'right',
+    'inner', 'outer', 'union', 'table', 'drop', 'create', 'alter', 'echo', 'exit', 'fn', 'pub', 'mut', 'struct',
+    'impl', 'trait', 'match'
+];
+
 export const Markdown = {
     /**
      * Escape raw HTML
@@ -37,47 +48,30 @@ export const Markdown = {
      */
     highlightCode(code = '', lang = '') {
         if (!code) return '';
-        let escaped = this.escape(code);
+        const escaped = this.escape(code);
 
-        // Comments: // ... or /* ... */ or # ... or -- ...
-        // Note: negative lookbehind includes '&' so HTML entities like &#39; are never treated as '#' comments
-        const comments = [];
-        escaped = escaped.replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/|(?<![&\w])#[^\n]*|--[^\n]*)/g, (m) => {
-            const ph = `__COMMENT_${comments.length}__`;
-            comments.push(`<span class="token-comment">${m}</span>`);
-            return ph;
+        // Single-pass tokenizer: every character is visited once, so generated
+        // <span> markup is never re-scanned (prevents nested/broken tags).
+        // Alternation order: 1 comment, 2 string, 3 number, 4 boolean, 5 keyword, 6 function call.
+        // Negative lookbehind on '&' / '#' keeps HTML entities (&#39;, &amp;) intact.
+        const TOKEN_RE = new RegExp([
+            '(\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/|(?<![&\\w])#[^\\n]*|--[^\\n]*)',
+            '(&quot;[\\s\\S]*?&quot;|&#39;[\\s\\S]*?&#39;|`[\\s\\S]*?`)',
+            '((?<![&#\\w])(?:0x[0-9a-fA-F]+|\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?)\\b)',
+            '(?<![&#\\w])\\b(true|false|null|undefined|None|True|False)\\b',
+            '(?<![&#\\w])\\b(' + CODE_KEYWORDS.join('|') + ')\\b',
+            '(?<![&#\\w])\\b([a-zA-Z_$][a-zA-Z0-9_$]*)(?=\\s*\\()'
+        ].join('|'), 'g');
+
+        return escaped.replace(TOKEN_RE, (m, comment, str, num, bool, kw) => {
+            const type = comment ? 'comment'
+                : str ? 'string'
+                : num ? 'number'
+                : bool ? 'boolean'
+                : kw ? 'keyword'
+                : 'function';
+            return `<span class="token-${type}">${m}</span>`;
         });
-
-        // Strings: "...", '...', `...`
-        const strings = [];
-        escaped = escaped.replace(/(&quot;[\s\S]*?&quot;|&#39;[\s\S]*?&#39;|`[\s\S]*?`)/g, (m) => {
-            const ph = `__STRING_${strings.length}__`;
-            strings.push(`<span class="token-string">${m}</span>`);
-            return ph;
-        });
-
-        // Numbers
-        escaped = escaped.replace(/\b(\d+(?:\.\d+)?(?:e[+-]?\d+)?|0x[0-9a-fA-F]+)\b/g, '<span class="token-number">$1</span>');
-
-        // Keywords
-        const keywordsRegex = /\b(abstract|as|async|await|boolean|break|byte|case|catch|class|const|continue|debugger|default|delete|do|else|enum|export|extends|false|final|finally|for|from|function|get|goto|if|implements|import|in|instanceof|interface|let|new|null|of|package|private|protected|public|return|set|static|super|switch|symbol|this|throw|true|try|typeof|undefined|var|void|while|with|yield|def|elif|lambda|pass|raise|None|True|False|self|select|from|where|insert|into|update|delete|group|by|order|limit|join|left|right|inner|outer|union|table|drop|create|alter|echo|exit|fn|pub|mut|struct|impl|trait|match)\b/g;
-        escaped = escaped.replace(keywordsRegex, '<span class="token-keyword">$1</span>');
-
-        // Booleans & Special Values
-        escaped = escaped.replace(/\b(true|false|null|undefined|None|True|False)\b/g, '<span class="token-boolean">$1</span>');
-
-        // Functions: foo()
-        escaped = escaped.replace(/\b([a-zA-Z_$][a-zA-Z0-9_$]*)\s*(?=\()/g, '<span class="token-function">$1</span>');
-
-        // Restore Strings & Comments
-        strings.forEach((str, i) => {
-            escaped = escaped.replace(`__STRING_${i}__`, str);
-        });
-        comments.forEach((comm, i) => {
-            escaped = escaped.replace(`__COMMENT_${i}__`, comm);
-        });
-
-        return escaped;
     },
 
     /**
