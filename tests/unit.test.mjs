@@ -332,3 +332,52 @@ test('ModelRegistry uses API capability flags and handles deprecation', () => {
     assert.equal(modelRegistry.filterModels({ category: 'reasoning' }).some(m => m.id === 'plain-model'), false);
     assert.equal(modelRegistry.filterModels({ category: 'kimi' }).some(m => m.id === 'kimi-test'), true);
 });
+
+test('ModelRegistry filterModels handles recent, favorites, brands, capabilities, and search ranking', () => {
+    modelRegistry.models = [];
+    modelRegistry.imageModels = [];
+    modelRegistry.processModels([], []);
+
+    // Recent models preserves order, deduplicates, ignores invalid IDs
+    const recents = modelRegistry.filterModels({
+        category: 'recent',
+        recentModels: ['claude-sonnet-45', 'undefined', 'deepseek-v4-flash', 'claude-sonnet-45', 'nonexistent-model', 'flux-2-pro']
+    });
+    assert.deepEqual(
+        recents.map(m => m.id),
+        ['claude-sonnet-45', 'deepseek-v4-flash', 'flux-2-pro'],
+        'Recent filter must preserve order, skip duplicates/invalid IDs, and resolve both text & image models'
+    );
+
+    // Favorites filter preserves order & ignores invalid IDs
+    const favs = modelRegistry.filterModels({
+        category: 'favorites',
+        favorites: ['grok-41-fast', 'null', 'deepseek-v4-flash']
+    });
+    assert.deepEqual(favs.map(m => m.id), ['grok-41-fast', 'deepseek-v4-flash']);
+
+    // Coding filter matches models tagged with 'code' as well as 'coding'
+    const codingIds = modelRegistry.filterModels({ category: 'coding' }).map(m => m.id);
+    assert.ok(codingIds.includes('qwen3-coder-480b-a35b-instruct'));
+    assert.ok(codingIds.includes('grok-code-fast-1'));
+    assert.ok(codingIds.includes('openai-gpt-52-codex'));
+
+    // Fast filter includes flash models like e2ee-glm-5-3-flash without flagging heavy flagships
+    const fastIds = modelRegistry.filterModels({ category: 'fast' }).map(m => m.id);
+    assert.ok(fastIds.includes('e2ee-glm-5-3-flash'), 'Flash variant e2ee-glm-5-3-flash should be included in fast');
+    assert.ok(fastIds.includes('deepseek-v4-flash'));
+    assert.equal(fastIds.includes('claude-opus-4-6'), false);
+
+    // Brand filters catch Mistral/Gemma/OpenAI/Anthropic correctly
+    const googleIds = modelRegistry.filterModels({ category: 'google' }).map(m => m.id);
+    assert.ok(googleIds.includes('google-gemma-3-27b-it'));
+    assert.ok(googleIds.includes('gemini-3-flash-preview'));
+
+    // Search query ranks direct name/ID matches ahead of description-only matches
+    const searchRes = modelRegistry.filterModels({ category: 'all', query: 'flash' });
+    assert.ok(searchRes.length > 0);
+    assert.ok(
+        searchRes[0].name.toLowerCase().includes('flash') || searchRes[0].id.toLowerCase().includes('flash'),
+        'Top search result should match query in name/id'
+    );
+});

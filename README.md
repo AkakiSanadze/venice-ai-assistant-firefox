@@ -6,7 +6,7 @@
   <!-- Badges -->
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="#"><img src="https://img.shields.io/badge/Firefox-WebExtension%20(MV3)-orange.svg" alt="Firefox WebExtension MV3"></a>
-  <a href="#"><img src="https://img.shields.io/badge/Version-5.7.4-informational.svg" alt="Version 5.7.4"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Version-5.7.5-informational.svg" alt="Version 5.7.5"></a>
   <a href="https://venice.ai"><img src="https://img.shields.io/badge/Powered_by-Venice_AI-purple.svg" alt="Venice AI"></a>
   <a href="#"><img src="https://img.shields.io/badge/Architecture-Modular_ESM-brightgreen.svg" alt="Modular ESM"></a>
   <a href="#"><img src="https://img.shields.io/badge/Privacy-100%25_Local_Storage-success.svg" alt="Privacy First"></a>
@@ -14,7 +14,13 @@
 
 ---
 
-## 🌟 What's New in v5.7.4 & v5.7.x
+## 🌟 What's New in v5.7.5 & v5.7.x
+
+### 🎯 Model Switcher Anchoring, Summary Bar & Refined Filters (v5.7.5)
+- **Active Model Summary Bar & Anchoring:** `ModelModal` now anchors/scrolls to the currently active model and displays a pinned **Selected** summary bar with a 1-click **Locate** button and **Current** badge.
+- **Recent Models Category (`🕒`):** Added a dedicated **Recent** filter preserving recently used text and image models in order.
+- **Search UX & Refined Filters:** Added a clear-search button, a "Search in All Models" empty-state fallback, improved `coding`/`fast`/brand filtering, and relevance-ranked search prioritizing direct name/ID matches.
+- **UI Sync & Settings Fix:** Synced Quick Favorites highlighting on new chat and conversation switches, and fixed the Settings default model dropdown filter (`!m.isImageModel`).
 
 ### 🚀 Highlighter, Capability-based Classification & Deprecation (v5.7.4)
 - **Single-Pass Code Highlighter:** Replaced multi-pass chained regexes in `Markdown.highlightCode` with a single-pass tokenizer, preventing broken nested span tags (e.g. `<span <span class=...>`) and escaping issues.

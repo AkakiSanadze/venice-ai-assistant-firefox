@@ -1522,7 +1522,7 @@ export class SettingsModal {
     _populateModelSelect(selectEl, selectedId) {
         if (!selectEl) return;
         const allModels = modelRegistry.getModels ? modelRegistry.getModels() : [];
-        const textModels = allModels.filter(m => !m.isImage);
+        const textModels = allModels.filter(m => !m.isImageModel);
 
         let html = '';
         textModels.forEach(m => {

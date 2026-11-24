@@ -87,6 +87,7 @@ class VeniceAssistantApp {
         });
 
         this.modelModal = new ModelModal({
+            getActiveModelId: () => this.chat?.currentModelId,
             onModelSelect: (model) => {
                 if (model.isImageModel || model.category === 'image') {
                     this.imageModal.open();
@@ -265,7 +266,8 @@ class VeniceAssistantApp {
             if (this.chat.renderCouncilPreview) await this.chat.renderCouncilPreview();
             if (this.chat.renderDebatePreview) await this.chat.renderDebatePreview();
             if (this.modelModal && this.modelModal.isOpen()) {
-                this.modelModal.renderList();
+                this.modelModal.renderActiveSummary();
+                this.modelModal.renderList({ anchorToActive: !this.modelModal.searchQuery?.trim() });
             }
             if (this.imageModal && this.imageModal.isOpen()) {
                 this.imageModal.populateModelsDropdown();

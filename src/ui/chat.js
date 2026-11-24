@@ -1464,6 +1464,7 @@ export class ChatController {
         if (defaultModel) {
             this.currentModelId = defaultModel;
             this.updateModelUI();
+            this.renderQuickFavorites();
         }
 
         this.currentConversation = {
@@ -1500,6 +1501,7 @@ export class ChatController {
         if (conversation.modelUsed) {
             this.currentModelId = conversation.modelUsed;
             this.updateModelUI();
+            this.renderQuickFavorites();
         }
 
         await Settings.setActiveConversationId(conversation.id);

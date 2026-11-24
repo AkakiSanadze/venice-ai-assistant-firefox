@@ -7,6 +7,7 @@
 export const MODEL_CATEGORIES = [
     { id: 'all', name: 'All Models', icon: '🌐' },
     { id: 'favorites', name: 'Starred', icon: '⭐' },
+    { id: 'recent', name: 'Recent', icon: '🕒' },
     { id: 'new', name: 'New', icon: '✨' },
     { id: 'private', name: 'Private', icon: '🔒' },
     { id: 'tee', name: 'TEE / E2EE', icon: '🛡️' },
@@ -453,10 +454,10 @@ class ModelRegistry {
         if (idLower.includes('llama') || nameLower.includes('llama') || idLower.includes('meta')) return 'Meta';
         if (idLower.includes('deepseek') || nameLower.includes('deepseek')) return 'DeepSeek';
         if (idLower.includes('claude') || nameLower.includes('claude') || idLower.includes('anthropic')) return 'Anthropic';
-        if (idLower.includes('gpt') || idLower.includes('openai') || nameLower.includes('gpt')) return 'OpenAI';
+        if (idLower.includes('gpt') || idLower.includes('openai') || nameLower.includes('gpt') || /^o[134](-|$)/.test(idLower)) return 'OpenAI';
         if (idLower.includes('gemini') || idLower.includes('gemma') || nameLower.includes('gemini') || nameLower.includes('gemma')) return 'Google';
         if (idLower.includes('grok') || nameLower.includes('grok') || idLower.includes('xai')) return 'xAI';
-        if (idLower.includes('mistral') || nameLower.includes('mistral') || idLower.includes('codestral') || idLower.includes('pixtral')) return 'Mistral';
+        if (idLower.includes('mistral') || nameLower.includes('mistral') || idLower.includes('mixtral') || idLower.includes('ministral') || idLower.includes('devstral') || idLower.includes('codestral') || idLower.includes('pixtral')) return 'Mistral';
         if (idLower.includes('hermes') || idLower.includes('nous')) return 'Nous Research';
         if (idLower.includes('kimi') || idLower.includes('moonshot')) return 'Moonshot';
         if (idLower.includes('minimax')) return 'MiniMax';
@@ -655,7 +656,8 @@ class ModelRegistry {
                 const isUncensored = !!(spec.uncensored || known.isUncensored || idLower.includes('uncensored') || idLower.includes('heretic') || idLower.includes('abliterated') || idLower.includes('hermes') || descLower.includes('uncensored') || traits.includes('uncensored'));
 
                 // Fast / Lightweight: strict criteria (small/budget/low-latency)
-                const isHeavyFlagship = idLower.includes('5.3') || idLower.includes('5.2') || idLower.includes('5.1') || idLower.includes('405b') || idLower.includes('70b') || idLower.includes('opus') || idLower.includes('gpt-5') || inputVal > 0.8;
+                const isFlashVariant = idLower.includes('flash') || idLower.includes('mini') || idLower.includes('lite');
+                const isHeavyFlagship = !isFlashVariant && (idLower.includes('5.3') || idLower.includes('5-3') || idLower.includes('5.2') || idLower.includes('5-2') || idLower.includes('5.1') || idLower.includes('5-1') || idLower.includes('405b') || idLower.includes('70b') || idLower.includes('opus') || idLower.includes('gpt-5') || inputVal > 0.8);
 
                 const isFast = !isHeavyFlagship && !!(
                     known.category === 'fast' ||
@@ -1017,10 +1019,10 @@ class ModelRegistry {
         if (id.includes('deepseek') || name.includes('deepseek') || provider.includes('deepseek')) return 'deepseek';
         if (id.includes('qwen') || name.includes('qwen') || provider.includes('alibaba') || provider.includes('tongyi')) return 'qwen';
         if (id.includes('llama') || name.includes('llama') || provider.includes('meta')) return 'llama';
-        if (id.includes('claude') || name.includes('claude') || provider.includes('anthropic')) return 'claude';
-        if (id.includes('gpt') || id.includes('openai') || name.includes('gpt') || provider.includes('openai')) return 'openai';
-        if (id.includes('gemini') || id.includes('gemma') || name.includes('gemini') || provider.includes('google')) return 'google';
-        if (id.includes('mistral') || name.includes('mistral') || provider.includes('mistral') || id.includes('codestral') || id.includes('pixtral')) return 'mistral';
+        if (id.includes('claude') || name.includes('claude') || id.includes('anthropic') || provider.includes('anthropic')) return 'claude';
+        if (id.includes('gpt') || id.includes('openai') || name.includes('gpt') || /^o[134](-|$)/.test(id) || provider.includes('openai')) return 'openai';
+        if (id.includes('gemini') || id.includes('gemma') || name.includes('gemini') || name.includes('gemma') || provider.includes('google')) return 'google';
+        if (id.includes('mistral') || name.includes('mistral') || provider.includes('mistral') || id.includes('mixtral') || id.includes('ministral') || id.includes('devstral') || id.includes('codestral') || id.includes('pixtral')) return 'mistral';
         if (id.includes('glm') || id.includes('zai') || name.includes('glm') || provider.includes('zhipu')) return 'glm';
         if (id.includes('kimi') || name.includes('kimi') || provider.includes('moonshot')) return 'kimi';
         if (id.includes('minimax') || name.includes('minimax') || provider.includes('minimax')) return 'minimax';
@@ -1028,81 +1030,112 @@ class ModelRegistry {
     }
 
     /**
+     * Resolve an ordered list of model IDs into unique, valid model objects
+     */
+    _resolveModelList(ids = []) {
+        if (!Array.isArray(ids) || ids.length === 0) return [];
+        const byId = new Map();
+        for (const m of this.models) {
+            if (m?.id) byId.set(m.id, m);
+        }
+        for (const m of this.getImageModels()) {
+            if (m?.id && !byId.has(m.id)) byId.set(m.id, m);
+        }
+
+        const seen = new Set();
+        const result = [];
+        for (const id of ids) {
+            if (!id || id === 'undefined' || id === 'null' || seen.has(id)) continue;
+            seen.add(id);
+            const resolved = byId.get(id) || (MODEL_SPECS[id] || IMAGE_MODEL_SPECS[id] ? this.getModel(id) : null);
+            if (resolved) result.push(resolved);
+        }
+        return result;
+    }
+
+    /**
      * Filter models by category and search query
      */
-    filterModels({ category = 'all', query = '', favorites = [] } = {}) {
+    filterModels({ category = 'all', query = '', favorites = [], recentModels = [] } = {}) {
         if (!this.models || this.models.length === 0) {
             this.processModels([], []);
         }
         let list = [...this.models];
 
         const brandMatchers = {
-            openai: m => m.id.toLowerCase().includes('gpt') || m.id.toLowerCase().includes('openai') || m.name.toLowerCase().includes('gpt') || (m.provider || '').toLowerCase().includes('openai'),
-            claude: m => m.id.toLowerCase().includes('claude') || m.name.toLowerCase().includes('claude') || (m.provider || '').toLowerCase().includes('anthropic'),
+            openai: m => {
+                const id = m.id.toLowerCase();
+                const name = m.name.toLowerCase();
+                const prov = (m.provider || '').toLowerCase();
+                return id.includes('gpt') || id.includes('openai') || name.includes('gpt') || /^o[134](-|$)/.test(id) || prov.includes('openai');
+            },
+            claude: m => {
+                const id = m.id.toLowerCase();
+                const name = m.name.toLowerCase();
+                const prov = (m.provider || '').toLowerCase();
+                return id.includes('claude') || id.includes('anthropic') || name.includes('claude') || prov.includes('anthropic');
+            },
             deepseek: m => m.id.toLowerCase().includes('deepseek') || m.name.toLowerCase().includes('deepseek') || (m.provider || '').toLowerCase().includes('deepseek'),
             llama: m => m.id.toLowerCase().includes('llama') || m.name.toLowerCase().includes('llama') || (m.provider || '').toLowerCase().includes('meta'),
             grok: m => m.id.toLowerCase().includes('grok') || m.name.toLowerCase().includes('grok') || (m.provider || '').toLowerCase().includes('xai'),
             qwen: m => m.id.toLowerCase().includes('qwen') || m.name.toLowerCase().includes('qwen') || (m.provider || '').toLowerCase().includes('alibaba') || (m.provider || '').toLowerCase().includes('tongyi'),
-            mistral: m => m.id.toLowerCase().includes('mistral') || m.name.toLowerCase().includes('mistral') || (m.provider || '').toLowerCase().includes('mistral') || m.id.toLowerCase().includes('codestral') || m.id.toLowerCase().includes('pixtral'),
-            google: m => m.id.toLowerCase().includes('gemini') || m.id.toLowerCase().includes('gemma') || m.name.toLowerCase().includes('gemini') || (m.provider || '').toLowerCase().includes('google'),
+            mistral: m => {
+                const id = m.id.toLowerCase();
+                const name = m.name.toLowerCase();
+                const prov = (m.provider || '').toLowerCase();
+                return id.includes('mistral') || id.includes('mixtral') || id.includes('ministral') || id.includes('devstral') || id.includes('codestral') || id.includes('pixtral') || name.includes('mistral') || prov.includes('mistral');
+            },
+            google: m => {
+                const id = m.id.toLowerCase();
+                const name = m.name.toLowerCase();
+                const prov = (m.provider || '').toLowerCase();
+                return id.includes('gemini') || id.includes('gemma') || name.includes('gemini') || name.includes('gemma') || prov.includes('google');
+            },
             glm: m => m.id.toLowerCase().includes('glm') || m.id.toLowerCase().includes('zai') || m.name.toLowerCase().includes('glm') || (m.provider || '').toLowerCase().includes('zhipu'),
             kimi: m => m.id.toLowerCase().includes('kimi') || m.name.toLowerCase().includes('kimi') || (m.provider || '').toLowerCase().includes('moonshot'),
             minimax: m => m.id.toLowerCase().includes('minimax') || m.name.toLowerCase().includes('minimax') || (m.provider || '').toLowerCase().includes('minimax')
         };
 
-        if (category === 'new') {
-            const allModels = [...this.models, ...this.getImageModels()];
+        const dedupeAllCandidates = (predicate) => {
+            const allCandidates = [...this.models, ...this.getImageModels()];
             const seen = new Set();
-            list = allModels.filter(m => {
+            return allCandidates.filter(m => {
                 if (!m || seen.has(m.id)) return false;
                 seen.add(m.id);
-                return m.isNew === true;
+                return predicate(m);
             });
+        };
+
+        if (category === 'new') {
+            list = dedupeAllCandidates(m => m.isNew === true);
         } else if (category === 'private') {
             // Return all zero-log private models (both standard Venice private cloud and hardware enclave TEE)
-            const allCandidates = [...this.models, ...this.getImageModels()];
-            const seen = new Set();
-            list = allCandidates.filter(m => {
-                if (!m || seen.has(m.id)) return false;
-                seen.add(m.id);
-                return m.isPrivate === true || m.privacyTier === 'private' || m.privacyTier === 'tee';
-            });
+            list = dedupeAllCandidates(m => m.isPrivate === true || m.privacyTier === 'private' || m.privacyTier === 'tee');
         } else if (category === 'tee') {
             // Return hardware-isolated enclave models only
-            const allCandidates = [...this.models, ...this.getImageModels()];
-            const seen = new Set();
-            list = allCandidates.filter(m => {
-                if (!m || seen.has(m.id)) return false;
-                seen.add(m.id);
-                return m.isTEE === true || m.privacyTier === 'tee';
-            });
+            list = dedupeAllCandidates(m => m.isTEE === true || m.privacyTier === 'tee');
         } else if (category === 'image') {
             list = this.getImageModels();
         } else if (category === 'favorites') {
-            const favSet = new Set(favorites);
-            const foundInModels = this.models.filter(m => favSet.has(m.id));
-            const foundIds = new Set(foundInModels.map(m => m.id));
-            const remaining = favorites
-                .filter(id => !foundIds.has(id))
-                .map(id => this.getModel(id))
-                .filter(Boolean);
-            list = [...foundInModels, ...remaining];
+            list = this._resolveModelList(favorites);
+        } else if (category === 'recent') {
+            list = this._resolveModelList(recentModels);
         } else if (brandMatchers[category]) {
             // When filtering by brand, include all models (text and image) belonging to this provider
-            const allCandidates = [...this.models, ...this.getImageModels()];
-            const seen = new Set();
-            const matcher = brandMatchers[category];
-            list = allCandidates.filter(m => {
-                if (!m || seen.has(m.id)) return false;
-                seen.add(m.id);
-                return matcher(m);
-            });
+            list = dedupeAllCandidates(brandMatchers[category]);
         } else if (category === 'reasoning') {
             list = list.filter(m => m.isReasoning || m.category === 'reasoning' || (m.tags && m.tags.includes('reasoning')));
         } else if (category === 'coding') {
-            list = list.filter(m => m.isCoding || m.category === 'coding' || m.id.toLowerCase().includes('coder') || (m.tags && m.tags.includes('coding')));
+            list = list.filter(m => m.isCoding || m.category === 'coding' || m.id.toLowerCase().includes('coder') || (m.tags && (m.tags.includes('coding') || m.tags.includes('code'))));
         } else if (category === 'fast') {
-            list = list.filter(m => m.isFast || (m.category === 'fast' && !m.id.toLowerCase().includes('5.3') && !m.id.toLowerCase().includes('5.2')) || (m.tags && m.tags.includes('fast')));
+            list = list.filter(m => {
+                if (m.isFast) return true;
+                const idLower = (m.id || '').toLowerCase();
+                const isFlash = idLower.includes('flash') || idLower.includes('mini') || idLower.includes('lite');
+                const isHeavyVersion = !isFlash && (idLower.includes('5.3') || idLower.includes('5.2') || idLower.includes('5.1'));
+                if (isHeavyVersion) return false;
+                return m.category === 'fast' || (m.tags && m.tags.includes('fast'));
+            });
         } else if (category === 'vision') {
             list = list.filter(m => m.supportsVision || m.category === 'vision' || (m.tags && m.tags.includes('vision')));
         } else if (category === 'uncensored') {
@@ -1113,13 +1146,27 @@ class ModelRegistry {
 
         if (query && query.trim()) {
             const q = query.toLowerCase().trim();
-            list = list.filter(m =>
-                (m.name || '').toLowerCase().includes(q) ||
-                (m.id || '').toLowerCase().includes(q) ||
-                (m.provider || '').toLowerCase().includes(q) ||
-                (m.tags && m.tags.some(t => String(t).toLowerCase().includes(q))) ||
-                (m.description && m.description.toLowerCase().includes(q))
-            );
+            const scoreModel = (m) => {
+                const name = (m.name || '').toLowerCase();
+                const id = (m.id || '').toLowerCase();
+                const provider = (m.provider || '').toLowerCase();
+                const tagsMatch = m.tags && m.tags.some(t => String(t).toLowerCase().includes(q));
+                const descMatch = m.description && m.description.toLowerCase().includes(q);
+
+                if (id === q || name === q) return 100;
+                if (name.startsWith(q) || id.startsWith(q)) return 80;
+                if (name.includes(q) || id.includes(q)) return 60;
+                if (provider.includes(q)) return 40;
+                if (tagsMatch) return 30;
+                if (descMatch) return 10;
+                return 0;
+            };
+
+            list = list
+                .map(m => ({ model: m, score: scoreModel(m) }))
+                .filter(item => item.score > 0)
+                .sort((a, b) => b.score - a.score)
+                .map(item => item.model);
         }
 
         return list;

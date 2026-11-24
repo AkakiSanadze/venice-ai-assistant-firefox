@@ -1,7 +1,8 @@
 /**
  * src/ui/model-modal.js
  * State-of-the-Art Model Switcher & Command Palette.
- * Provides instant filtering, categories, favorites, context badges, and keyboard navigation.
+ * Provides instant filtering, categories, favorites, recent models,
+ * active-model anchoring, parameter summary bar, and keyboard navigation.
  */
 
 import { modelRegistry, MODEL_CATEGORIES } from '../models/registry.js';
@@ -10,14 +11,16 @@ import { createIcon, getBrandLogo } from './icons.js';
 import { t, subscribeLanguage, updateDOMTranslations } from '../i18n/translations.js';
 
 export class ModelModal {
-    constructor({ onModelSelect, onFavoritesChange }) {
+    constructor({ onModelSelect, onFavoritesChange, getActiveModelId } = {}) {
         this.onModelSelect = onModelSelect;
         this.onFavoritesChange = onFavoritesChange;
+        this.getActiveModelId = getActiveModelId;
         this.currentCategory = 'all';
         this.searchQuery = '';
         this.selectedIndex = 0;
         this.activeModelId = 'deepseek-v4-flash';
         this.favorites = [];
+        this.recentModels = [];
         this.filteredModels = [];
         this.modalEl = null;
 
@@ -26,8 +29,9 @@ export class ModelModal {
         subscribeLanguage(() => {
             updateDOMTranslations(this.modalEl);
             if (this.isOpen()) {
+                this.renderActiveSummary();
                 this.renderCategories();
-                this.renderList();
+                this.renderList({ anchorToActive: !this.searchQuery.trim() });
             }
         });
     }
@@ -45,12 +49,24 @@ export class ModelModal {
                 <div class="model-modal-header">
                     <div class="model-search-bar">
                         <span class="search-icon">${createIcon('search', 16)}</span>
-                        <input type="text" id="model-search-input" placeholder="${t('modelModal.searchPlaceholder')}" data-i18n-placeholder="modelModal.searchPlaceholder" autocomplete="off" spellcheck="false">
+                        <input type="text" id="model-search-input"
+                               role="combobox"
+                               aria-autocomplete="list"
+                               aria-expanded="true"
+                               aria-controls="model-list-container"
+                               placeholder="${t('modelModal.searchPlaceholder')}"
+                               data-i18n-placeholder="modelModal.searchPlaceholder"
+                               autocomplete="off"
+                               spellcheck="false">
+                        <button type="button" id="model-search-clear" class="model-search-clear hidden" title="${t('modelModal.clearSearch')}" aria-label="${t('modelModal.clearSearch')}">✕</button>
                         <kbd class="kbd-hint">ESC</kbd>
                     </div>
                     <div class="model-category-pills" id="model-category-pills">
                         <!-- Category pills rendered dynamically -->
                     </div>
+                </div>
+                <div class="model-active-summary-bar" id="model-active-summary" role="button" tabindex="0">
+                    <!-- Current active model parameters summary rendered dynamically -->
                 </div>
                 <div class="model-list-container" id="model-list-container" role="listbox">
                     <!-- Models rendered dynamically -->
@@ -68,9 +84,11 @@ export class ModelModal {
 
         document.body.appendChild(this.modalEl);
 
-        // Bind events
+        // Bind DOM references
         this.searchInput = this.modalEl.querySelector('#model-search-input');
+        this.searchClearBtn = this.modalEl.querySelector('#model-search-clear');
         this.pillsContainer = this.modalEl.querySelector('#model-category-pills');
+        this.activeSummaryEl = this.modalEl.querySelector('#model-active-summary');
         this.listContainer = this.modalEl.querySelector('#model-list-container');
         this.footerStats = this.modalEl.querySelector('#model-footer-stats');
 
@@ -80,9 +98,31 @@ export class ModelModal {
 
         this.searchInput.addEventListener('input', (e) => {
             this.searchQuery = e.target.value;
+            this.updateSearchClearUI();
+            const isCleared = !this.searchQuery.trim();
             this.selectedIndex = 0;
-            this.renderList();
+            this.renderList({ anchorToActive: isCleared });
         });
+
+        if (this.searchClearBtn) {
+            this.searchClearBtn.addEventListener('click', () => {
+                this.searchQuery = '';
+                this.searchInput.value = '';
+                this.updateSearchClearUI();
+                this.renderList({ anchorToActive: true });
+                this.searchInput.focus({ preventScroll: true });
+            });
+        }
+
+        if (this.activeSummaryEl) {
+            this.activeSummaryEl.addEventListener('click', () => this.locateActiveModel());
+            this.activeSummaryEl.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    this.locateActiveModel();
+                }
+            });
+        }
 
         this.searchInput.addEventListener('keydown', (e) => {
             this.handleKeyDown(e);
@@ -101,25 +141,48 @@ export class ModelModal {
         });
     }
 
+    updateSearchClearUI() {
+        if (!this.searchClearBtn) return;
+        this.searchClearBtn.classList.toggle('hidden', !this.searchQuery || this.searchQuery.length === 0);
+    }
+
     async open(currentModelId, initialCategory = null) {
-        if (currentModelId) {
-            this.activeModelId = currentModelId;
+        const resolvedId = (currentModelId && currentModelId !== 'undefined' && currentModelId !== 'null')
+            ? currentModelId
+            : (this.getActiveModelId?.() || await Settings.getDefaultModel());
+        if (resolvedId) {
+            this.activeModelId = resolvedId;
         }
+
+        const [favorites, recentModels] = await Promise.all([
+            Settings.get('favoriteModels', []),
+            Settings.get('recentModels', [])
+        ]);
+        this.favorites = Array.isArray(favorites) ? favorites : [];
+        this.recentModels = Array.isArray(recentModels) ? recentModels : [];
+
+        // Always reset category to 'all' on default open so the active model is visible & centered
         if (initialCategory) {
             this.currentCategory = initialCategory;
+        } else {
+            const activeModelObj = modelRegistry.getModel(this.activeModelId);
+            this.currentCategory = (activeModelObj?.isImageModel || activeModelObj?.category === 'image') ? 'image' : 'all';
         }
-        this.favorites = await Settings.get('favoriteModels', []);
-        this.modalEl.classList.remove('hidden');
+
         this.searchQuery = '';
         this.searchInput.value = '';
-        this.selectedIndex = 0;
+        this.updateSearchClearUI();
+        this.modalEl.classList.remove('hidden');
 
+        this.renderActiveSummary();
         this.renderCategories();
-        this.renderList();
+        this.renderList({ anchorToActive: true });
 
-        setTimeout(() => {
-            this.searchInput.focus();
-        }, 50);
+        // Focus search bar without jumping scroll, then ensure active model card is centered
+        requestAnimationFrame(() => {
+            this.scrollToSelected('center', 'instant');
+            this.searchInput.focus({ preventScroll: true });
+        });
     }
 
     close() {
@@ -130,7 +193,7 @@ export class ModelModal {
         if (this.isOpen()) {
             this.close();
         } else {
-            this.open(currentModelId);
+            this.open(currentModelId || this.getActiveModelId?.());
         }
     }
 
@@ -138,9 +201,80 @@ export class ModelModal {
         return !this.modalEl.classList.contains('hidden');
     }
 
+    /**
+     * Locate and center the currently active model in the list from any category/search state
+     */
+    locateActiveModel() {
+        const activeModelObj = modelRegistry.getModel(this.activeModelId);
+        const targetCategory = (activeModelObj?.isImageModel || activeModelObj?.category === 'image') ? 'image' : 'all';
+
+        const activeInCurrent = !this.searchQuery.trim() && this.filteredModels.some(m => m.id === this.activeModelId);
+        if (!activeInCurrent) {
+            this.currentCategory = targetCategory;
+            this.searchQuery = '';
+            this.searchInput.value = '';
+            this.updateSearchClearUI();
+            this.renderCategories();
+        }
+
+        this.renderList({ anchorToActive: true });
+        requestAnimationFrame(() => {
+            this.scrollToSelected('center', 'smooth');
+            this.searchInput.focus({ preventScroll: true });
+        });
+    }
+
+    /**
+     * Render pinned summary bar showing the currently selected model's key parameters
+     */
+    renderActiveSummary() {
+        if (!this.activeSummaryEl) return;
+        const model = modelRegistry.getModel(this.activeModelId);
+        if (!model) {
+            this.activeSummaryEl.classList.add('hidden');
+            return;
+        }
+        this.activeSummaryEl.classList.remove('hidden');
+
+        const family = modelRegistry.getModelFamily(model.id);
+        const brandLogoHtml = getBrandLogo(family, 14, 'active-summary-brand-svg');
+        const privacyIcon = (model.isTEE || model.privacyTier === 'tee')
+            ? '🛡️'
+            : ((model.isPrivate || model.privacyTier === 'private') ? '🔒' : '🎭');
+
+        const metaParts = [];
+        if (model.contextFormatted) metaParts.push(`${model.contextFormatted} ctx`);
+        if (model.pricing) {
+            const inStr = model.priceInputFormatted || (model.pricing.input !== undefined ? modelRegistry.formatPriceNumber(model.pricing.input) : '');
+            const outStr = model.priceOutputFormatted || (model.pricing.output !== undefined ? modelRegistry.formatPriceNumber(model.pricing.output) : '');
+            if (inStr && outStr) metaParts.push(`${inStr} / ${outStr}`);
+        } else if (model.priceFormatted) {
+            metaParts.push(model.priceFormatted);
+        }
+        if (model.isReasoning) metaParts.push('🧠');
+        if (model.isCoding) metaParts.push('💻');
+        if (model.supportsVision) metaParts.push('👁️');
+        if (model.isUncensored) metaParts.push('🔓');
+
+        this.activeSummaryEl.title = `${model.name || model.id} — ${t('modelModal.locateInList')}`;
+        this.activeSummaryEl.innerHTML = `
+            <div class="active-summary-left">
+                <span class="active-summary-label">${t('modelModal.activeBarLabel')}</span>
+                ${brandLogoHtml ? `<span class="active-summary-icon">${brandLogoHtml}</span>` : ''}
+                <span class="active-summary-name">${this.escape(model.name || model.id)}</span>
+                <span class="active-summary-privacy">${privacyIcon}</span>
+            </div>
+            <div class="active-summary-right">
+                <span class="active-summary-meta">${this.escape(metaParts.join(' · '))}</span>
+                <span class="active-summary-locate">${t('modelModal.locateInList')} ↗</span>
+            </div>
+        `;
+    }
+
     renderCategories() {
         const catMap = {
             favorites: t('modelModal.starred'),
+            recent: t('modelModal.recent'),
             all: t('modelModal.all'),
             new: t('modelModal.new'),
             private: t('modelModal.private'),
@@ -168,39 +302,83 @@ export class ModelModal {
             `;
         }).join('');
 
+        const activePill = this.pillsContainer.querySelector('.category-pill.active');
+        if (activePill) {
+            activePill.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+        }
+
         this.pillsContainer.querySelectorAll('.category-pill').forEach(btn => {
             btn.onclick = () => {
                 this.currentCategory = btn.dataset.cat;
                 this.selectedIndex = 0;
                 this.renderCategories();
-                this.renderList();
+                this.renderList({ anchorToActive: !this.searchQuery.trim() });
             };
         });
     }
 
-    renderList() {
+    renderList({ anchorToActive = false } = {}) {
         this.filteredModels = modelRegistry.filterModels({
             category: this.currentCategory,
             query: this.searchQuery,
-            favorites: this.favorites
+            favorites: this.favorites,
+            recentModels: this.recentModels
         });
 
         this.footerStats.textContent = t('modelModal.modelsAvailable', { n: this.filteredModels.length });
 
+        const activeIdx = this.filteredModels.findIndex(m => m.id === this.activeModelId);
+        if (anchorToActive && !this.searchQuery.trim() && activeIdx >= 0) {
+            this.selectedIndex = activeIdx;
+        } else if (this.selectedIndex >= this.filteredModels.length || this.selectedIndex < 0) {
+            this.selectedIndex = 0;
+        }
+
         if (this.filteredModels.length === 0) {
+            this.searchInput.removeAttribute('aria-activedescendant');
             let emptyMsg = '';
-            if (this.currentCategory === 'favorites') {
-                emptyMsg = t('modelModal.noStarredMsg');
-            } else if (this.searchQuery && this.searchQuery.trim()) {
+            let fallbackBtnHtml = '';
+
+            if (this.searchQuery && this.searchQuery.trim()) {
                 emptyMsg = t('modelModal.noSearchMatch', { query: this.escape(this.searchQuery) });
+                if (this.currentCategory !== 'all') {
+                    const allMatches = modelRegistry.filterModels({
+                        category: 'all',
+                        query: this.searchQuery
+                    });
+                    if (allMatches.length > 0) {
+                        fallbackBtnHtml = `
+                            <button type="button" id="search-in-all-models-btn" class="btn btn-xs btn-secondary model-empty-fallback-btn">
+                                ${t('modelModal.searchAllFallback', { n: allMatches.length })}
+                            </button>
+                        `;
+                    }
+                }
+            } else if (this.currentCategory === 'favorites') {
+                emptyMsg = t('modelModal.noStarredMsg');
+            } else if (this.currentCategory === 'recent') {
+                emptyMsg = t('modelModal.noRecentMsg');
             } else {
                 emptyMsg = t('modelModal.noFilterResults');
             }
+
             this.listContainer.innerHTML = `
                 <div class="model-empty-state">
                     <span>${emptyMsg}</span>
+                    ${fallbackBtnHtml}
                 </div>
             `;
+
+            const fallbackBtn = this.listContainer.querySelector('#search-in-all-models-btn');
+            if (fallbackBtn) {
+                fallbackBtn.onclick = () => {
+                    this.currentCategory = 'all';
+                    this.selectedIndex = 0;
+                    this.renderCategories();
+                    this.renderList();
+                    this.searchInput.focus({ preventScroll: true });
+                };
+            }
             return;
         }
 
@@ -318,14 +496,14 @@ export class ModelModal {
             }
 
             return `
-                <div class="model-card ${isSelected ? 'selected' : ''} ${isActive ? 'active-model' : ''}" data-index="${idx}" data-id="${this.escape(model.id)}">
+                <div id="model-opt-${idx}" role="option" aria-selected="${isActive ? 'true' : 'false'}" class="model-card ${isSelected ? 'selected' : ''} ${isActive ? 'active-model' : ''}" data-index="${idx}" data-id="${this.escape(model.id)}">
                     <div class="model-card-main">
                         <div class="model-card-title-row">
                             ${brandLogoHtml ? `<span class="model-brand-icon" title="${this.escape(model.provider || family)}">${brandLogoHtml}</span>` : ''}
                             <span class="model-name">${this.escape(model.name || model.id)}</span>
                             ${model.isNew ? `<span class="model-new-tag" data-dismiss-new="${this.escape(model.id)}" title="Click to dismiss NEW badge">NEW ✕</span>` : ''}
                             <span class="model-provider">${this.escape(model.provider || '')}</span>
-                            ${isActive ? '<span class="active-indicator">Current</span>' : ''}
+                            ${isActive ? `<span class="active-indicator">✓ ${t('modelModal.currentBadge')}</span>` : ''}
                         </div>
                         <p class="model-desc">${this.escape(model.description || '')}</p>
                         <div class="model-badges-row">
@@ -340,6 +518,8 @@ export class ModelModal {
                 </div>
             `;
         }).join('');
+
+        this.searchInput.setAttribute('aria-activedescendant', `model-opt-${this.selectedIndex}`);
 
         // Bind Mark all as seen button if present
         const markSeenBtn = this.listContainer.querySelector('#mark-all-new-seen-btn');
@@ -375,6 +555,12 @@ export class ModelModal {
                 this.selectModel(modelId);
             };
         });
+
+        if (anchorToActive && activeIdx >= 0) {
+            this.scrollToSelected('center', 'instant');
+        } else if (!anchorToActive) {
+            this.listContainer.scrollTop = 0;
+        }
     }
 
     async toggleStar(modelId) {
@@ -396,7 +582,7 @@ export class ModelModal {
                 await Settings.update({ defaultImageModel: model.id });
             } else {
                 this.activeModelId = model.id;
-                await Settings.addRecentModel(model.id);
+                this.recentModels = await Settings.addRecentModel(model.id);
                 await Settings.update({ defaultModel: model.id });
             }
             if (this.onModelSelect) {
@@ -410,20 +596,33 @@ export class ModelModal {
         return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
     }
 
+    updateSelectionInDOM(nextIndex) {
+        if (this.filteredModels.length === 0) return;
+        const prevCard = this.listContainer.querySelector(`.model-card[data-index="${this.selectedIndex}"]`);
+        if (prevCard) prevCard.classList.remove('selected');
+
+        this.selectedIndex = nextIndex;
+        const nextCard = this.listContainer.querySelector(`.model-card[data-index="${this.selectedIndex}"]`);
+        if (nextCard) {
+            nextCard.classList.add('selected');
+            this.searchInput.setAttribute('aria-activedescendant', nextCard.id);
+        }
+    }
+
     handleKeyDown(e) {
         if (e.key === 'ArrowDown') {
             e.preventDefault();
             if (this.filteredModels.length > 0) {
-                this.selectedIndex = (this.selectedIndex + 1) % this.filteredModels.length;
-                this.renderList();
-                this.scrollToSelected();
+                const nextIndex = (this.selectedIndex + 1) % this.filteredModels.length;
+                this.updateSelectionInDOM(nextIndex);
+                this.scrollToSelected('nearest', 'smooth');
             }
         } else if (e.key === 'ArrowUp') {
             e.preventDefault();
             if (this.filteredModels.length > 0) {
-                this.selectedIndex = (this.selectedIndex - 1 + this.filteredModels.length) % this.filteredModels.length;
-                this.renderList();
-                this.scrollToSelected();
+                const nextIndex = (this.selectedIndex - 1 + this.filteredModels.length) % this.filteredModels.length;
+                this.updateSelectionInDOM(nextIndex);
+                this.scrollToSelected('nearest', 'smooth');
             }
         } else if (e.key === 'Enter') {
             e.preventDefault();
@@ -433,10 +632,10 @@ export class ModelModal {
         }
     }
 
-    scrollToSelected() {
+    scrollToSelected(block = 'nearest', behavior = 'smooth') {
         const selectedEl = this.listContainer.querySelector('.model-card.selected');
         if (selectedEl) {
-            selectedEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            selectedEl.scrollIntoView({ block, behavior });
         }
     }
 }

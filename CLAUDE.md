@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Venice AI Assistant (Firefox Edition, v5.7.4) is a Firefox WebExtension (Manifest V3) that provides an AI-powered sidebar for context-aware chat, document analysis, image generation, and text-to-speech using the Venice AI API.
+Venice AI Assistant (Firefox Edition, v5.7.5) is a Firefox WebExtension (Manifest V3) that provides an AI-powered sidebar for context-aware chat, document analysis, image generation, and text-to-speech using the Venice AI API.
 
 ## Architecture
 
